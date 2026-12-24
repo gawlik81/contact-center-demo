@@ -59,7 +59,7 @@ class MobileVoiceTokenIntegrationTest {
                         MobileDeviceServiceImpl.class, () -> new MobileDeviceServiceImpl(
                                 c.getBean(AgentMobileDeviceRepository.class), mock(VoiceEndpointEventPublisher.class),
                                 Duration.ofSeconds(60),
-                                Duration.ofDays(90))));
+                                Duration.ofDays(90), Duration.ofDays(30), Duration.ofDays(7), java.time.Clock.systemUTC())));
         devices = ctx.getBean(MobileDeviceServiceImpl.class);
         PushCredentialService credentials = mock(PushCredentialService.class);
         ResolvedTwilioAccount account = new ResolvedTwilioAccount(ResolvedTwilioAccount.Source.TENANT,

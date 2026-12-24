@@ -794,6 +794,18 @@ JWT_PUBLIC_KEY_LOCATION=file:/run/secrets/jwt/public.pem
 # Czas życia tokenów (opcjonalnie; domyślnie 900 s i 604800 s)
 JWT_ACCESS_TOKEN_TTL=900
 JWT_REFRESH_TOKEN_TTL=604800
+# Sesja aplikacji mobilnej (BE-354): przesuwny TTL bezczynności rodziny refresh powiązanej z aktywnym urządzeniem
+# (ISO-8601, domyślnie P30D); web zostaje przy JWT_REFRESH_TOKEN_TTL
+AUTH_MOBILE_SESSION_REFRESH_TTL=P30D
+# Limit prób logowania w jednym oknie (BE-354): per (IP, konto) / per konto (niezależnie od IP) / per IP (sufit dla całego
+# adresu, np. NAT operatora lub biura; udane logowanie odejmuje próbę od licznika IP, więc sufit liczy porażki)
+AUTH_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT_AND_IP=5
+AUTH_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT=100
+AUTH_LOGIN_MAX_ATTEMPTS_PER_IP=50
+AUTH_LOGIN_RATE_WINDOW_SECONDS=900
+# Prawdziwy adres klienta za reverse proxy (BE-354): regex adresów proxy, od których backend honoruje X-Forwarded-For.
+# Domyślnie loopback + sieci prywatne (m.in. sieć docker z nginx). Na produkcji zawęź do podsieci proxy, np.:
+# SERVER_TRUSTED_PROXIES=172\.20\.0\.\d+
 
 # ── Szyfrowanie sekretów w bazie (BE-375) ────────────────────
 # WYMAGANY na profilu prod: Base64 z 32 losowych bajtów, ten sam na wszystkich instancjach, z kopią poza serwerem.
@@ -1147,6 +1159,45 @@ Backupy sprzed zmiany nadal zawierają te wartości możliwe do odszyfrowania: d
 
 Ustaw klucze źródła albo, jeśli sekrety źródła nie mają trafić do tego środowiska, przed pierwszym startem wykonaj oba
 bloki SQL z kroku 3.
+
+### Adres klienta za reverse proxy i limit logowań (BE-354)
+
+Backend ustawia `server.forward-headers-strategy=native`: `request.getRemoteAddr()` (z niego `AuthController` bierze adres do
+limitu prób logowania) jest adresem klienta z nagłówka `X-Forwarded-For` **tylko wtedy, gdy połączenie przychodzi z zaufanego
+proxy** (`SERVER_TRUSTED_PROXIES`, regex; domyślnie loopback i sieci prywatne). Z każdego innego źródła nagłówek jest ignorowany.
+Nginx z repozytorium dopisuje adres, który widział (`$proxy_add_x_forwarded_for`), a backend liczy od prawej pierwszy adres
+spoza zaufanych proxy, więc wpis podstawiony przez klienta po lewej stronie nie ma znaczenia.
+
+Warunki bezpieczeństwa:
+- **Port backendu (8080) nie może być osiągalny z zewnątrz** (docker: `expose`, nie `ports`; firewall/security group). Inaczej każdy
+  z sieci prywatnej, wskazanej w `SERVER_TRUSTED_PROXIES`, mógłby podać dowolny `X-Forwarded-For` i obejść limit logowań.
+- Na produkcji zawęź `SERVER_TRUSTED_PROXIES` do podsieci, w której stoi nginx/load balancer (np. `172\.20\.0\.\d+`); domyślna
+  wartość obejmuje wszystkie sieci prywatne.
+- Przy łańcuchu (CDN/ngrok przed nginx) adresem klienta jest pierwszy adres spoza zaufanych proxy; jeśli ten element też ma być
+  zaufany, dodaj jego sieć do `SERVER_TRUSTED_PROXIES`.
+- Zmiana dotyczy każdego kodu czytającego `getRemoteAddr()`: dziś tylko limiter logowań (`AuthController`) oraz szczegóły
+  uwierzytelnienia Springa (`WebAuthenticationDetails.remoteAddress`, nieużywane w decyzjach). Audyt (`audit_log.ip_address`) nie zapisuje IP.
+- `X-Forwarded-Host`/`X-Forwarded-Port` nie są honorowane (nazwa serwera zostaje z nagłówka `Host`).
+- Na profilu `prod` bez `SERVER_TRUSTED_PROXIES` backend loguje przy starcie WARN (`[ClientIp] SERVER_TRUSTED_PROXIES is not set`);
+  start nie jest blokowany, bo demo lokalne działa na profilu `prod` z domyślnym zakresem, a istniejące wdrożenia nie mogą przestać
+  się uruchamiać po aktualizacji. Produkcyjne wdrożenie powinno ustawić zmienną jawnie.
+- **HSTS ustawia nginx, nie backend.** Backend honoruje `X-Forwarded-Proto`, więc każde jego żądanie wygląda na https; domyślny
+  nagłówek Spring Security (`Strict-Transport-Security: max-age=31536000; includeSubDomains`) przypiąłby host i wszystkie jego
+  subdomeny na rok na podstawie nagłówka, którego nikt świadomie nie ustawił (nginx demo wpisuje na sztywno `X-Forwarded-Proto https`
+  także dla http na localhost). Dlatego Spring Security ma HSTS wyłączone, a na prawdziwym hoście https nginx musi ustawić np.
+  `add_header Strict-Transport-Security "max-age=31536000" always;` (`includeSubDomains` tylko świadomie).
+
+Runbook limitera logowań:
+- Udane logowanie odejmuje jedną próbę od licznika IP, więc napastnik z JEDNYM ważnym kontem, który na przemian zgaduje i loguje
+  się poprawnie, nie podnosi licznika IP (offset 1:1). Zgadywanie jest wtedy ograniczone tylko limitami per (IP, konto) i per
+  konto, czyli per ofiara; jedna próba na wiele kont z jednego adresu nie trafi w sufit IP. Mitygacja: monitoruj logi `[RateLimit]`
+  i nieudane logowania (`[Auth] Nieudana próba logowania`) w podziale na IP, alarmuj na wiele różnych kont z jednego adresu.
+- Gdy licznik IP spadnie do 0, klucz zostaje z dotychczasowym TTL; kolejne `INCR` zwraca 1 i `EXPIRE` rozpoczyna pełne okno od
+  nowa (okno może się więc przedłużyć najwyżej o jedno okno, 15 min). Nie jest to błąd.
+
+Limity logowania (Redis, okno 15 min): 5 prób na (IP, konto), 100 na konto niezależnie od IP, 50 na IP. Konto w kluczach Redis i
+logach występuje tylko jako skrót SHA-256 (e-mail w logach jest maskowany). Skutek uboczny limitu per konto: ktoś, kto zna e-mail,
+może zablokować logowanie tego konta na okno (blokada, nie obejście; liczy ją log `[RateLimit]`).
 
 ### Klucze podpisu JWT — własna para RSA, montowanie, zmiana klucza (BE-385)
 

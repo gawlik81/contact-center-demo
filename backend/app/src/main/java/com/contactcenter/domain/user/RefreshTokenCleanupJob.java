@@ -29,6 +29,10 @@ import java.time.Instant;
  * nieistniejący (401 w obu przypadkach). Zastrzeżenie: ślad replay zostaje zachowany tylko gdy
  * {@code grace-days} >= TTL refresh tokenu ({@code jwt.refresh-token-ttl-seconds}); przy mniejszej
  * wartości unieważnione, a jeszcze niewygasłe tokeny starsze niż karencja znikają od razu.
+ * Od BE-354 rodziny mobilne mają TTL 30 dni ({@code auth.mobile-session.refresh-token-ttl}), więc dla nich warunek
+ * jest świadomie naruszony: {@code grace-days} NIE jest podnoszone (rotacja co 15 min przy otwartej aplikacji =
+ * tysiące unieważnionych wierszy na urządzenie). Skutek to wyłącznie diagnostyka (powtórka starego tokenu: "nieznany"
+ * zamiast "unieważniony", obie odpowiedzi to 401); wiersze żywe nigdy nie są usuwane.
  *
  * <p><strong>Wolumen:</strong> ok. 1,3 tys. wierszy na local-demo (tabela zwykła, niepartycjonowana),
  * dzienny DELETE to pojedyncza krótka transakcja - batching po PK nie jest potrzebny; do rozważenia

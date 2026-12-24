@@ -116,7 +116,7 @@ class MobileDeviceRefreshPathIntegrationTest {
                                 mock(com.contactcenter.domain.websocket.WebSocketSessionTerminator.class),
                                 mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
                                 new SimpleMeterRegistry(), mock(com.contactcenter.security.MfaAttemptLimiter.class),
-                                c.getBean(TenantGuc.class));
+                                c.getBean(TenantGuc.class), (MobileDeviceService) c.getBean("mobileDeviceService"));
                         ReflectionTestUtils.setField(service, "mobileDeviceRevoker",
                                 (MobileDeviceRevoker) c.getBean("mobileDeviceService"));
                         return service;
@@ -133,9 +133,11 @@ class MobileDeviceRefreshPathIntegrationTest {
             Class<?> publisherClass = Class.forName(
                     "com.contactcenter.domain.mobiledevice.VoiceEndpointEventPublisher");
             var ctor = serviceClass.getDeclaredConstructor(repositoryClass, publisherClass,
-                    java.time.Duration.class, java.time.Duration.class);
+                    java.time.Duration.class, java.time.Duration.class, java.time.Duration.class,
+                    java.time.Duration.class, java.time.Clock.class);
+            ctor.setAccessible(true);
             return ctor.newInstance(c.getBean(repositoryClass), mock(publisherClass), java.time.Duration.ofSeconds(60),
-                    java.time.Duration.ofDays(90));
+                    java.time.Duration.ofDays(90), java.time.Duration.ofDays(30), java.time.Duration.ofSeconds(3600), java.time.Clock.systemUTC());
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }

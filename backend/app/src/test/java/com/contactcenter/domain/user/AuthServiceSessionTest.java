@@ -101,7 +101,8 @@ class AuthServiceSessionTest {
                 loginRateLimiter, userService, pendingLoginTracker, terminator, gate,
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
                 mock(com.contactcenter.security.MfaAttemptLimiter.class),
-                mock(com.contactcenter.infrastructure.persistence.TenantGuc.class));
+                mock(com.contactcenter.infrastructure.persistence.TenantGuc.class),
+                mock(com.contactcenter.domain.mobiledevice.MobileDeviceService.class));
     }
 
     /** A real gate (not a mock) so that the status-to-verdict rule is part of the test. */

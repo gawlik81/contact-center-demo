@@ -93,7 +93,8 @@ class MobileDeviceSessionCallSitesTest {
                 mfaService, appUserRepository, refreshTokenRepository, tenantService, passwordEncoder,
                 loginRateLimiter, userService, pendingLoginTracker, real, tenantStatusGate,
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), mock(MfaAttemptLimiter.class),
-                mock(com.contactcenter.infrastructure.persistence.TenantGuc.class));
+                mock(com.contactcenter.infrastructure.persistence.TenantGuc.class),
+                mock(com.contactcenter.domain.mobiledevice.MobileDeviceService.class));
         adminUserService = new AdminUserServiceImpl(appUserRepository, passwordEncoder, tenantResourceLimitService,
                 refreshTokenRepository, real);
         TenantContext.setUserId(CALLER);

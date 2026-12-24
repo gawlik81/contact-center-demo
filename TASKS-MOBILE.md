@@ -170,7 +170,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-004, BE-347 ✅, BE-354
+**Zależy od:** MOB-004, BE-347 ✅, BE-354 ✅ (2026-12-24)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12; zależności i kontrakt zaktualizowane 2026-12-20)
 **Blokuje:** MOB-007, MOB-008
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -188,6 +188,12 @@
 
 **Założenie do potwierdzenia (§14 pyt. 14):** bez MDM i bez blokady zrzutów ekranu; bez biometrii (poza zakresem).
 **Założenie do potwierdzenia (§14 pyt. 15):** MFA nie jest obowiązkowe dla agentów mobilnych; aplikacja nie włącza MFA (robi to użytkownik w web, FE-204).
+
+**Uwaga z BE-354 ✅ (2026-12-24; kontrakt sesji mobilnej):**
+- Sesja mobilna ma przesuwny TTL bezczynności 30 dni (każde udane odświeżenie przesuwa go od nowa), web zostaje przy 7 dniach; aplikacja nie zakłada stałego terminu wygaśnięcia refresh.
+- Po wyłączeniu aplikacji mobilnej dla tenanta (`MOBILE_APP_DISABLED`) serwer unieważnia rodzinę refresh telefonu od razu: kolejne odświeżenie dostaje 401 → koniec sesji wg punktu 6 (ekran logowania, czyszczenie danych); po innych powodach unieważnienia urządzenia (podmiana, wyrejestrowanie) sesja żyje najwyżej tyle co sesja web (7 dni).
+- `POST /api/auth/login` ma limit prób (okno 15 min): 5 na (adres, konto), 50 na adres (udane logowanie odejmuje próbę), 100 na konto niezależnie od adresu; po przekroczeniu `429` z `Retry-After`. Aplikacja pokazuje odliczanie (jak przy `mfa/verify`), a nie ogólny błąd sieci; ten sam adres operatora (CGNAT) dzieli sufit 50 z innymi agentami, więc `429` bywa chwilowe i nie oznacza złych danych.
+- Po BE-405 (twardy limit sesji 180 dni od logowania) odświeżenie po przekroczeniu limitu da 401 (powód `SESSION_MAX_LIFETIME`, bez osobnego kodu dla aplikacji): ten sam ekran „sesja wygasła” i ponowne logowanie; test z tym przypadkiem dopisać, gdy BE-405 będzie ✅.
 
 **Kryteria akceptacji:**
 - [ ] Konto z MFA nie wchodzi do aplikacji bez kodu; do czasu kodu żadne wywołanie poza `mfa/verify`/`logout` nie jest wysyłane, a WS nie jest łączony
@@ -561,7 +567,7 @@
 **Typ:** Release
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-019, BE-372
+**Zależy od:** MOB-019, BE-372, BE-405 (twardy limit sesji mobilnej 180 dni; DB-131 → BE-405, dodane 2026-12-24)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** brak
 **Epic:** EPIC-36 Mobilna aplikacja agenta

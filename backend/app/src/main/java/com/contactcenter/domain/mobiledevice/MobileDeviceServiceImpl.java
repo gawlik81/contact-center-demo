@@ -50,27 +50,53 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
     private final VoiceEndpointEventPublisher events;
     private final Duration lastSeenWriteInterval;
     private final Duration retention;
+    private final Duration mobileSessionTtl;
+    /** Web refresh TTL ({@code jwt.refresh-token-ttl-seconds}): what a family falls back to when its device goes. */
+    private final Duration webSessionTtl;
     private final Clock clock;
+
+    /** Default of {@code auth.mobile-session.refresh-token-ttl}: sliding inactivity TTL of a mobile refresh family. */
+    static final Duration DEFAULT_MOBILE_SESSION_TTL = Duration.ofDays(30);
+    /** Default of {@code jwt.refresh-token-ttl-seconds}. */
+    static final Duration DEFAULT_WEB_SESSION_TTL = Duration.ofDays(7);
 
     @Autowired
     public MobileDeviceServiceImpl(AgentMobileDeviceRepository repository, VoiceEndpointEventPublisher events,
                                    @Value("${mobile-device.last-seen-write-interval:PT60S}") Duration lastSeenWriteInterval,
-                                   @Value("${mobile-device.retention:P90D}") Duration retention) {
-        this(repository, events, lastSeenWriteInterval, retention, Clock.systemUTC());
+                                   @Value("${mobile-device.retention:P90D}") Duration retention,
+                                   @Value("${auth.mobile-session.refresh-token-ttl:P30D}") Duration mobileSessionTtl,
+                                   @Value("${jwt.refresh-token-ttl-seconds:604800}") long webSessionTtlSeconds) {
+        this(repository, events, lastSeenWriteInterval, retention, mobileSessionTtl,
+                Duration.ofSeconds(webSessionTtlSeconds), Clock.systemUTC());
     }
 
     MobileDeviceServiceImpl(AgentMobileDeviceRepository repository, VoiceEndpointEventPublisher events,
                             Duration lastSeenWriteInterval, Duration retention, Clock clock) {
+        this(repository, events, lastSeenWriteInterval, retention, DEFAULT_MOBILE_SESSION_TTL,
+                DEFAULT_WEB_SESSION_TTL, clock);
+    }
+
+    MobileDeviceServiceImpl(AgentMobileDeviceRepository repository, VoiceEndpointEventPublisher events,
+                            Duration lastSeenWriteInterval, Duration retention, Duration mobileSessionTtl,
+                            Duration webSessionTtl, Clock clock) {
         if (lastSeenWriteInterval == null || lastSeenWriteInterval.isNegative()) {
             throw new IllegalStateException("mobile-device.last-seen-write-interval must not be negative");
         }
         if (retention == null || retention.isNegative() || retention.isZero()) {
             throw new IllegalStateException("mobile-device.retention must be positive");
         }
+        if (webSessionTtl == null || webSessionTtl.isNegative() || webSessionTtl.isZero()) {
+            throw new IllegalStateException("jwt.refresh-token-ttl-seconds must be positive");
+        }
+        if (mobileSessionTtl == null || mobileSessionTtl.isNegative() || mobileSessionTtl.isZero()) {
+            throw new IllegalStateException("auth.mobile-session.refresh-token-ttl must be positive");
+        }
         this.repository = repository;
         this.events = events;
         this.lastSeenWriteInterval = lastSeenWriteInterval;
         this.retention = retention;
+        this.mobileSessionTtl = mobileSessionTtl;
+        this.webSessionTtl = webSessionTtl;
         this.clock = clock;
     }
 
@@ -107,9 +133,9 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         // a phone is used by one agent at a time: other agents' rows of this installation are revoked, and those
         // agents fall back to the web channel; the agent's own other device is replaced (the channel stays MOBILE)
         RevokeResult shared = revoke(Scope.INSTALLATION_OTHER_USERS, cmd.tenantId(), cmd.userId(),
-                cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, true, now);
+                cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, true, now, cmd.authSessionId());
         RevokeResult own = revoke(Scope.USER_OTHER_INSTALLATIONS, cmd.tenantId(), cmd.userId(),
-                cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, false, now);
+                cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, false, now, cmd.authSessionId());
 
         if (!hadLiveDevice) {
             // owner decision 2026-12-23: a MOBILE with no live device before this registration is stale (hook lost,
@@ -122,6 +148,11 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
                         cmd.tenantId(), cmd.userId());
             }
         }
+
+        // BE-354: the family the device is bound to gets the mobile TTL now (the login row was written with the web one,
+        // before the device was known); later rotations read the binding themselves
+        repository.extendRefreshFamily(cmd.tenantId(), cmd.userId(), cmd.authSessionId(), now,
+                now.plus(mobileSessionTtl));
 
         Instant threshold = now.minus(lastSeenWriteInterval);
         Optional<AgentMobileDevice> existing = repository.findByInstallation(cmd.tenantId(), cmd.userId(),
@@ -218,6 +249,20 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
             return false;
         }
         return repository.existsActiveBoundToSession(tenantId, userId, sessionId);
+    }
+
+    @Override
+    @Transactional
+    public Optional<Duration> mobileRefreshTtl(UUID tenantId, UUID userId, UUID sessionId) {
+        // the tenant flag too (review S2): if the revocation hook of "mobile app off" was lost, no rotation may grant the
+        // long TTL to a device of a tenant that no longer has the app
+        if (tenantId == null || userId == null || sessionId == null) {
+            return Optional.empty();
+        }
+        // FOR SHARE on the device row (review N1): a concurrent revocation waits for the rotation's commit. Call this
+        // BEFORE the rotation touches any refresh row (lock order device row -> refresh rows, see the repository).
+        return repository.lockActiveBoundToSession(tenantId, userId, sessionId)
+                && repository.isMobileAppEnabled(tenantId) ? Optional.of(mobileSessionTtl) : Optional.empty();
     }
 
     @Override
@@ -334,10 +379,31 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
      */
     private RevokeResult revoke(Scope scope, UUID tenantId, UUID userId, UUID installationId, UUID sessionId,
                                 String reason, boolean switchEndpoint, Instant now) {
+        return revoke(scope, tenantId, userId, installationId, sessionId, reason, switchEndpoint, now, null);
+    }
+
+    /**
+     * @param keepFamily refresh family that must NOT be touched by the family handling below (the family being
+     *                   registered right now), or {@code null}
+     */
+    private RevokeResult revoke(Scope scope, UUID tenantId, UUID userId, UUID installationId, UUID sessionId,
+                                String reason, boolean switchEndpoint, Instant now, UUID keepFamily) {
         // microseconds: what the column stores, so the event carries exactly voice_endpoint_changed_at
         Instant at = now.truncatedTo(ChronoUnit.MICROS);
         RevokeResult result = repository.revoke(scope, tenantId, userId, installationId, sessionId, reason,
                 switchEndpoint, at);
+        // BE-354 (review S1), same transaction: MOBILE_APP_DISABLED ends the phone's login (its refresh family is
+        // revoked); every other reason leaves the family alive, but it falls back to the web TTL instead of keeping
+        // the granted mobile one. Families that still have an ACTIVE device, and keepFamily, are left alone.
+        if (!result.sessionIds().isEmpty()) {
+            boolean endSession = MobileDeviceRevokeReasons.MOBILE_APP_DISABLED.equals(reason);
+            int closed = repository.closeFamilies(tenantId, result.userIds(), result.sessionIds(), keepFamily,
+                    endSession, now, now.plus(webSessionTtl));
+            if (closed > 0) {
+                log.info("[MobileDevice] Rodziny refresh po unieważnieniu urządzeń: tenant={}, reason={}, "
+                        + "{}={}", tenantId, reason, endSession ? "revoked" : "demotedToWebTtl", closed);
+            }
+        }
         events.publish(tenantId, result.switchedUserIds(), VoiceEndpoint.WEB, at,
                 VoiceEndpointEventPublisher.REASON_DEVICE_UNAVAILABLE);
         return result;

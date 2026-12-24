@@ -200,7 +200,7 @@ biznesowej.
 | `AuthService` (interfejs + `AuthServiceImpl`, pakiet `domain.user`) | logika logowania, refresh, MFA, blacklist |
 | `JwtService` / `JwtParser` | wystawianie / parsowanie JWT RS256 (`security/`) |
 | `MfaService` | TOTP (RFC 6238) (`security/`) |
-| `LoginRateLimiter` | limit prób logowania (Redis) (`security/`) |
+| `LoginRateLimiter` | limit prób logowania (Redis, `security/`): 15 min: 5 prób per (IP, konto), 100 per konto (niezależnie od IP), 50 per IP; konto = kanoniczny tenantId + e-mail haszowany SHA-256; odrzucone próby konta nie zużywają sufitu IP; sukces czyści licznik (IP, konto) i odejmuje 1 od licznika IP; adres klienta z `X-Forwarded-For` tylko od zaufanego proxy (`SERVER_TRUSTED_PROXIES`); `auth.login-rate-limit.*` |
 | `TokenBlacklistService` | blacklista access tokenów po logout (Redis) (`security/`) |
 | `RefreshToken` (entity), `RefreshTokenRepository` | tabela `refresh_token`, pakiet `domain.user`, repozytorium package-private |
 
@@ -1028,7 +1028,11 @@ publiczny):
 
 **Refresh token:** UUID v4 (`JwtService.generateRefreshTokenValue()`), przechowywany
 w tabeli `refresh_token` (TTL = 604800s / 7 dni). `POST /api/auth/refresh` wymienia
-refresh token na nowy access token (+ rotacja refresh tokenu).
+refresh token na nowy access token (+ rotacja refresh tokenu). Każda rotacja wystawia wiersz z pełnym TTL
+(przesuwna bezczynność). Rodzina powiązana z aktywnym urządzeniem mobilnym (`agent_mobile_device.auth_session_id`)
+dostaje `auth.mobile-session.refresh-token-ttl` (domyślnie 30 dni): przy rejestracji urządzenia (wiersz z logowania miał
+TTL web) i przy każdej rotacji (`MobileDeviceService.mobileRefreshTtl`, tenant z właściciela tokenu, bez `TenantContext`).
+Unieważnione urządzenie = kolejna rotacja wraca do TTL web (7 dni). Przy unieważnieniu urządzenia (`MobileDeviceServiceImpl.revoke`, ta sama transakcja) rodzina jest od razu obniżana do `LEAST(expires_at, teraz + TTL web)` (REPLACED, UNREGISTERED, SESSION_ENDED, reasony zamykające sesję); przy `MOBILE_APP_DISABLED` wiersze rodziny telefonu są unieważniane (sesja kończy się, rodzina webowa agenta nietknięta). Rodzina rejestrowana w tej chwili i rodzina z jeszcze aktywnym urządzeniem są pomijane. `mobileRefreshTtl` wymaga też włączonej aplikacji mobilnej tenanta i czyta wiązanie `FOR SHARE` na wierszu urządzenia, ZANIM rotacja dotknie wierszy refresh (kolejność blokad: wiersz urządzenia, potem wiersze refresh; równoległe unieważnienie urządzenia czeka na commit rotacji i widzi jej nowy wiersz).
 
 **Logout:** `POST /api/auth/logout` – unieważnia refresh token w DB + wpisuje access
 token na blacklistę Redis (`TokenBlacklistService`, TTL = pozostały czas życia

@@ -48,7 +48,7 @@ Role SUPERVISOR/ADMIN; obsługa przychodzących e-maili, czatów i social; trans
 - Access RS256 15 min (`JWT_ACCESS_TOKEN_TTL`), refresh 7 dni (`JWT_REFRESH_TOKEN_TTL`) z rotacją; każda rotacja wystawia nowy wiersz z pełnym TTL, więc 7 dni to **bezczynność** (przesuwne), nie cotygodniowe logowanie. `refresh_token.session_id` = rodzina sesji urządzenia (claim `sid`); każdy access ma też `jti`.
 - CORS nie dotyczy klienta natywnego. WebSocket `/ws-native` ma `setAllowedOrigins` (`websocket.allowed-origins`, domyślnie localhost:4200/3000). Spring odrzuca handshake z obcym `Origin` i przepuszcza żądanie bez tego nagłówka; czy klient STOMP React Native go wysyła — **do sprawdzenia w spike'u** (MOB-002).
 - **MFA i wymuszona zmiana hasła są egzekwowane przez serwer (zrobione 2026-12-16: DB-124 V161, BE-347, FE-200; potem BE-373 reset MFA przez administratora, BE-375 szyfrowanie ziarna TOTP, FE-204 włączanie MFA w web).** Wcześniejsze znalezisko („`mfaVerified` nie jest egzekwowane”) jest nieaktualne. Egzekwowanie dotyczy kont z włączonym MFA; wymóg MFA dla każdego agenta mobilnego nie istnieje (Q-15).
-- `LoginRateLimiter` liczy próby po IP (5 / 15 min) — w sieciach komórkowych (CGNAT) wielu agentów dzieli IP (BE-354).
+- `LoginRateLimiter` liczy próby po IP (5 / 15 min) — w sieciach komórkowych (CGNAT) wielu agentów dzieli IP (BE-354 ✅ 2026-12-24: 5 na (IP, konto), 50 na IP, 100 na konto; prawdziwy adres klienta za nginx).
 
 **Kontrakt logowania, MFA, zmiany hasła i refresh (stan `develop` f12c0010; z niego korzysta MOB-006):**
 
@@ -326,7 +326,7 @@ W0: MOB-001 + BE-348 ─► BE-349 ─► MOB-002 ─► MOB-003 (bramka go/no-g
         ┌─────────────────────────────────────────┼───────────────────────────┐
         ▼                                         ▼                           ▼
  W1 DB-125/126 ─► BE-350..354               W3 MOB-004 ─► MOB-005, MOB-006   DB-127 (W5), DB-128 (W6)
-        │             (BE-354 ─► MOB-006)         │
+        │             (BE-354 ✅ ─► MOB-006)         │
         ▼                                         │   MOB-007 czeka też na BE-358 (W2)
  W2 BE-355..362, FE-201/202 ──────────────────────┤   MOB-008 czeka na BE-363
         │                                         ▼
@@ -338,10 +338,12 @@ Nowe po spike'u W0 (2026-12-22): W2 BE-399 (po BE-356, BE-358) i BE-400 (po BE-3
     MOB-024 prywatność ekranu blokady (po MOB-004) ─► MOB-011; MOB-023 gotowość: DND/pełny ekran/bateria (po MOB-007, MOB-010) ─► MOB-027 wskazówka o głośności dzwonka (po MOB-023) ─► MOB-014;
     MOB-025 utrata sieci w rozmowie (po MOB-012, MOB-007, BE-399); MOB-023 i MOB-025 ─► MOB-014
 
+Nowe po BE-354 (2026-12-24): twardy limit sesji mobilnej: DB-131 (W2, V173) ─► BE-405 (W7, po BE-354 ✅) ─► MOB-020; MOB-006 po BE-354 ✅;
+
 W5: BE-364/367 (po DB-127) niezależnie od W4; BE-365/366 po BE-360 (W2) i BE-358;
     MOB-015/016 po MOB-013 (W4)
 W6: BE-368/369, FE-203 (po DB-128); MOB-017 po MOB-008 (W3), BE-368, BE-370 ✅, BE-391 — bez zależności od W5
-W7: MOB-018 (po MOB-009, MOB-013, BE-371); MOB-019 po MOB-014..018; MOB-020 po MOB-019 i BE-372
+W7: MOB-018 (po MOB-009, MOB-013, BE-371); MOB-019 po MOB-014..018; MOB-020 po MOB-019, BE-372 i BE-405 (BE-405 po DB-131 i BE-354 ✅)
 ```
 
 ## 8. Fale wdrożenia
@@ -454,7 +456,7 @@ cd mobile && npm run lint && npx tsc --noEmit && npm test && npx expo-doctor   #
 |---|---|---|
 | Q-1 | Dystrybucja Androida (§10): A APK poza sklepem, B zamknięte testy, C prywatna przez Managed Google Play, D publiczna z logowaniem B2B. **Rekomendacja:** konto **organizacji** Google Play (D-U-N-S zacząć od razu); pilotaż jako zamknięte testy (B); wydanie publiczne z logowaniem B2B (D); Managed Google Play (C) tylko dla klienta, który tego wymaga; APK (A) wyłącznie dla zespołu i pilotażu do 50 urządzeń (przy globalnej weryfikacji deweloperów w 2027 wymaga rejestracji). Czy firma ma numer D-U-N-S? | B → D, konto organizacji |
 | Q-2 | Android: wystarczy mechanizm SDK (powiadomienie pełnoekranowe + foreground service), czy wymagany `ConnectionService` (integracja z systemowym dialerem, moduł natywny)? Rozstrzyga się po W0 (zachowanie na aktualnym Androidzie i u producenta z oszczędzaniem baterii). **Stan po W0 (S24):** powiadomienie pełnoekranowe i foreground service SDK działają, ale dzwonek SDK jest nieużyteczny — potrzebna natywna łatka (ADR-24, R36-16); `ConnectionService` niepotrzebny na S24; ostateczna odpowiedź po drugim telefonie | mechanizm SDK + łatka dzwonka |
-| Q-3 | TTL sesji mobilnej (dziś 7 dni **bezczynności**, przesuwne przy każdej rotacji refresh)? | 30 dni bezczynności, unieważnialne |
+| Q-3 | ~~TTL sesji mobilnej (dziś 7 dni **bezczynności**, przesuwne przy każdej rotacji refresh)?~~ **Zamknięte 2026-12-24:** 30 dni przesuwnej bezczynności (BE-354 ✅, `auth.mobile-session.refresh-token-ttl`; web zostaje przy 7 dniach), unieważnialne; dodatkowo twardy limit 180 dni od logowania w osobnych ticketach DB-131 + BE-405 (przed udostępnieniem aplikacji agentom) | — |
 | Q-4 | Co widać na ekranie blokady: imię i nazwisko klienta, numer, kolejka? | kolejka + zamaskowany numer |
 | Q-5 | Czy oferty progressive i callbacki mają powiadamiać aplikację w tle (wymaga własnego push i klucza FCM w backendzie)? | nie w MVP |
 | Q-6 | Czy dzwoń/pomiń w PROGRESSIVE ma dotyczyć także agentów web? | nie, tylko mobile |
@@ -502,13 +504,13 @@ DB/BE/FE w `TASKS-*.md`, aplikacja w `TASKS-MOBILE.md`.
 |---|---|---|
 | P0 | Pilne: egzekwowanie MFA (poza falami) — **zrobione 2026-12-16**; kontynuacja: BE-373, BE-375, FE-204, FE-205 ✅ | DB-124 ✅, BE-347 ✅, FE-200 ✅ |
 | W0 | Spike, bramka go/no-go | MOB-001 ✅, BE-348 ✅, BE-349 ✅, MOB-002 ✅ (S24, 2026-12-22), MOB-003 ✅ (zaliczona warunkowo 2026-12-23, w pełni 2026-12-24), MOB-026 ✅ (2026-12-24, test na drugim telefonie) |
-| W1 | Baza, urządzenia, sesja, kanał | DB-125, DB-126, BE-350, BE-351, BE-352, BE-353, BE-354 |
-| W2 | Telefonia mobilna (backend + web) | BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
+| W1 | Baza, urządzenia, sesja, kanał | DB-125 ✅, DB-126 ✅, BE-350 ✅, BE-351 ✅, BE-352 ✅, BE-353 ✅, BE-354 ✅ (fala zakończona 2026-12-24) |
+| W2 | Telefonia mobilna (backend + web) | DB-131 (V173; pod BE-405, 2026-12-24), BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
 | W3 | Aplikacja: fundament | MOB-004, MOB-005, MOB-006, MOB-007, BE-363, MOB-008, MOB-009 |
 | W4 | Połączenia w aplikacji | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | Akcje wychodzące | DB-127, BE-364, BE-365, BE-366, BE-367, MOB-015, MOB-016 |
 | W6 | SMS i e-mail | DB-128, BE-368, BE-369, BE-370 ✅, BE-391, FE-203, MOB-017 |
-| W7 | Stabilizacja i publikacja | BE-371, BE-372, MOB-018, MOB-019, MOB-020 |
+| W7 | Stabilizacja i publikacja | BE-371, BE-372, BE-405 (twardy limit sesji mobilnej 180 dni, po DB-131), MOB-018, MOB-019, MOB-020 |
 
 Korekty względem treści planu (szczegóły w ticketach):
 - Egzekwowanie MFA wyjęte z W1 do pilnych ticketów (§14 pyt. 11) i **zrobione** (2026-12-16); pierwotne zdanie z §2.1 o luce zostało zastąpione opisem kontraktu.

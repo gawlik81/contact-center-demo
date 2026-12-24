@@ -54,6 +54,7 @@ class AuthServiceChangePasswordTest {
     @Mock private LoginRateLimiter loginRateLimiter;
     @Mock private UserService userService;
     @Mock private TenantService tenantService;
+    @Mock private com.contactcenter.domain.mobiledevice.MobileDeviceService mobileDeviceService;
 
     private AuthService authService;
 
@@ -76,7 +77,8 @@ class AuthServiceChangePasswordTest {
                 mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
                 mock(com.contactcenter.security.MfaAttemptLimiter.class),
-                mock(com.contactcenter.infrastructure.persistence.TenantGuc.class)
+                mock(com.contactcenter.infrastructure.persistence.TenantGuc.class),
+                mobileDeviceService
         );
     }
 
@@ -161,6 +163,63 @@ class AuthServiceChangePasswordTest {
 
             // then – nowy refresh token zapisany
             verify(refreshTokenRepository).save(any());
+        }
+
+        @Test
+        @DisplayName("BE-354: rodzina związana z urządzeniem mobilnym dostaje po zmianie hasła TTL mobilny (30 dni)")
+        void changePassword_mobileBoundFamily_getsMobileTtl() {
+            AppUser user = buildUser("$2a$12$oldHash");
+            stubSuccessfulChange(user);
+            when(mobileDeviceService.mobileRefreshTtl(eq(TENANT_ID), eq(USER_ID), any()))
+                    .thenReturn(Optional.of(java.time.Duration.ofDays(30)));
+
+            authService.changePassword(USER_ID, TENANT_ID, new ChangePasswordRequest("OldPass1", "NewPass2"), "old.token");
+
+            org.mockito.ArgumentCaptor<RefreshToken> saved = org.mockito.ArgumentCaptor.forClass(RefreshToken.class);
+            verify(refreshTokenRepository).save(saved.capture());
+            assertThat(saved.getValue().getExpiresAt()).isAfter(java.time.Instant.now().plus(java.time.Duration.ofDays(29)));
+        }
+
+        @Test
+        @DisplayName("BE-354: mobilny TTL krótszy niż web nie skraca sesji (bierzemy późniejszy termin)")
+        void changePassword_mobileTtlShorterThanWeb_keepsWebTtl() {
+            AppUser user = buildUser("$2a$12$oldHash");
+            stubSuccessfulChange(user);
+            when(mobileDeviceService.mobileRefreshTtl(eq(TENANT_ID), eq(USER_ID), any()))
+                    .thenReturn(Optional.of(java.time.Duration.ofDays(1)));
+
+            authService.changePassword(USER_ID, TENANT_ID, new ChangePasswordRequest("OldPass1", "NewPass2"), "old.token");
+
+            org.mockito.ArgumentCaptor<RefreshToken> saved = org.mockito.ArgumentCaptor.forClass(RefreshToken.class);
+            verify(refreshTokenRepository).save(saved.capture());
+            assertThat(saved.getValue().getExpiresAt()).isAfter(java.time.Instant.now().plus(java.time.Duration.ofDays(6)));
+        }
+
+        @Test
+        @DisplayName("BE-354: rodzina webowa (brak urządzenia) zostaje przy TTL web")
+        void changePassword_webFamily_keepsWebTtl() {
+            AppUser user = buildUser("$2a$12$oldHash");
+            stubSuccessfulChange(user);
+            when(mobileDeviceService.mobileRefreshTtl(any(), any(), any())).thenReturn(Optional.empty());
+
+            authService.changePassword(USER_ID, TENANT_ID, new ChangePasswordRequest("OldPass1", "NewPass2"), "old.token");
+
+            org.mockito.ArgumentCaptor<RefreshToken> saved = org.mockito.ArgumentCaptor.forClass(RefreshToken.class);
+            verify(refreshTokenRepository).save(saved.capture());
+            assertThat(saved.getValue().getExpiresAt()).isBefore(java.time.Instant.now().plus(java.time.Duration.ofDays(8)));
+        }
+
+        private void stubSuccessfulChange(AppUser user) {
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+            when(passwordEncoder.matches(anyString(), anyString())).thenReturn(true);
+            when(passwordEncoder.encode(anyString())).thenReturn("$2a$12$newHash");
+            when(refreshTokenRepository.revokeAllByUserId(any())).thenReturn(0);
+            when(jwtService.issueAccessToken(any(), anyString(), anyBoolean(), any(), any())).thenReturn("token");
+            when(jwtService.generateRefreshTokenValue()).thenReturn("refresh-uuid");
+            when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
+            when(jwtService.refreshTokenExpiresAt())
+                    .thenAnswer(inv -> java.time.Instant.now().plusSeconds(604800));
+            when(jwtParser.parseQuiet(anyString())).thenReturn(mock(JwtClaims.class));
         }
     }
 

@@ -77,7 +77,7 @@ class MobileDeviceIntegrationTest {
                 new Class<?>[]{AgentMobileDeviceRepository.class}, c -> c.registerBean("mobileDeviceService",
                         MobileDeviceServiceImpl.class, () -> new MobileDeviceServiceImpl(
                                 c.getBean(AgentMobileDeviceRepository.class), events, Duration.ofSeconds(60),
-                                Duration.ofDays(90))));
+                                Duration.ofDays(90), Duration.ofDays(30), Duration.ofDays(7), java.time.Clock.systemUTC())));
         repository = ctx.getBean(AgentMobileDeviceRepository.class);
         service = ctx.getBean(MobileDeviceServiceImpl.class);
     }
@@ -774,7 +774,7 @@ class MobileDeviceIntegrationTest {
     @DisplayName("retencja jest konfigurowalna (10 dni) i działa tylko w swoim tenancie")
     void retentionIsConfigurableAndTenantScoped() {
         MobileDeviceServiceImpl tenDays = new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(60),
-                Duration.ofDays(10));
+                Duration.ofDays(10), Duration.ofDays(30), Duration.ofDays(7), java.time.Clock.systemUTC());
         UUID tenantB = newTenant(true);
         UUID agentB = insertUser(tenantB, "AGENT");
         UUID u = insertUser(tenant, "AGENT");
@@ -924,6 +924,168 @@ class MobileDeviceIntegrationTest {
                 assertThat(activeRows(agent)).as("round %s", round).isLessThanOrEqualTo(1);
             }
         } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // BE-354 (review S1): what happens to the refresh family when its device is revoked
+    // ---------------------------------------------------------------------------------------------------------
+
+    /** The mobile TTL the family was granted (30 d) before the revocation, bound to a fresh device. */
+    private UUID grantedMobileFamily(UUID inst) {
+        UUID familySid = UUID.randomUUID();
+        insertFamily(agent, tenant, familySid, false, Duration.ofDays(30));
+        service.register(register(agent, inst, familySid));
+        return familySid;
+    }
+
+    private long familyTtlSeconds(UUID familySid) {
+        return owner.queryForObject("SELECT COALESCE(max(extract(epoch FROM (expires_at - now()))), 0)::bigint FROM "
+                + "refresh_token WHERE session_id = ? AND is_revoked = FALSE", Long.class, familySid);
+    }
+
+    private int revokedFamilyRows(UUID familySid) {
+        return owner.queryForObject("SELECT count(*) FROM refresh_token WHERE session_id = ? AND is_revoked = TRUE",
+                Integer.class, familySid);
+    }
+
+    private static final long DAY = 24 * 3600L;
+
+    @Test
+    @DisplayName("S1 REPLACED: nowa rejestracja innego urządzenia obniża rodzinę starego do TTL web, własna rodzina nietknięta")
+    void replacedDeviceDemotesItsFamilyToTheWebTtl() {
+        UUID oldFamily = grantedMobileFamily(installation);
+        UUID newInstallation = UUID.randomUUID();
+        UUID newFamily = UUID.randomUUID();
+        insertFamily(agent, tenant, newFamily, false, Duration.ofDays(7));
+
+        service.register(register(agent, newInstallation, newFamily));
+
+        assertThat(familyTtlSeconds(oldFamily)).as("web TTL (7 d) instead of the granted 30 d")
+                .isBetween(7 * DAY - 120, 7 * DAY);
+        assertThat(revokedFamilyRows(oldFamily)).as("the session is NOT ended").isZero();
+        assertThat(familyTtlSeconds(newFamily)).as("the family being registered gets the mobile TTL")
+                .isGreaterThan(29 * DAY);
+    }
+
+    @Test
+    @DisplayName("S1 REPLACED na tej samej rodzinie: rejestrowana właśnie rodzina NIE jest obniżana")
+    void registrationNeverTouchesItsOwnFamily() {
+        UUID shared = grantedMobileFamily(installation);
+
+        service.register(register(agent, UUID.randomUUID(), shared));      // 2nd installation, SAME family
+
+        assertThat(deviceRows(agent)).isEqualTo(2);
+        assertThat(activeRows(agent)).isEqualTo(1);
+        assertThat(familyTtlSeconds(shared)).isGreaterThan(29 * DAY);
+    }
+
+    @Test
+    @DisplayName("S1 UNREGISTERED: wyrejestrowanie obniża rodzinę do TTL web (sesja żyje)")
+    void unregisteredDeviceDemotesItsFamily() {
+        UUID family = grantedMobileFamily(installation);
+
+        service.unregister(tenant, agent, installation);
+
+        assertThat(familyTtlSeconds(family)).isBetween(7 * DAY - 120, 7 * DAY);
+        assertThat(revokedFamilyRows(family)).isZero();
+    }
+
+    @Test
+    @DisplayName("S1 MOBILE_APP_DISABLED: rodzina telefonu zostaje unieważniona (sesja kończy się), rodzina webowa tego agenta nietknięta")
+    void mobileAppDisabledRevokesThePhonesFamilyButNotTheWebOne() {
+        UUID phoneFamily = grantedMobileFamily(installation);
+        UUID webFamily = UUID.randomUUID();
+        insertFamily(agent, tenant, webFamily, false, Duration.ofDays(7));
+
+        assertThat(service.revokeDevicesOfTenantMobileAppDisabled(tenant)).isEqualTo(1);
+
+        assertThat(familyTtlSeconds(phoneFamily)).as("no live row left").isZero();
+        assertThat(revokedFamilyRows(phoneFamily)).isGreaterThan(0);
+        assertThat(familyTtlSeconds(webFamily)).isGreaterThan(6 * DAY);
+        assertThat(revokedFamilyRows(webFamily)).isZero();
+    }
+
+    @Test
+    @DisplayName("S1 SESSION_ENDED: leniwe sprzątanie (hak wyłączenia aplikacji zgubiony) obniża rodzinę do TTL web")
+    void sweptDeviceOfAGoneTenantAppDemotesItsFamily() {
+        UUID family = grantedMobileFamily(installation);
+        owner.update("UPDATE tenant SET mobile_app_enabled = FALSE WHERE tenant_id = ?", tenant);   // hook never ran
+
+        assertThat(service.findActiveDevice(tenant, agent)).isEmpty();
+
+        assertThat(activeRows(agent)).isZero();
+        assertThat(familyTtlSeconds(family)).isBetween(7 * DAY - 120, 7 * DAY);
+    }
+
+    @Test
+    @DisplayName("S1 reason zamykające sesję (LOGOUT): urządzenie unieważnione, a rodzina nie zostaje dłuższa niż TTL web")
+    void sessionClosingReasonAlsoCapsTheFamilyAtTheWebTtl() {
+        UUID family = grantedMobileFamily(installation);
+
+        service.revokeDevicesOfSession(tenant, agent, family, SessionCloseReason.LOGOUT);
+
+        assertThat(activeRows(agent)).isZero();
+        assertThat(familyTtlSeconds(family)).isLessThanOrEqualTo(7 * DAY);
+    }
+
+    @Test
+    @DisplayName("S2: mobileRefreshTtl pomija tenant z wyłączoną aplikacją mobilną nawet gdy urządzenie nie zostało unieważnione")
+    void mobileRefreshTtlRequiresTheTenantFlag() {
+        UUID family = grantedMobileFamily(installation);
+        assertThat(service.mobileRefreshTtl(tenant, agent, family)).contains(Duration.ofDays(30));
+
+        owner.update("UPDATE tenant SET mobile_app_enabled = FALSE WHERE tenant_id = ?", tenant);
+
+        assertThat(service.mobileRefreshTtl(tenant, agent, family)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("N1: rotacja czytająca wiązanie (FOR SHARE) blokuje równoległe unieważnienie urządzenia do swojego commitu, a unieważnienie widzi wstawiony przez nią wiersz")
+    void revocationWaitsForARotationAndThenRevokesItsNewRow() throws Exception {
+        UUID family = grantedMobileFamily(installation);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+                ctx.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        jakarta.persistence.EntityManager em = org.springframework.orm.jpa.SharedEntityManagerCreator
+                .createSharedEntityManager(ctx.getBean(jakarta.persistence.EntityManagerFactory.class));
+        CountDownLatch bound = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // the rotation: binding read FIRST (lock order device row -> refresh rows), then old row UPDATE + new row INSERT
+            Future<?> rotation = pool.submit(() -> tx.executeWithoutResult(status -> {
+                assertThat(service.mobileRefreshTtl(tenant, agent, family)).contains(Duration.ofDays(30));
+                bound.countDown();
+                try {
+                    assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                em.createNativeQuery("UPDATE refresh_token SET is_revoked = TRUE WHERE session_id = CAST(:s AS uuid)")
+                        .setParameter("s", family.toString()).executeUpdate();
+                em.createNativeQuery("INSERT INTO refresh_token (token_id, user_id, tenant_id, token_hash, expires_at, "
+                                + "is_revoked, session_id) VALUES (CAST(:id AS uuid), CAST(:u AS uuid), CAST(:t AS uuid), "
+                                + ":h, now() + interval '30 days', FALSE, CAST(:s AS uuid))")
+                        .setParameter("id", UUID.randomUUID().toString()).setParameter("u", agent.toString())
+                        .setParameter("t", tenant.toString()).setParameter("h", "rot-" + UUID.randomUUID())
+                        .setParameter("s", family.toString()).executeUpdate();
+            }));
+            assertThat(bound.await(20, TimeUnit.SECONDS)).isTrue();
+            Future<Integer> revocation = pool.submit(() -> service.revokeDevicesOfTenantMobileAppDisabled(tenant));
+
+            assertThatThrownBy(() -> revocation.get(700, TimeUnit.MILLISECONDS))
+                    .as("the revocation waits for the rotation (FOR SHARE on the device row)")
+                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
+
+            release.countDown();
+            rotation.get(20, TimeUnit.SECONDS);
+            assertThat(revocation.get(20, TimeUnit.SECONDS)).isEqualTo(1);
+
+            assertThat(familyTtlSeconds(family)).as("no live row of the phone's family survives").isZero();
+            assertThat(activeRows(agent)).isZero();
+        } finally {
+            release.countDown();
             pool.shutdownNow();
         }
     }

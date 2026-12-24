@@ -11,6 +11,7 @@ import com.contactcenter.api.auth.dto.RefreshRequest;
 import com.contactcenter.api.user.dto.UpdateStatusRequest;
 import com.contactcenter.domain.exception.InvalidOperationException;
 import com.contactcenter.domain.mobiledevice.MobileDeviceRevoker;
+import com.contactcenter.domain.mobiledevice.MobileDeviceService;
 import com.contactcenter.infrastructure.persistence.TenantGuc;
 import com.contactcenter.infrastructure.aspect.Audited;
 import com.contactcenter.domain.user.AppUser.UserStatus;
@@ -84,6 +85,11 @@ class AuthServiceImpl implements AuthService {
     private final MfaAttemptLimiter mfaAttemptLimiter;
     /** BE-387: RLS variable for app_user reads/writes in these (transactional) auth flows. */
     private final TenantGuc tenantGuc;
+    /**
+     * BE-354: tells whether a refresh family is bound to an active mobile device (then it gets the longer mobile TTL).
+     * Mandatory on purpose: a missing bean must fail the start, not silently give every family the web TTL.
+     */
+    private final MobileDeviceService mobileDeviceService;
 
     /**
      * BE-350: lazy cleanup of the mobile device of a dead refresh family. Field injection on purpose (optional, absent
@@ -168,7 +174,7 @@ class AuthServiceImpl implements AuthService {
      *   <li>Sprawdzenie flagi {@code passwordResetRequired} – jeśli true, zwraca
      *       {@link LoginResponse#passwordResetRequired} (klient musi zmienić hasło)</li>
      *   <li>Dla użytkowników z MFA: tymczasowy token z {@code mfaVerified=false}</li>
-     *   <li>Po udanym logowaniu resetuje licznik rate limit dla IP</li>
+     *   <li>Po udanym logowaniu czyści licznik (IP, konto) i odejmuje jedną próbę od licznika IP (BE-354)</li>
      * </ol>
      *
      * @param request dane logowania (tenantId – opcjonalny, email, password). Puste/null
@@ -183,9 +189,6 @@ class AuthServiceImpl implements AuthService {
     @Transactional
     @Override
     public LoginResponse login(LoginRequest request, String ip) {
-        // Rate limiting: sprawdź i inkrementuj licznik dla IP
-        loginRateLimiter.checkAndIncrement(ip);
-
         // AuthenticationManager wywołuje UserDetailsServiceImpl.loadUserByUsername(tenantId:email
         // lub GLOBAL:email) i weryfikuje hasło przez BCryptPasswordEncoder.
         //
@@ -194,7 +197,13 @@ class AuthServiceImpl implements AuthService {
         // pozostałych ról tenantId jest w praktyce wymagany: findAuthenticatableGlobalUser() nie
         // znajdzie użytkownika tenant-scoped (ma tenant_id NOT NULL), więc authenticate() rzuci
         // BadCredentialsException tak samo jak przy błędnym haśle (brak ujawniania stanu konta).
+        //
+        // BE-354 (review M1): tenantId is parsed BEFORE the rate limiter and the limiter gets the CANONICAL form
+        // (UUID.toString()): UUID.fromString is lenient (zero padding, short groups), so one tenant has many
+        // spellings, and each would otherwise get its own counter. An unparsable tenantId is refused before Redis
+        // is touched (it cannot match any account, so there is nothing to brute-force).
         String usernameKey;
+        String tenantScope;
         if (StringUtils.hasText(request.tenantId())) {
             UUID tenantId;
             try {
@@ -203,10 +212,17 @@ class AuthServiceImpl implements AuthService {
                 log.warn("[Auth] Nieprawidłowy format tenantId: {}", request.tenantId());
                 throw new BadCredentialsException("Nieprawidłowe dane logowania");
             }
+            tenantScope = tenantId.toString();
             usernameKey = UserDetailsServiceImpl.buildKey(tenantId, request.email());
         } else {
+            tenantScope = "GLOBAL";
             usernameKey = UserDetailsServiceImpl.buildGlobalKey(request.email());
         }
+
+        // Rate limiting (BE-354): per (IP, account), per account and per IP; the account = canonical tenant scope +
+        // e-mail (trimmed, lower-cased and hashed in the limiter)
+        String rateLimitAccount = tenantScope + ":" + request.email();
+        loginRateLimiter.checkAndIncrement(ip, rateLimitAccount);
 
         Authentication authRequest = new UsernamePasswordAuthenticationToken(
                 usernameKey, request.password()
@@ -217,8 +233,7 @@ class AuthServiceImpl implements AuthService {
             authentication = authenticationManager.authenticate(authRequest);
         } catch (AuthenticationException e) {
             log.warn("[Auth] Nieudana próba logowania dla tenant={}, email={}: {}",
-                    StringUtils.hasText(request.tenantId()) ? request.tenantId() : "GLOBAL",
-                    request.email(), e.getClass().getSimpleName());
+                    tenantScope, EmailMasking.mask(request.email()), e.getClass().getSimpleName());
             // Generyczny komunikat – nie zdradzamy czy problem z hasłem czy z kontem
             throw new BadCredentialsException("Nieprawidłowe dane logowania");
         }
@@ -235,8 +250,8 @@ class AuthServiceImpl implements AuthService {
         // nie ujawniać stanu tenanta komuś, kto nie zna hasła; SUPER_ADMIN (bez tenanta) jest pomijany.
         assertTenantActive(user);
 
-        // Po udanym uwierzytelnieniu: zresetuj licznik rate limit
-        loginRateLimiter.reset(ip);
+        // Po udanym uwierzytelnieniu: wyczyść licznik (IP, konto) i odejmij jedną próbę od licznika IP (BE-354)
+        loginRateLimiter.onSuccess(ip, rateLimitAccount);
 
         // BE-249: nowe logowanie = nowa sesja logowania (rodzina refresh tokenów, claim sid)
         UUID sessionId = UUID.randomUUID();
@@ -245,7 +260,8 @@ class AuthServiceImpl implements AuthService {
         PendingAuth pending = pendingFor(user, false);
         String accessToken = jwtService.issueAccessToken(user, getTenantName(user), !user.isMfaEnabled(), sessionId,
                 pending);
-        String refreshTokenValue = createRefreshToken(user, sessionId, false);
+        // a brand new family cannot be bound to a device yet (the device registers later, BE-350/BE-354)
+        String refreshTokenValue = createRefreshToken(user, sessionId, false, null);
         long ttl = jwtService.getAccessTokenTtlSeconds();
 
         // Priorytet: zmiana hasła wymagana przed weryfikacją MFA
@@ -340,6 +356,11 @@ class AuthServiceImpl implements AuthService {
             throw new DisabledException("Tenant jest nieaktywny");
         }
 
+        // BE-354 (review N1): the binding of the family to a mobile device is read (FOR SHARE on the device row) BEFORE
+        // this transaction touches any refresh row: lock order device row -> refresh rows, same as the revocation
+        UUID familyId = refreshToken.getSessionId() != null ? refreshToken.getSessionId() : refreshToken.getId();
+        Instant mobileExpiry = mobileExpiryOrNull(user, familyId);
+
         // Unieważnij stary refresh token
         refreshToken.setRevoked(true);
         refreshTokenRepository.save(refreshToken);
@@ -350,7 +371,7 @@ class AuthServiceImpl implements AuthService {
         // Wcześniejszy kod używał user.isMfaEnabled() co oznaczało, że użytkownik z MFA
         // otrzymywał token z mfaVerified=true bez podania kodu TOTP – luka bezpieczeństwa.
         // BE-249: rotacja dziedziczy rodzinę (sid) - to ona identyfikuje urządzenie, nie wartość tokenu
-        UUID sessionId = refreshToken.getSessionId() != null ? refreshToken.getSessionId() : refreshToken.getId();
+        UUID sessionId = familyId;
         // BE-347: the new row INHERITS the TOTP state of the family (DB-124); an MFA user whose family has not passed
         // TOTP, or a user with a forced password change, gets a pending token and the matching flag in the response
         // The family is re-read: a verify that committed after this row was read must not be undone by writing
@@ -360,7 +381,7 @@ class AuthServiceImpl implements AuthService {
         PendingAuth pending = pendingFor(user, familyMfaVerified);
         String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user),
                 !user.isMfaEnabled() || familyMfaVerified, sessionId, pending);
-        String newRefreshTokenValue = createRefreshToken(user, sessionId, familyMfaVerified);
+        String newRefreshTokenValue = createRefreshToken(user, sessionId, familyMfaVerified, mobileExpiry);
 
         log.info("[Auth] Token refresh (rotation): userId={}, tenantId={}, pending={}", user.getId(),
                 user.getTenantId(), pending);
@@ -725,6 +746,8 @@ class AuthServiceImpl implements AuthService {
         }
         java.util.List<UUID> otherSessionIds =
                 refreshTokenRepository.findActiveSessionIdsExcept(userId, currentSessionId, Instant.now());
+        // BE-354 (review N1): binding read (FOR SHARE on the device row) before the first write to refresh rows below
+        Instant mobileExpiry = mobileExpiryOrNull(user, currentSessionId);
 
         // Unieważnij wszystkie refresh tokeny użytkownika (wymuszamy re-login na innych urządzeniach); bieżące
         // urządzenie dostaje poniżej nową parę w tej samej rodzinie
@@ -740,7 +763,7 @@ class AuthServiceImpl implements AuthService {
         PendingAuth pending = pendingFor(user, familyMfaVerified);
         String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user),
                 !user.isMfaEnabled() || familyMfaVerified, currentSessionId, pending);
-        String newRefreshTokenValue = createRefreshToken(user, currentSessionId, familyMfaVerified);
+        String newRefreshTokenValue = createRefreshToken(user, currentSessionId, familyMfaVerified, mobileExpiry);
 
         // BE-249: samodzielna zmiana hasła wylogowuje POZOSTAŁE urządzenia (sesje WS + tokeny), bieżące zostaje
         try {
@@ -957,9 +980,14 @@ class AuthServiceImpl implements AuthService {
         return LoginResponse.of(accessToken, refreshToken, ttl);
     }
 
-    private String createRefreshToken(AppUser user, UUID sessionId, boolean mfaVerified) {
+    /**
+     * @param mobileExpiry expiry of a family bound to an active mobile device (BE-354: sliding, default 30 days), or
+     *                     {@code null} for a web family; read by {@link #mobileExpiryOrNull} BEFORE any refresh row of
+     *                     the transaction is written (lock order, review N1)
+     */
+    private String createRefreshToken(AppUser user, UUID sessionId, boolean mfaVerified, Instant mobileExpiry) {
         String tokenValue = jwtService.generateRefreshTokenValue();
-        Instant expiresAt = jwtService.refreshTokenExpiresAt();
+        Instant expiresAt = laterOf(jwtService.refreshTokenExpiresAt(), mobileExpiry);
 
         RefreshToken refreshToken = RefreshToken.builder()
                 .userId(user.getId())
@@ -974,6 +1002,25 @@ class AuthServiceImpl implements AuthService {
         refreshTokenRepository.save(refreshToken);
         log.debug("[Auth] Zapisano refresh token dla userId={}, expiresAt={}", user.getId(), expiresAt);
         return tokenValue;
+    }
+
+    /**
+     * BE-354: expiry of a mobile family, or {@code null} for a web one. The binding is read for the TOKEN OWNER's tenant
+     * (not {@code TenantContext}: the public {@code /api/auth/refresh} has none), inside the surrounding transaction -
+     * the service sets {@code app.current_tenant_id} itself, otherwise FORCE RLS would return no rows and the TTL would
+     * silently stay at the web value. No try/catch on purpose: a failed SQL statement aborts the PostgreSQL transaction,
+     * so swallowing it would only move the failure to the next statement.
+     */
+    private Instant mobileExpiryOrNull(AppUser user, UUID sessionId) {
+        if (user.getTenantId() == null || sessionId == null) {
+            return null;
+        }
+        return mobileDeviceService.mobileRefreshTtl(user.getTenantId(), user.getId(), sessionId)
+                .map(ttl -> Instant.now().plus(ttl)).orElse(null);
+    }
+
+    private static Instant laterOf(Instant a, Instant b) {
+        return b != null && b.isAfter(a) ? b : a;
     }
 
     /**

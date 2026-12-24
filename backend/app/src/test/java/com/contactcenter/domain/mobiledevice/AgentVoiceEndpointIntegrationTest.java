@@ -85,7 +85,7 @@ class AgentVoiceEndpointIntegrationTest {
                     c.registerBean("mobileDeviceService", MobileDeviceServiceImpl.class,
                             () -> new MobileDeviceServiceImpl(c.getBean(AgentMobileDeviceRepository.class),
                                     c.getBean(VoiceEndpointEventPublisher.class), Duration.ofSeconds(60),
-                                    Duration.ofDays(90)));
+                                    Duration.ofDays(90), Duration.ofDays(30), Duration.ofDays(7), java.time.Clock.systemUTC()));
                     c.registerBean("agentVoiceEndpointService", AgentVoiceEndpointServiceImpl.class,
                             () -> new AgentVoiceEndpointServiceImpl(c.getBean(VoiceEndpointRepository.class),
                                     c.getBean(AgentMobileDeviceRepository.class),

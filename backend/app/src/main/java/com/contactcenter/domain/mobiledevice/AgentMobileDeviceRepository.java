@@ -74,8 +74,8 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
             WITH revoked AS (
                 UPDATE agent_mobile_device d SET revoked_at = :now, revoke_reason = :reason
                 WHERE d.tenant_id = CAST(:tenantId AS uuid) AND d.revoked_at IS NULL AND (%s)
-                RETURNING d.user_id)
-            SELECT user_id FROM revoked""";
+                RETURNING d.user_id, d.auth_session_id)
+            SELECT user_id, auth_session_id FROM revoked""";
 
     /**
      * Statement 2: puts the given agents back on the web channel when they are left without an ACTIVE device (the
@@ -125,6 +125,23 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
               AND d.auth_session_id = CAST(:sessionId AS uuid) AND d.revoked_at IS NULL
             LIMIT 1""";
 
+    /**
+     * The binding read of a refresh ROTATION (BE-354, review N1): the same row, but locked {@code FOR SHARE}, so that a
+     * concurrent revocation of that device ({@code UPDATE agent_mobile_device ...}) waits until the rotation commits
+     * and its {@link #closeFamilies} statement then SEES the refresh row the rotation inserted (otherwise the rotation
+     * could insert a 30-day row after the revocation has looked at the family and the row would survive it).
+     * {@code FOR SHARE}, not {@code FOR KEY SHARE}: the revocation's UPDATE does not touch a key column, so it would
+     * not conflict with the weaker lock.
+     *
+     * <p>Lock order, explicitly: every writer takes the DEVICE row first and the refresh rows afterwards. Rotation:
+     * this read (S on the device row), then UPDATE of the old refresh row and INSERT of the new one (callers must call
+     * this BEFORE touching refresh rows). Revocation / registration: advisory locks (installation, then agent), then
+     * UPDATE of the device row (X, waits for the rotation), then UPDATE of refresh rows in {@link #closeFamilies} /
+     * {@link #extendRefreshFamily}. The rotation takes no advisory lock and never waits for a lock that a revocation
+     * acquires before its device UPDATE, so no cycle. Not usable in a read-only transaction.
+     */
+    static final String BOUND_TO_SESSION_FOR_SHARE_SQL = BOUND_TO_SESSION_SQL + "\nFOR SHARE OF d";
+
     /** Which active rows a revocation targets; the fragments only reference {@code d} and named parameters. */
     enum Scope {
         USER("d.user_id = CAST(:userId AS uuid)"),
@@ -164,9 +181,9 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
     }
 
     /** Result of a revocation statement. */
-    record RevokeResult(int revoked, List<UUID> switchedUserIds) {
+    record RevokeResult(int revoked, List<UUID> switchedUserIds, List<UUID> userIds, List<UUID> sessionIds) {
 
-        static final RevokeResult NONE = new RevokeResult(0, List.of());
+        static final RevokeResult NONE = new RevokeResult(0, List.of(), List.of(), List.of());
 
         int switchedToWeb() {
             return switchedUserIds.size();
@@ -327,6 +344,24 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
                 .setParameter("now", now).getResultList().isEmpty();
     }
 
+    /**
+     * BE-354: raises the expiry of the live rows of the refresh family to {@code newExpiresAt} (never lowers it).
+     * {@code refresh_token} is global (no RLS); the tenant column is still part of the match.
+     *
+     * @return number of rows updated
+     */
+    @Transactional
+    int extendRefreshFamily(UUID tenantId, UUID userId, UUID sessionId, Instant now, Instant newExpiresAt) {
+        return em.createNativeQuery("""
+                        UPDATE refresh_token SET expires_at = :exp
+                        WHERE user_id = CAST(:userId AS uuid) AND tenant_id = CAST(:tenantId AS uuid)
+                          AND (session_id = CAST(:sid AS uuid) OR token_id = CAST(:sid AS uuid))
+                          AND is_revoked = FALSE AND expires_at > :now AND expires_at < :exp""")
+                .setParameter("exp", newExpiresAt).setParameter("now", now).setParameter("userId", userId.toString())
+                .setParameter("tenantId", tenantId.toString()).setParameter("sid", sessionId.toString())
+                .executeUpdate();
+    }
+
     @SuppressWarnings("unchecked")
     private List<AgentMobileDevice> liveList(String sql, UUID tenantId, Instant now, String... extraParams) {
         jakarta.persistence.Query q = em.createNativeQuery(sql, AgentMobileDevice.class)
@@ -342,6 +377,15 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
     boolean existsActiveBoundToSession(UUID tenantId, UUID userId, UUID sessionId) {
         setTenantContextInDb(tenantId);
         return !em.createNativeQuery(BOUND_TO_SESSION_SQL)
+                .setParameter("tenantId", tenantId.toString()).setParameter("userId", userId.toString())
+                .setParameter("sessionId", sessionId.toString()).getResultList().isEmpty();
+    }
+
+    /** As {@link #existsActiveBoundToSession} but locks the device row {@code FOR SHARE} (rotation, see the SQL). */
+    @Transactional
+    boolean lockActiveBoundToSession(UUID tenantId, UUID userId, UUID sessionId) {
+        setTenantContextInDb(tenantId);
+        return !em.createNativeQuery(BOUND_TO_SESSION_FOR_SHARE_SQL)
                 .setParameter("tenantId", tenantId.toString()).setParameter("userId", userId.toString())
                 .setParameter("sessionId", sessionId.toString()).getResultList().isEmpty();
     }
@@ -392,14 +436,26 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
         bindIfUsed(q, scope.predicate, "userId", userId);
         bindIfUsed(q, scope.predicate, "installationId", installationId);
         bindIfUsed(q, scope.predicate, "sessionId", sessionId);
-        List<?> owners = q.getResultList();
-        if (owners.isEmpty()) {
+        List<?> rows = q.getResultList();
+        if (rows.isEmpty()) {
             return RevokeResult.NONE;
         }
-        if (!switchEndpoint) {
-            return new RevokeResult(owners.size(), List.of());
+        // statement 1 returns (user_id, auth_session_id) of every revoked row
+        java.util.LinkedHashSet<UUID> users = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<UUID> sessions = new java.util.LinkedHashSet<>();
+        for (Object row : rows) {
+            Object[] cols = (Object[]) row;
+            users.add(UUID.fromString(cols[0].toString()));
+            if (cols[1] != null) {
+                sessions.add(UUID.fromString(cols[1].toString()));
+            }
         }
-        List<String> ids = owners.stream().map(Object::toString).distinct().toList();
+        List<UUID> userList = List.copyOf(users);
+        List<UUID> sessionList = List.copyOf(sessions);
+        if (!switchEndpoint) {
+            return new RevokeResult(rows.size(), List.of(), userList, sessionList);
+        }
+        List<String> ids = userList.stream().map(UUID::toString).toList();
         List<UUID> switched = new java.util.ArrayList<>();
         int step = switchChunk;
         for (int from = 0; from < ids.size(); from += step) {
@@ -410,7 +466,61 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
                 switched.add(UUID.fromString(id.toString()));
             }
         }
-        return new RevokeResult(owners.size(), List.copyOf(switched));
+        return new RevokeResult(rows.size(), List.copyOf(switched), userList, sessionList);
+    }
+
+    /** Matches no family (the all-zero UUID is never generated). */
+    private static final UUID NO_SESSION = new UUID(0L, 0L);
+
+    /**
+     * BE-354 (review S1): the refresh families of the devices just revoked. {@code endSession = true} (the tenant
+     * switched the mobile app off) revokes the family rows: the phone's login ends at once. {@code false} (replaced,
+     * unregistered, swept) only DEMOTES them: {@code expires_at = LEAST(expires_at, demoteTo)}, i.e. the web TTL
+     * instead of the granted mobile one. A family is left alone when another ACTIVE device is still bound to it
+     * (this includes devices revoked in the same transaction: they are already visible as revoked) or when it is
+     * {@code keepSessionId} (the family being registered right now, whose device row is written after the revocations).
+     * {@code refresh_token} is global (no RLS); the device read inside is under the tenant variable set by
+     * {@link #revoke}. Chunked like the endpoint switch.
+     *
+     * @return number of refresh rows changed
+     */
+    @Transactional
+    int closeFamilies(UUID tenantId, List<UUID> userIds, List<UUID> sessionIds, UUID keepSessionId,
+                      boolean endSession, Instant now, Instant demoteTo) {
+        if (sessionIds.isEmpty()) {
+            return 0;
+        }
+        setTenantContextInDb(tenantId);
+        String change = endSession ? "is_revoked = TRUE" : "expires_at = :demoteTo";
+        String guard = endSession ? "" : " AND rt.expires_at > :demoteTo";
+        String sql = "UPDATE refresh_token rt SET " + change + """
+
+                WHERE rt.tenant_id = CAST(:tenantId AS uuid)
+                  AND rt.user_id = ANY (CAST(:users AS uuid[]))
+                  AND (rt.session_id = ANY (CAST(:sids AS uuid[])) OR rt.token_id = ANY (CAST(:sids AS uuid[])))
+                  AND rt.is_revoked = FALSE AND rt.expires_at > :now
+                  AND rt.session_id IS DISTINCT FROM CAST(:keep AS uuid) AND rt.token_id <> CAST(:keep AS uuid)
+                  AND NOT EXISTS (SELECT 1 FROM agent_mobile_device d
+                                  WHERE d.tenant_id = rt.tenant_id AND d.user_id = rt.user_id
+                                    AND d.revoked_at IS NULL
+                                    AND (d.auth_session_id = rt.session_id OR d.auth_session_id = rt.token_id))"""
+                + guard;
+        String users = "{" + userIds.stream().map(UUID::toString).collect(java.util.stream.Collectors.joining(",")) + "}";
+        int changed = 0;
+        int step = switchChunk;
+        for (int from = 0; from < sessionIds.size(); from += step) {
+            String sids = "{" + sessionIds.subList(from, Math.min(sessionIds.size(), from + step)).stream()
+                    .map(UUID::toString).collect(java.util.stream.Collectors.joining(",")) + "}";
+            jakarta.persistence.Query q = em.createNativeQuery(sql)
+                    .setParameter("tenantId", tenantId.toString()).setParameter("users", users)
+                    .setParameter("sids", sids).setParameter("now", now)
+                    .setParameter("keep", (keepSessionId == null ? NO_SESSION : keepSessionId).toString());
+            if (!endSession) {
+                q.setParameter("demoteTo", demoteTo);
+            }
+            changed += q.executeUpdate();
+        }
+        return changed;
     }
 
     private static void bindIfUsed(jakarta.persistence.Query q, String predicate, String name, UUID value) {

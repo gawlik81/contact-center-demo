@@ -92,6 +92,7 @@ class AuthServiceTest {
     @Mock private TenantService tenantService;
     @Mock private PasswordEncoder       passwordEncoder;
     @Mock private LoginRateLimiter      loginRateLimiter;
+    @Mock private com.contactcenter.domain.mobiledevice.MobileDeviceService mobileDeviceService;
     @Mock private com.contactcenter.security.MfaAttemptLimiter mfaAttemptLimiter;
     @Mock private UserService           userService;
     @Mock private PendingLoginTracker   pendingLoginTracker;
@@ -110,7 +111,8 @@ class AuthServiceTest {
                 mfaService, appUserRepository, refreshTokenRepository, tenantService,
                 passwordEncoder, loginRateLimiter, userService, pendingLoginTracker,
                 webSocketSessionTerminator, tenantStatusGate, meters, mfaAttemptLimiter,
-                org.mockito.Mockito.mock(com.contactcenter.infrastructure.persistence.TenantGuc.class)
+                org.mockito.Mockito.mock(com.contactcenter.infrastructure.persistence.TenantGuc.class),
+                mobileDeviceService
         );
 
         // Wspólne defaulty
@@ -207,10 +209,45 @@ class AuthServiceTest {
         }
 
         @Test
+        @DisplayName("BE-354 M1: limiter dostaje KANONICZNY tenantId (zera na początku grup, wielkie litery) - jedna pula liczników")
+        void login_limiterGetsTheCanonicalTenantId() {
+            when(authenticationManager.authenticate(any())).thenThrow(new BadCredentialsException("Bad credentials"));
+            // UUID.fromString is lenient: the short form "a-b-c-d-e" is accepted and means the same tenant
+            String canonical = "0000000a-000b-000c-000d-00000000000e";
+            for (String spelling : new String[]{canonical, canonical.toUpperCase(), "a-b-c-d-e", "A-B-C-D-E"}) {
+                assertThatThrownBy(() -> authService.login(new LoginRequest(spelling, USER_EMAIL, PASSWORD), CLIENT_IP))
+                        .isInstanceOf(BadCredentialsException.class);
+            }
+
+            verify(loginRateLimiter, times(4)).checkAndIncrement(CLIENT_IP, canonical + ":" + USER_EMAIL);
+        }
+
+        @Test
+        @DisplayName("BE-354 M1: tenantId, którego nie da się sparsować, jest odrzucany PRZED Redis (limiter nietknięty)")
+        void login_unparsableTenantId_neverTouchesTheLimiter() {
+            assertThatThrownBy(() -> authService.login(new LoginRequest("not-a-uuid", USER_EMAIL, PASSWORD), CLIENT_IP))
+                    .isInstanceOf(BadCredentialsException.class)
+                    .hasMessageContaining("Nieprawidłowe dane logowania");
+
+            verifyNoInteractions(loginRateLimiter);
+        }
+
+        @Test
+        @DisplayName("BE-354: logowanie globalnego konta (bez tenantId) liczy się w zakresie GLOBAL")
+        void login_withoutTenantId_usesTheGlobalScope() {
+            when(authenticationManager.authenticate(any())).thenThrow(new BadCredentialsException("Bad credentials"));
+
+            assertThatThrownBy(() -> authService.login(new LoginRequest(null, USER_EMAIL, PASSWORD), CLIENT_IP))
+                    .isInstanceOf(BadCredentialsException.class);
+
+            verify(loginRateLimiter).checkAndIncrement(CLIENT_IP, "GLOBAL:" + USER_EMAIL);
+        }
+
+        @Test
         @DisplayName("rzuca RateLimitExceededException gdy przekroczono limit prób logowania")
         void login_rateLimitExceeded_throwsRateLimitException() {
             doThrow(new RateLimitExceededException("Zbyt wiele prób logowania"))
-                    .when(loginRateLimiter).checkAndIncrement(CLIENT_IP);
+                    .when(loginRateLimiter).checkAndIncrement(eq(CLIENT_IP), anyString());
 
             assertThatThrownBy(() -> authService.login(buildLoginRequest(), CLIENT_IP))
                     .isInstanceOf(RateLimitExceededException.class);
@@ -227,7 +264,7 @@ class AuthServiceTest {
 
             authService.login(buildLoginRequest(), CLIENT_IP);
 
-            verify(loginRateLimiter).reset(CLIENT_IP);
+            verify(loginRateLimiter).onSuccess(eq(CLIENT_IP), anyString());
         }
 
         @Test

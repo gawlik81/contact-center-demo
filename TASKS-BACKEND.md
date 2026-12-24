@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352 ✅) | 11 | 0 | 17 | 0 | 28 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354 ✅; nowy ⬜ BE-405) | 12 | 0 | 17 | 0 | 29 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **316** | **2** | **87** | **3** | **408** | |
+| **RAZEM** | | **317** | **2** | **87** | **3** | **409** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14394,7 +14394,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 11/28** (BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 12/29** (BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -14632,30 +14632,48 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-350 ✅ (→ DB-125 ✅)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-006
+**Status:** ✅ Ukończone (2026-12-24; założony 2026-12-12; gałąź `feature/epic36-mobile-session-ttl`; bez migracji; pełny `mvn verify -pl app`: Tests run 6831, Failures 0, Errors 0, Skipped 2 (20:05); code review: pierwsze podejście 3,5/5 „zmiany potrzebne” (M1–M3, S1–S4, A1–A3), wszystkie poprawione; re-review 4/5 (N1–N6), poprawione; zob. `CR-BACKEND.md` „Review: BE-354” i „Re-review (BE-354 review fixes)”)
+**Blokuje:** MOB-006 (BE-405 rozszerza ten ticket o twardy limit sesji; zob. niżej)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
 
-**Opis:** Refresh jest już dziś przesuwny (każda rotacja wystawia wiersz z pełnym `JWT_REFRESH_TOKEN_TTL`, czyli 7 dni bezczynności, nie cotygodniowe logowanie). Zmiana: rodzina refresh powiązana z aktywnym urządzeniem mobilnym (`agent_mobile_device.auth_session_id`) dostaje dłuższy TTL (konfigurowalny); pierwszy wiersz powstaje przy logowaniu, zanim urządzenie jest znane, więc wydłużenie następuje przy rejestracji urządzenia (BE-350) i przy każdej kolejnej rotacji (`createRefreshToken` sprawdza wiązanie po `sid`). `LoginRateLimiter` liczy dziś 5 prób per IP — za NAT operatora agenci blokowaliby się nawzajem: limit dodatkowo/zamiast per (IP, e-mail) z wyższym limitem globalnym per IP.
+**Opis:** Refresh jest już dziś przesuwny (każda rotacja wystawia wiersz z pełnym `JWT_REFRESH_TOKEN_TTL`, czyli 7 dni bezczynności, nie cotygodniowe logowanie). Zmiana: rodzina refresh powiązana z aktywnym urządzeniem mobilnym (`agent_mobile_device.auth_session_id`) dostaje dłuższy TTL (konfigurowalny); pierwszy wiersz powstaje przy logowaniu, zanim urządzenie jest znane, więc wydłużenie następuje przy rejestracji urządzenia (BE-350) i przy każdej kolejnej rotacji (`createRefreshToken` sprawdza wiązanie po `sid`). `LoginRateLimiter` liczył dotąd 5 prób per IP — za NAT operatora agenci blokowaliby się nawzajem: limit per (IP, konto) z wyższym limitem per IP i dodatkowym limitem per konto.
 
-**Założenie do potwierdzenia (§14 pyt. 3):** 30 dni z bezczynnością, unieważnialne; web pozostaje przy 7 dniach.
+**Decyzje właściciela (2026-12-24):**
+1. **TTL sesji mobilnej:** 30 dni przesuwnej bezczynności (`auth.mobile-session.refresh-token-ttl`, `P30D`; zmienna `AUTH_MOBILE_SESSION_REFRESH_TTL`); web zostaje przy 7 dniach. Zamyka `EPIC-36-PLAN.md` §14 Q-3.
+2. **Limit logowań** (okno 15 min, konfigurowalne `auth.login-rate-limit.*`): 5 na (IP, konto), 50 na IP, 100 na konto niezależnie od IP. Udane logowanie czyści licznik (IP, konto) i odejmuje 1 od licznika IP (podłoga 0), więc sufit 50 liczy w praktyce porażki (biuro z ponad 50 agentami za jednym NAT nie blokuje się na początku zmiany). Jeden adres nie zablokuje konta dla wszystkich (odrzucone próby (IP, konto) nie zużywają licznika konta ani sufitu IP). E-mail w kluczach Redis tylko jako skrót SHA-256, w logach maskowany; `tenantId` kanonizowany przed limiterem (różne zapisy tego samego UUID nie omijają limitu).
+3. **Prawdziwy adres klienta za nginx:** `server.forward-headers-strategy: native`, zaufane proxy w `SERVER_TRUSTED_PROXIES` (domyślnie loopback i sieci prywatne; WARN przy starcie na profilu `prod`, gdy zmienna nie jest ustawiona, bez blokady startu, bo local-demo działa na profilu `prod`). HSTS ustawia nginx, nie Spring (wyłączony w `SecurityConfig`).
+4. **Unieważnienie urządzenia a sesja telefonu:** `MOBILE_APP_DISABLED` unieważnia rodzinę refresh telefonu od razu (rodzina webowa agenta nietknięta); pozostałe powody (podmiana, wyrejestrowanie, koniec sesji) obniżają ją do TTL web (`LEAST(expires_at, teraz + TTL web)`). Wyścig rotacji z unieważnieniem zamknięty blokadą `FOR SHARE` na wierszu urządzenia (kolejność blokad: wiersz urządzenia, potem wiersze refresh).
+5. **Twardy limit sesji 180 dni dla sesji przesuwnej NIE jest w tym tickecie:** wymaga kolumny `refresh_token.family_started_at` (migracja), więc przeniesiony do DB-131 + BE-405 (zob. niżej).
 
 **Kryteria akceptacji:**
-- [ ] Sesja mobilna wygasa po 30 dniach bezczynności (konfiguracja), web bez zmian
-- [ ] Nieudane próby jednego konta nie blokują innych kont z tego samego IP przed limitem globalnym
-- [ ] Brute force jednego konta nadal jest blokowany
-- [ ] Wiązanie rodziny refresh z urządzeniem (`createRefreshToken` po `sid`) czyta `agent_mobile_device` także na ścieżce bez `TenantContext` (publiczny `/api/auth/refresh`): tenant z właściciela tokenu, `set_config('app.current_tenant_id', ..., true)` w transakcji; inaczej FORCE RLS zwraca 0 wierszy i TTL cicho zostaje 7-dniowy (review DB-125, M1). Test integracyjny, rola bez `BYPASSRLS`: „refresh bez `TenantContext` przedłuża TTL” (to ten ticket jest właścicielem logiki TTL; warunek wspólny z BE-350)
+- [x] Sesja mobilna wygasa po 30 dniach bezczynności (konfiguracja), web bez zmian
+- [x] Nieudane próby jednego konta nie blokują innych kont z tego samego IP przed sufitem per IP (50)
+- [x] Brute force jednego konta nadal jest blokowany (5 na (IP, konto) oraz 100 na konto niezależnie od IP)
+- [x] Wiązanie rodziny refresh z urządzeniem (`createRefreshToken` po `sid`) czyta `agent_mobile_device` także na ścieżce bez `TenantContext` (publiczny `/api/auth/refresh`): tenant z właściciela tokenu, `set_config('app.current_tenant_id', ..., true)` w transakcji; inaczej FORCE RLS zwraca 0 wierszy i TTL cicho zostaje 7-dniowy (review DB-125, M1). Test integracyjny, rola bez `BYPASSRLS`: „refresh bez `TenantContext` przedłuża TTL” (`MobileSessionTtlIntegrationTest`; to ten ticket jest właścicielem logiki TTL; warunek wspólny z BE-350)
+- [x] Limit nie jest globalnym limitem platformy za nginx: adres klienta z `X-Forwarded-For` tylko od zaufanego proxy (test na prawdziwym Tomcacie: `ClientIpForwardedHeadersTest`; podstawiony wpis po lewej i źródło spoza zaufanych ignorowane)
+- [x] Wyłączenie aplikacji mobilnej tenanta (`MOBILE_APP_DISABLED`) kończy sesję telefonu od razu; inne powody unieważnienia obniżają TTL do TTL web
+- [x] `installationId` nie pojawia się w logach ani odpowiedziach zmienionego kodu (uwaga właściciela z BE-350)
 
-**Testy:** Jednostkowe limitera; integracyjne TTL przy rotacji.
+**Testy:** Jednostkowe i integracyjne limitera (prawdziwy Redis: `LoginRateLimiterTest`, 14), integracyjne TTL przy rotacji i unieważnieniu (`MobileSessionTtlIntegrationTest`, `MobileDeviceIntegrationTest`), `ClientIpForwardedHeadersTest`, `NoHstsFromBackendMvcTest`, `TrustedProxiesGuardTest`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
+**Zrealizowano (2026-12-24):**
+- **Konfiguracja** (`application.yml`, `DEPLOYMENT.md`): `auth.mobile-session.refresh-token-ttl` (`AUTH_MOBILE_SESSION_REFRESH_TTL`, `P30D`); `auth.login-rate-limit.max-attempts-per-account-and-ip` (`AUTH_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT_AND_IP`, 5), `max-attempts-per-account` (`AUTH_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT`, 100), `max-attempts-per-ip` (`AUTH_LOGIN_MAX_ATTEMPTS_PER_IP`, 50), `window-seconds` (`AUTH_LOGIN_RATE_WINDOW_SECONDS`, 900); `server.forward-headers-strategy: native` i `SERVER_TRUSTED_PROXIES`. Okres karencji czyszczenia refresh (`grace-days`, 7) zostaje krótszy niż TTL mobilny celowo (nie podnosić do 30 dni).
+- **TTL:** `MobileDeviceService.mobileRefreshTtl` (wymaga żywego wiązania i włączonej aplikacji tenanta); przedłużenie przy rejestracji urządzenia i przy każdej rotacji; nigdy nie skraca wiersza, nie rusza unieważnionych i wygasłych.
+- **Limiter:** jeden skrypt Lua (atomowe liczniki, wspólny hash tag w kluczach Redis, zgodne z Redis Cluster); `EmailMasking` dla logów; `UserDetailsServiceImpl` maskuje e-mail w logu.
+- **Nowe klasy:** `TrustedProxiesGuard` (WARN o braku `SERVER_TRUSTED_PROXIES` na profilu `prod`), `EmailMasking`.
+- **Dokumentacja:** `DEPLOYMENT.md` (zmienne, sekcja „Adres klienta za reverse proxy i limit logowań (BE-354)”, runbook limitera, HSTS po stronie nginx), `documentation/tech/04-backend.md` (limiter, TTL refresh), `CR-BACKEND.md`.
+- **Znane i zaakceptowane (re-review N4):** napastnik z jednym ważnym kontem, naprzemiennie zgadujący i logujący się, nie podnosi licznika IP (offset 1:1); mitygacja to monitoring `[RateLimit]` i nieudanych logowań per IP (runbook w `DEPLOYMENT.md`).
+- **Przekazane dalej:** BE-405 (twardy limit sesji 180 dni, wymaga DB-131); MOB-006 (kontrakt: refresh 30 dni przesuwny, 401 przy unieważnionej rodzinie po `MOBILE_APP_DISABLED`, 429 z limitera logowań; zob. uwagę w MOB-006).
 
 **Przekazane z BE-350 ✅ (2026-12-23):** przedłużenie TTL sesji mobilnej korzysta z `MobileDeviceService.isSessionBoundToActiveDevice` (BE-350 unieważnia urządzenie martwej rodziny i czyta wiązanie bez `TenantContext`, ale TTL przedłuża dopiero to zadanie).
 
 **Uwaga (decyzja właściciela 2026-12-23):** `installationId` nie jest nigdzie widoczny dla supervisora ani admina; dotyczy także odpowiedzi i logów sesji mobilnej; żaden odczyt ani DTO nie ujawnia `installationId` innych użytkowników.
+
+**Zależności po realizacji:** `Zależy od` BE-350 ✅; `Blokuje` MOB-006 (dalej BE-405 przez rozszerzenie).
 
 ---
 
@@ -15247,6 +15265,34 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Testy:** Integracyjne na `MockTelephonyAdapter` (zegar sterowany): brak `ringing`, spóźnione `ringing`, powrót agenta; ręcznie z telefonem po „Wymuś zatrzymanie” (S24 i Redmi) oraz w trybie ograniczonym HyperOS (telefon ma być uznany za osiągalny; `ringing` 1,0–2,5 s).
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### BE-405 – Sesja mobilna: twardy limit 180 dni od logowania (`family_started_at`)
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** DB-131 (kolumna `refresh_token.family_started_at`), BE-354 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-24, z code review BE-354 (S3) i decyzji właściciela)
+**Blokuje:** MOB-020 (musi być zrobiony przed udostępnieniem aplikacji agentom)
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W7 (przed MOB-020; może iść wcześniej, gdy DB-131 jest zrobiony)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Sesja mobilna z BE-354 jest przesuwna (30 dni bezczynności), więc skradziony refresh token, rotowany co najmniej raz na 30 dni, żyłby bez końca. Twardy limit: rodzina refresh powiązana z urządzeniem mobilnym nie może żyć dłużej niż `auth.mobile-session.max-lifetime` (domyślnie `P180D`, zmienna `AUTH_MOBILE_SESSION_MAX_LIFETIME`) od logowania. Logowanie ustawia `family_started_at`, rotacja je dziedziczy; odświeżenie rodziny powiązanej z urządzeniem po przekroczeniu limitu unieważnia rodzinę i zwraca 401 (wymagane ponowne logowanie). Web (rodziny bez urządzenia, TTL 7 dni) bez zmian.
+
+**Kryteria akceptacji:**
+- [ ] Logowanie zapisuje `family_started_at`; rotacja dziedziczy wartość z poprzedniego wiersza (nie ustawia `now()`), także na ścieżce bez `TenantContext`
+- [ ] Odświeżenie rodziny powiązanej z aktywnym urządzeniem po 180 dniach od `family_started_at`: rodzina unieważniona, 401, powód odmowy `SESSION_MAX_LIFETIME` w metryce `auth.refresh.rejected` i w logu (bez `installationId`)
+- [ ] Przed limitem sesja przesuwna działa jak w BE-354 (30 dni bezczynności); wiersz refresh nie dostaje `expires_at` późniejszego niż `family_started_at + max-lifetime`
+- [ ] Rodziny webowe (bez urządzenia) i rodziny sprzed migracji (backfill z DB-131) nie zmieniają zachowania; limit zmienialny konfiguracją
+- [ ] Odmowa nie zostawia urządzenia „żywego”: po unieważnieniu rodziny `findActiveDevice` zwraca puste, token Voice → 403 (`MOBILE_DEVICE_NOT_ACTIVE`)
+- [ ] Test integracyjny na prawdziwej bazie, rola bez `BYPASSRLS`, zegar sterowany: rodzina 179 dni (przechodzi), 181 dni (401, unieważniona), ścieżka bez `TenantContext`
+
+**Testy:** Integracyjne TTL i limitu (jak `MobileSessionTtlIntegrationTest`), jednostkowe obliczenia `expires_at`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; `DEPLOYMENT.md` (zmienna), `documentation/tech/04-backend.md`; kontrakt błędu uzupełniony w MOB-006 (aplikacja traktuje 401 jak koniec sesji).
 
 ---
 

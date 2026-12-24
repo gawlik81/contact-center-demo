@@ -25,6 +25,8 @@ import java.util.UUID;
  *   <li>{@code AGENT_STATUS_CHANGED} – zmiana statusu agenta (→ supervisorom)</li>
  *   <li>{@code CONTACT_ASSIGNED} – kontakt przydzielony agentowi (→ agentowi)</li>
  *   <li>{@code QUEUE_UPDATE} – aktualizacja stanu kolejki (→ supervisorom)</li>
+ *   <li>{@code VOICE_ENDPOINT_CHANGED} – zmiana kanału głosowego agenta WEB/MOBILE, także automatyczna po
+ *       utracie urządzenia mobilnego (→ wszystkim sesjom tego agenta, BE-353)</li>
  *   <li>{@code CONTACT_MESSAGE_RECEIVED} – kolejna wiadomość klienta w już przydzielonym kontakcie
  *       e-mail/social (→ wyłącznie przydzielonemu agentowi; payload bez treści, BE-154)</li>
  * </ul>
@@ -61,6 +63,7 @@ public record WebSocketEvent(
     public static final String TYPE_CONTACT_MESSAGE_RECEIVED = "CONTACT_MESSAGE_RECEIVED";
     public static final String TYPE_PONG                    = "PONG";
     public static final String TYPE_RECORDING_READY         = "RECORDING_READY";
+    public static final String TYPE_VOICE_ENDPOINT_CHANGED  = "VOICE_ENDPOINT_CHANGED";
 
     // =========================================================================
     // Fabryczne metody statyczne
@@ -315,6 +318,24 @@ public record WebSocketEvent(
                 TYPE_RECORDING_READY,
                 tenantId,
                 new RecordingReadyPayload(contactId.toString()),
+                Instant.now()
+        );
+    }
+
+    /**
+     * Zmiana kanału głosowego agenta (BE-353, ADR-18). Wysyłane na {@code /topic/user/{id}/events} po commicie.
+     *
+     * @param endpoint  nowy kanał: {@code WEB} albo {@code MOBILE}
+     * @param changedAt czas zmiany (to samo co {@code voice_endpoint_changed_at})
+     * @param reason    {@code USER_SELECTED} (świadome przejęcie) albo {@code DEVICE_UNAVAILABLE} (urządzenie
+     *                  mobilne przestało być ważne, agent wrócił na WEB)
+     */
+    public static WebSocketEvent voiceEndpointChanged(UUID tenantId, String endpoint, Instant changedAt,
+                                                      String reason) {
+        return new WebSocketEvent(
+                TYPE_VOICE_ENDPOINT_CHANGED,
+                tenantId,
+                new VoiceEndpointChangedPayload(endpoint, changedAt, reason),
                 Instant.now()
         );
     }
@@ -591,6 +612,9 @@ public record WebSocketEvent(
     }
 
     public record RecordingReadyPayload(String contactId) {}
+
+    /** Payload eventu VOICE_ENDPOINT_CHANGED (BE-353); pola opisane przy {@link #voiceEndpointChanged}. */
+    public record VoiceEndpointChangedPayload(String endpoint, Instant changedAt, String reason) {}
 
     /**
      * DTO pojedynczego elementu kolejki widocznego przez agenta.

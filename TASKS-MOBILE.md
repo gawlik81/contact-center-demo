@@ -283,7 +283,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-007, BE-352, BE-353
+**Zależy od:** MOB-007, BE-352, BE-353 ✅ (2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-011, MOB-023
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -291,6 +291,8 @@
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
 
 **Opis:** Implementacja interfejsu na SDK: uprawnienia (mikrofon, powiadomienia, Bluetooth, pełny ekran), FCM, `PUT` urządzenia, token mobilny, `voice.register`, odnowienie tokenu, przycisk „Odbieraj na tym urządzeniu”, `unregister` przy wylogowaniu i metoda `unregister` wywoływana także przy odrzuconym refresh (MOB-006, pkt 6; błąd wyrejestrowania nie blokuje czyszczenia sesji). **Wynik spike'u (2026-12-22):** `voice.unregister` z wygasłym tokenem Voice zgłasza sukces, ale powiązanie pusha zostaje (telefon nadal dzwoni), więc zdarzenia `unregistered` nie wolno traktować jako dowodu; ze świeżym tokenem działa. Dlatego świadome wylogowanie (pkt 7) pobiera świeży token Voice tuż przed `unregister`, a po odrzuconym refresh (pkt 6) zostaje czyszczenie lokalne, opieranie się na ADR-18 (serwer dzwoni tylko na aktywne urządzenie) oraz odrzucanie / ignorowanie zaproszeń, gdy aplikacja nie ma sesji (jak klient web) (ADR-22).
+
+**Uwaga (BE-353 ✅, 2026-12-23):** zdarzenie `VOICE_ENDPOINT_CHANGED` traktować jako podpowiedź i po nim (oraz po powrocie na pierwszy plan i po ponownym połączeniu) pobrać `GET /api/agent/me/voice-endpoint`; źródłem prawdy jest odpowiedź GET, nie payload zdarzenia. Rejestracja urządzenia na serwerze resetuje nieaktualne `MOBILE` do `WEB` (decyzja właściciela), więc po rejestracji agent świadomie naciska „Odbieraj na tym urządzeniu” (`PUT`).
 
 **Kryteria akceptacji:**
 - [ ] Po zalogowaniu telefon jest zarejestrowany i może przejąć kanał

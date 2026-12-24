@@ -129,9 +129,12 @@ class MobileDeviceRefreshPathIntegrationTest {
     private static Object newService(AnnotationConfigApplicationContext c, Class<?> repositoryClass,
                                      Class<?> serviceClass) {
         try {
-            var ctor = serviceClass.getDeclaredConstructor(repositoryClass, java.time.Duration.class,
-                    java.time.Duration.class);
-            return ctor.newInstance(c.getBean(repositoryClass), java.time.Duration.ofSeconds(60),
+            // package-private publisher of VOICE_ENDPOINT_CHANGED (BE-353): not under test here, so a mock
+            Class<?> publisherClass = Class.forName(
+                    "com.contactcenter.domain.mobiledevice.VoiceEndpointEventPublisher");
+            var ctor = serviceClass.getDeclaredConstructor(repositoryClass, publisherClass,
+                    java.time.Duration.class, java.time.Duration.class);
+            return ctor.newInstance(c.getBean(repositoryClass), mock(publisherClass), java.time.Duration.ofSeconds(60),
                     java.time.Duration.ofDays(90));
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);

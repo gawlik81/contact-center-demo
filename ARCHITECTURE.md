@@ -794,7 +794,7 @@ Subscriptions (server -> client):
 AGENT role subscribes its own /topic/user/{userId}/events and its tenant's .../queue, nothing else (BE-235).
   user topic (unicast): AGENT_STATUS_CHANGED (own only), CONTACT_ASSIGNED, CALL_INCOMING (only when assigned to it),
   CALL_OUTBOUND, CALL_HANGUP, CALL_TRANSFER_CONSULT, CALL_CONSULT_CANCELLED, CALL_CONSULT_ANSWERED,
-  CALL_BRIDGE_COMPLETE, CONTACT_MESSAGE_RECEIVED, RECORDING_READY.
+  CALL_BRIDGE_COMPLETE, CONTACT_MESSAGE_RECEIVED, RECORDING_READY, VOICE_ENDPOINT_CHANGED.
   queue topic: QUEUE_UPDATE - one publication per refresh, visible to every role of the tenant.
 CALL_INCOMING without an agent (before routing) goes to supervisors only. Colleague statuses are not pushed to agents;
 the transfer list reads them over REST (GET /api/telephony/transfer/agents).
@@ -2529,6 +2529,21 @@ set from ONE source (tenant OR global, never field by field); the app path calls
 which returns the credential together with that account (the token must be signed with its API key): 409
 `PUSH_NOT_CONFIGURED` when missing, 404 `TWILIO_APIKEY_MISSING` when the account has no API key (no fallback to another
 account's key).
+
+**Voice channel of the agent (BE-353).** `GET/PUT /api/agent/me/voice-endpoint` (AGENT only) read and switch
+`app_user.voice_endpoint` (`WEB`/`MOBILE`). `MOBILE` needs a LIVE device (`MobileDeviceService.findActiveDevice`: live refresh
+family, active agent, tenant flag) and is never granted from the column alone; `GET` reports the effective channel and
+repairs a stale `MOBILE`. 409 `CALL_IN_PROGRESS` (an open PHONE contact, a DIALING dialer record or a callback being
+placed - `OccupiedSlot.VOICE_LOAD_CONDITION_SQL`, probed under the per-agent assignment lock) and 409 `NO_ACTIVE_DEVICE`; 503
+when the assignment lock stays busy. Lock order of the switch: advisory `amd:user:{tenant}:{user}` (same key as registration,
+which takes the installation lock first) -> assignment lock -> FOR SHARE row lock of the live device -> `app_user` update. A
+revocation by another transaction (hook, or another agent registering the same phone) waits for that row lock and then
+switches the agent to `WEB` in a SECOND statement with a fresh snapshot, so a committed `MOBILE` never survives a finished
+revocation and the shared-phone rewrite needs no lock on the other agent. Every change of the column (the switch and every
+automatic switch to `WEB`: session-close hooks, lazy sweeps, tenant flag off, shared phone, unregister, retention) publishes
+`VOICE_ENDPOINT_CHANGED` `{endpoint, changedAt, reason: USER_SELECTED|DEVICE_UNAVAILABLE}` to `/topic/user/{id}/events`
+after commit (all sessions, all instances). A device that dies without any write (refresh family expired) leaves the column
+stale until the next read: consumers must verify liveness.
 
 **Security prerequisite: met.** MFA and a forced password change are enforced server-side since 2026-12-16
 (BE-347, DB-124 `refresh_token.mfa_verified`, FE-200; BE-373 admin MFA reset, BE-375 encrypted TOTP seed): a token of an

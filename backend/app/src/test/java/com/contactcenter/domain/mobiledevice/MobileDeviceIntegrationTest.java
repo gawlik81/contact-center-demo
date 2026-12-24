@@ -58,6 +58,7 @@ class MobileDeviceIntegrationTest {
     private static AnnotationConfigApplicationContext ctx;
     private static AgentMobileDeviceRepository repository;
     private static MobileDeviceServiceImpl service;
+    private static final VoiceEndpointEventPublisher events = mock(VoiceEndpointEventPublisher.class);
 
     private UUID tenant;
     private UUID agent;
@@ -75,7 +76,7 @@ class MobileDeviceIntegrationTest {
         ctx = JpaTestContext.create(restrictedPool, new Class<?>[]{AgentMobileDevice.class},
                 new Class<?>[]{AgentMobileDeviceRepository.class}, c -> c.registerBean("mobileDeviceService",
                         MobileDeviceServiceImpl.class, () -> new MobileDeviceServiceImpl(
-                                c.getBean(AgentMobileDeviceRepository.class), Duration.ofSeconds(60),
+                                c.getBean(AgentMobileDeviceRepository.class), events, Duration.ofSeconds(60),
                                 Duration.ofDays(90))));
         repository = ctx.getBean(AgentMobileDeviceRepository.class);
         service = ctx.getBean(MobileDeviceServiceImpl.class);
@@ -772,7 +773,7 @@ class MobileDeviceIntegrationTest {
     @Test
     @DisplayName("retencja jest konfigurowalna (10 dni) i działa tylko w swoim tenancie")
     void retentionIsConfigurableAndTenantScoped() {
-        MobileDeviceServiceImpl tenDays = new MobileDeviceServiceImpl(repository, Duration.ofSeconds(60),
+        MobileDeviceServiceImpl tenDays = new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(60),
                 Duration.ofDays(10));
         UUID tenantB = newTenant(true);
         UUID agentB = insertUser(tenantB, "AGENT");

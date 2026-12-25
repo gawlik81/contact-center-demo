@@ -28,7 +28,7 @@
 | W1 | — |
 | W2 | — |
 | W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008 (✅ 2026-12-25), MOB-009, MOB-028 (Could Have, po MOB-005) |
-| W4 | BE-406, BE-407 (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
+| W4 | BE-406, BE-407 ✅, BE-414 (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
@@ -340,7 +340,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-007, BE-352 ✅ (2026-12-24), BE-353 ✅ (2026-12-23), BE-406 (okno tolerancji przy rotacji refresh), BE-407 (kody 403 i `mobileAppEnabled` przy wyborze organizacji)
+**Zależy od:** MOB-007, BE-352 ✅ (2026-12-24), BE-353 ✅ (2026-12-23), BE-406 (okno tolerancji przy rotacji refresh), BE-407 ✅ (2026-12-25; kody 403 i `mobileAppEnabled` przy wyborze organizacji), BE-414 (własny limit żądań publicznego `tenants-by-email`)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12; 2026-12-24 dopisane BE-406, BE-407 i kryteria przejęte z MOB-006)
 **Blokuje:** MOB-011, MOB-023
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -361,6 +361,8 @@
 **Przejęte z MOB-006 i nowe wymagania sesji (2026-12-24):**
 - **Tenant bez flagi `mobile_app_enabled`** (kryterium przeniesione z MOB-006, zależy od BE-407): ekran wyboru organizacji blokuje logowanie komunikatem przed hasłem (na podstawie `mobileAppEnabled` z odpowiedzi wyboru organizacji), a `PUT` urządzenia z 403 `MOBILE_APP_DISABLED` / `MOBILE_ROLE_NOT_ALLOWED` daje czytelny komunikat bez pętli rejestracji. Po MOB-006 aplikacja wylogowuje się z komunikatem po każdym 403 `MOBILE_APP_DISABLED`.
 - **Kolejka ponowień `/logout`** (wylogowanie offline w v1 przyjęte przez właściciela 2026-12-24: lokalne czyszczenie + jedna próba): token odwołania w SecureStore pod kluczem „do unieważnienia”, ponawiany przy starcie i po powrocie sieci, usuwany po sukcesie lub po 401/403 (serwer i tak unieważnił rodzinę).
+- **Z BE-407 ✅ (2026-12-25):** adnotacja `@PreAuthorize("hasRole('AGENT')")` na poziomie klasy nadal zwraca zwykłe 403 bez `code` dla tokenu bez roli AGENT, więc aplikacja traktuje 403 bez `code` jako ogólny „brak dostępu”; `mobileAppEnabled` czytać z `POST /api/public/tenants-by-email` (nowy `TenantByEmailDto`), żeby zablokować logowanie przed hasłem. Kod `MOBILE_ROLE_NOT_ALLOWED` występuje także przy `DELETE` urządzenia.
+- **Z BE-414:** `tenants-by-email` dostanie własny limit żądań (429 ProblemDetail); aplikacja obsługuje 429 na ekranie wyboru organizacji komunikatem „spróbuj za chwilę”, bez pętli ponowień.
 - **Okno tolerancji refresh (BE-406):** po jego wdrożeniu test „server rotated, answer lost” w `mobile/__tests__/services/auth/session-manager.test.ts` zmienia oczekiwanie (ponowienie ze starym tokenem w oknie zwraca tego samego następcę, sesja zostaje); do tego czasu test dokumentuje obecne zachowanie (wylogowanie).
 - **Sesja 30-dniowa:** przesuwny TTL mobilny (BE-354) zaczyna działać dopiero, gdy rodzina refresh jest powiązana z urządzeniem, czyli od tego ticketu; w MOB-006 sesja ma 7 dni (TTL web).
 

@@ -10,6 +10,7 @@
 **2026-12-24:** MOB-005 ✅ (CI dla `mobile/`: filtr ścieżek, lint/typy/testy, debug APK arm64+x86_64, start na emulatorze, bramka `Mobile (gate)`; ręczny workflow `mobile-release` z podpisem z sekretów albo plikiem oznaczonym jako testowy); pierwszy przebieg CI na PR #163 w całości zielony (APK 99 MB z arm64-v8a i x86_64 zbudowany w ok. 9 min, start na emulatorze API 35 w ok. 2 min, bramka `Mobile (gate)` zielona). Zostaje jedno sprawdzenie po merge: pierwsze ręczne uruchomienie `mobile-release` (kryterium build release, próba w MOB-020). Decyzje właściciela: prawdziwy klucz upload dopiero w MOB-020 (na razie build testowy), start emulatora przy każdym PR zmieniającym `mobile/**`, bez filtra ścieżek na jobach Backend i Frontend. Nowy ticket MOB-028 (podbicie akcji GitHub i dependabot). Dopiski w MOB-010 i MOB-020.  
 **2026-12-24:** MOB-006 ✅ (logowanie, wybór organizacji, MFA, wymuszona zmiana hasła i bezpieczna sesja w `mobile/`; test na telefonie przez USB przeciw lokalnemu demo, Samsung Galaxy S24; NIE sprawdzone na telefonie: kod MFA, wymuszona zmiana hasła i wybór z dwiema organizacjami — pokryte tylko testami Jest, bo lokalne demo nie ma takich danych i właściciel wybrał zakres podstawowy). Kryterium „tenant bez flagi `mobile_app_enabled` dostaje komunikat” NIE jest spełnione i przechodzi do MOB-010 (wymaga BE-407). Z przeglądu nowe tickety backendowe BE-406 (okno tolerancji przy rotacji refresh) i BE-407 (kody 403 przy rejestracji urządzenia + `mobileAppEnabled` przy wyborze organizacji), oba przed MOB-010; MOB-010 przejmuje też kolejkę ponowień `/logout` i test 30-dniowej sesji. Odblokowane: MOB-007, MOB-008. Decyzje właściciela: bez FLAG_SECURE / MDM / biometrii, MFA nieobowiązkowe na mobile, logo w MOB-006, wylogowanie offline w v1 przyjęte (lokalne czyszczenie + jedna próba `/logout`).  
 **2026-12-25:** MOB-007 ✅ (status agenta i zdarzenia na żywo: STOMP `/ws-native`, dolna nawigacja Status / Klienci / Konto, NetInfo; test na telefonie Samsung Galaxy S24 z webowym dashboardem supervisora; code review APPROVE 4,5/5; Jest 413 testów). Z testu: do czasu BE-358 serwer przełącza agenta na `OFFLINE` krótko po zejściu aplikacji w tło (BE-358 przejmuje odświeżanie `last_seen_at` i obecność bez WS oraz sprawdzenie origin handshake WS). Decyzje właściciela: bez automatycznego „Dostępny” do MOB-010, ręcznie tylko Dostępny / Przerwa / Offline, NetInfo już teraz. Zależność od MOB-007 spełniona dla MOB-009, MOB-010, MOB-023 i MOB-025 (MOB-010 czeka jeszcze na BE-406 i BE-407).  
+**2026-12-25:** MOB-008 ✅ (wyszukiwanie klienta i karta klienta z historią kontaktów: debounce 300 ms, historia stronicowana po 20, dane tylko w pamięci i czyszczone przy końcu sesji; test na telefonie Samsung Galaxy S24, klient z 456 kontaktami; code review APPROVE 4,5/5 po re-review; Jest 502 testy na połączonej gałęzi z MOB-007). Z przeglądu sześć nowych ticketów backendowych BE-408…BE-413 (zatwierdzone przez właściciela), wszystkie przed MOB-013; zależność MOB-013 i MOB-017 od MOB-008 spełniona. Otwarte na później (Low): odczyt statusu wyszukiwania przez TalkBack (N1).  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -26,8 +27,8 @@
 | W0 | MOB-001, MOB-002, MOB-003 (✅ 2026-12-24; warunkowo od 2026-12-23), MOB-026 (✅ 2026-12-24) |
 | W1 | — |
 | W2 | — |
-| W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008, MOB-009, MOB-028 (Could Have, po MOB-005) |
-| W4 | BE-406, BE-407 (backend, przed MOB-010), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
+| W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008 (✅ 2026-12-25), MOB-009, MOB-028 (Could Have, po MOB-005) |
+| W4 | BE-406, BE-407 (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
@@ -283,8 +284,8 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-006 ✅ (2026-12-24), BE-363 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-013, MOB-017
+**Status:** ✅ Zrobione (2026-12-25; założony 2026-12-12; gałąź `feature/epic36-mobile-customers`; code review APPROVE 4,5/5 po re-review; test na telefonie Samsung Galaxy S24)
+**Blokuje:** MOB-013, MOB-017 (zależność od MOB-008 spełniona; MOB-013 czeka jeszcze na BE-408…BE-413)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
@@ -292,11 +293,18 @@
 **Opis:** `GET /api/customers?q=`, `/{id}`, `GET /api/contacts/customer/{customerId}`. Bez trwałego cache PII (R36-05). Nagrania i transkrypcje poza zakresem.
 
 **Kryteria akceptacji:**
-- [ ] Wyszukiwanie z opóźnieniem (debounce), stany pusty/błąd/ładowanie
-- [ ] Historia stronicowana
-- [ ] Po wylogowaniu dane klientów znikają z pamięci aplikacji
+- [x] Wyszukiwanie z opóźnieniem (debounce), stany pusty/błąd/ładowanie (minimum 2 znaki, debounce 300 ms, przy doprecyzowaniu frazy poprzednie wyniki zostają widoczne bez migotania szkieletu, stany pusty/błąd/ładowanie, klawiatura zostaje otwarta; sprawdzone na S24)
+- [x] Historia stronicowana (klient z 456 kontaktami: strony po 20 doczytywane przy przewijaniu, pull-to-refresh, daty poprawne na Hermesie mimo mikrosekundowych ułamków ISO, powrót wstecz zachowuje frazę i wyniki; sprawdzone na S24)
+- [x] Po wylogowaniu dane klientów znikają z pamięci aplikacji (dane tylko w pamięci, R36-05; czyszczone przez `sessionCleanup` zaraz po ostatecznym stanie sesji, bez czekania na Keystore; kontrole generacji chronią przed spóźnionymi odpowiedziami; na S24 po wylogowaniu i ponownym zalogowaniu zakładka Klienci jest pusta; testy Jest)
 
 **Testy:** Jest + RNTL.
+
+**Wynik (2026-12-25):**
+- `src/services/customers`: tolerancyjne parsowanie odpowiedzi i minimalizacja danych osobowych (pola administracyjne, `customFields`, `recordingUrl`, `channelMetadata` nie są przechowywane); `limit+1` dla dokładnego komunikatu „wyniki ograniczone”; wiodące `00` zamieniane na `+`; podpowiedź o pełnym numerze z prefiksem kraju i pełnym adresie e-mail.
+- `src/bootstrap/session-data.ts`: czyszczenie danych klientów przy końcu sesji; region dynamiczny `polite` dla komunikatów wyszukiwania.
+- Weryfikacja: Jest 502 testy na połączonej gałęzi (MOB-007 + MOB-008).
+- **Otwarte na później (Low, bez blokera):** odczyt przez TalkBack wizualnie ukrytej linii statusu wyszukiwania (N1) do sprawdzenia na telefonie.
+- **Nowe tickety backendowe z tego ticketu (zatwierdzone przez właściciela 2026-12-25), wszystkie przed MOB-013:** BE-408 (lista klientów zwraca agentowi pełny `CustomerResponse`), BE-409 (`%`/`_` w `search_customers` omijają minimum 2 znaków), BE-410 (brak jednoznacznego klucza sortowania historii kontaktów → pominięte lub zdublowane wiersze przy stronicowaniu), BE-411 [DECYZJA PRODUKTOWA] (agent widzi pełną historię kontaktów w tenancie z `notes` i `recordingUrl`), BE-412 [DECYZJA PRODUKTOWA] (fraza wyszukiwania z danymi osobowymi w adresie URL i logach), BE-413 (wielkość liter w e-mailach klientów). Aplikacja już dziś ignoruje pola, których agent nie powinien widzieć.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -444,7 +452,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-008, MOB-012, BE-360, MOB-022
+**Zależy od:** MOB-008 ✅ (2026-12-25), MOB-012, BE-360, MOB-022, BE-408, BE-409, BE-410, BE-411, BE-412, BE-413 (z MOB-008: bezpieczne wyszukiwanie i historia klienta przed „Zadzwoń” z karty klienta)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-014, MOB-015, MOB-016, MOB-018
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -551,7 +559,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-008, BE-368, BE-370 ✅, BE-391 ✅
+**Zależy od:** MOB-008 ✅ (2026-12-25), BE-368, BE-370 ✅, BE-391 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Powiązane:** BE-401 (limity czasu SMTP; Should Have, przed MOB-017)
 **Blokuje:** MOB-019

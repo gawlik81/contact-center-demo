@@ -43,6 +43,8 @@ Uruchomione: `PublicControllerTenantsByEmailMvcTest`, `TenantsByEmailMobileFlagI
 - `public-tenant.service.ts`: nazwany interfejs `TenantByEmail` (pole opcjonalne, nieużywane).
 - Punkt o braku osobnego limitu żądań `tenants-by-email` (istniejący) trafia do osobnego ticketu; bez zmian.
 
+
+**Re-review (4280eacf, 2026-12-25):** uwagi 1-5 domknięte (asercja braku flagi w `GET /tenants`, test i opis OpenAPI dla `DELETE`, importy, komentarz NOT NULL, nazwany interfejs `TenantByEmail`); uwaga 6 (rate limit) przeniesiona do osobnego ticketu. 26 testów zielonych. Werdykt: ZATWIERDZONE, ⭐⭐⭐⭐⭐ (5/5).
 ---
 
 ## Review: EPIC-21 — Retry i callback w kampaniach wychodzących — 2026-05-08

@@ -73,11 +73,11 @@ public class RefreshToken {
     @Column(name = "is_revoked", nullable = false)
     private boolean revoked;
 
-    /** BE-406 (V174): when this row was rotated into {@link #replacedById}; null = never rotated (e.g. revoked by logout). */
+    /** BE-406 (V173): when this row was rotated into {@link #replacedById}; null = never rotated (e.g. revoked by logout). */
     @Column(name = "rotated_at")
     private Instant rotatedAt;
 
-    /** BE-406 (V174): successor issued by the rotation of this row (same successor is returned within the grace window). */
+    /** BE-406 (V173): successor issued by the rotation of this row (same successor is returned within the grace window). */
     @Column(name = "replaced_by_id")
     private UUID replacedById;
 
@@ -93,6 +93,11 @@ public class RefreshToken {
 
     /** Sprawdza czy token jest aktywny (nie wygasł i nie unieważniony). */
     public boolean isValid() {
-        return !revoked && Instant.now().isBefore(expiresAt);
+        return isValid(Instant.now());
+    }
+
+    /** Same, against a given instant (BE-406: the injectable clock of the auth service). */
+    public boolean isValid(Instant now) {
+        return !revoked && now.isBefore(expiresAt);
     }
 }

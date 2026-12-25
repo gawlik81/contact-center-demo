@@ -151,6 +151,38 @@ class RefreshTokenCleanupJobIntegrationTest {
         assertThat(remaining()).contains(revokedFresh);
     }
 
+    @Test
+    @DisplayName("BE-406: usunięcie obróconego wiersza razem z następcą w jednym przebiegu (self-FK replaced_by_id) bez naruszenia FK")
+    void run_deletesRotatedRowTogetherWithItsSuccessor() {
+        Instant now = Instant.now();
+        Instant old = now.minus(Duration.ofDays(GRACE_DAYS + 3));
+        UUID rotated = insert(tenantId, true, now.plusSeconds(60), old);
+        UUID successorOld = insert(tenantId, true, now.plusSeconds(60), old);
+        jdbc.update("UPDATE refresh_token SET rotated_at = ?, replaced_by_id = ? WHERE token_id = ?",
+                Timestamp.from(old), successorOld, rotated);
+
+        assertThatNoException().isThrownBy(() -> job().run());
+
+        assertThat(remaining()).doesNotContain(rotated, successorOld);
+    }
+
+    @Test
+    @DisplayName("BE-406: usunięcie samego następcy zeruje replaced_by_id poprzednika (ON DELETE SET NULL), poprzednik zostaje")
+    void run_deletingOnlyTheSuccessorSetsReplacedByToNull() {
+        Instant now = Instant.now();
+        Instant old = now.minus(Duration.ofDays(GRACE_DAYS + 3));
+        UUID rotatedFresh = insert(tenantId, true, now.plusSeconds(60), now.minus(Duration.ofDays(1)));
+        UUID successorOld = insert(tenantId, true, now.plusSeconds(60), old);
+        jdbc.update("UPDATE refresh_token SET rotated_at = ?, replaced_by_id = ? WHERE token_id = ?",
+                Timestamp.from(now), successorOld, rotatedFresh);
+
+        job().run();
+
+        assertThat(remaining()).containsExactly(rotatedFresh);
+        assertThat(jdbc.queryForObject("SELECT replaced_by_id FROM refresh_token WHERE token_id = ?", UUID.class,
+                rotatedFresh)).isNull();
+    }
+
     // ------------------------------------------------------------------------------------------
 
     private UUID insert(UUID tenant, boolean revoked, Instant expiresAt, Instant createdAt) {

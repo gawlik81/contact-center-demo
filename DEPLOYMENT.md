@@ -799,8 +799,9 @@ JWT_REFRESH_TOKEN_TTL=604800
 AUTH_MOBILE_SESSION_REFRESH_TTL=P30D
 # Okno tolerancji rotacji refresh tokenu (BE-406): po rotacji ten sam, właśnie obrócony token zwraca przez tak długo TEGO
 # SAMEGO następcę (odpowiedź zgubiona w sieci), zamiast 401. ISO-8601 (PT60S) albo liczba sekund (60); domyślnie 60 s;
-# 0 = wyłączone. Nie dotyczy tokenów unieważnionych wylogowaniem, resetem, dezaktywacją ani limitem sesji. Dłuższe okno =
-# dłużej żyje przechwycony, już użyty token; nie ustawiaj powyżej kilku minut. Metryka: auth.refresh.grace.hit.
+# 0 = wyłączone; maksimum 10 minut (wartość ujemna, większa lub niepoprawna przerywa start). Nie dotyczy tokenów unieważnionych wylogowaniem, resetem, dezaktywacją ani limitem sesji. Dłuższe okno =
+# dłużej żyje przechwycony, już użyty token; nie ustawiaj powyżej kilku minut. Metryka: auth.refresh.grace.hit (zalecany
+# alert na nagły wzrost: powtórne użycie już obróconych tokenów w dużej liczbie może oznaczać wyciek).
 AUTH_REFRESH_ROTATION_GRACE=PT60S
 # Limit prób logowania w jednym oknie (BE-354): per (IP, konto) / per konto (niezależnie od IP) / per IP (sufit dla całego
 # adresu, np. NAT operatora lub biura; udane logowanie odejmuje próbę od licznika IP, więc sufit liczy porażki)

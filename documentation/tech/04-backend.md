@@ -1038,7 +1038,7 @@ Unieważnione urządzenie = kolejna rotacja wraca do TTL web (7 dni). Przy uniew
 
 **Okno tolerancji rotacji (BE-406):** rotacja unieważnia stary wiersz w sposób atomowy
 (`RefreshTokenRepository.claimForRotation`: `UPDATE ... WHERE is_revoked = false` bierze blokadę wiersza, więc z równoległych
-rotacji jednego tokenu wygrywa jedna), zapisuje `rotated_at` i po wystawieniu następcy `replaced_by_id` (V174, FK `ON DELETE SET NULL`).
+rotacji jednego tokenu wygrywa jedna), zapisuje `rotated_at` i po wystawieniu następcy `replaced_by_id` (V173, FK `ON DELETE SET NULL`).
 Gdy odpowiedź zginie, ponowienie ze starym tokenem w ciągu `auth.refresh.rotation-grace` (env `AUTH_REFRESH_ROTATION_GRACE`,
 domyślnie 60 s, `0` = wyłączone) dostaje TEGO SAMEGO następcę: ten sam refresh token, świeży access token, bez drugiej rotacji i
 bez przesunięcia jego `expires_at`; stan pending/MFA jest wyliczany z rodziny jak przy rotacji, a bramki konta i tenanta działają

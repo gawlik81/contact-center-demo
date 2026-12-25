@@ -1,5 +1,5 @@
 -- =============================================================================
--- V174__refresh_token_rotation_grace.sql
+-- V173__refresh_token_rotation_grace.sql
 -- BE-406 (EPIC-36): okno tolerancji przy rotacji refresh tokenu (zgubiona odpowiedz).
 --
 -- WHY: rotacja (POST /api/auth/refresh) unieważnia stary wiersz i wystawia nastepce. Gdy odpowiedz zginie (slaba siec
@@ -7,7 +7,7 @@
 -- odroznic "uniewazniony ROTACJA" od "uniewazniony wylogowaniem / resetem / wylaczeniem / limitem" - tylko pierwszy
 -- przypadek moze dostac tego samego nastepce w krotkim oknie (auth.refresh.rotation-grace, domyslnie 60 s).
 --
---   rotated_at     - kiedy wiersz zostal obrocony (NULL = nigdy nie obrocony; wiersze sprzed V174 zostaja NULL, wiec
+--   rotated_at     - kiedy wiersz zostal obrocony (NULL = nigdy nie obrocony; wiersze sprzed V173 zostaja NULL, wiec
 --                    nie dostana okna - zachowanie jak dotad).
 --   replaced_by_id - nastepca wystawiony przy tej rotacji; FK ON DELETE SET NULL (cleanup moze usunac nastepce
 --                    wczesniej niz poprzednika; wtedy okna po prostu nie ma).

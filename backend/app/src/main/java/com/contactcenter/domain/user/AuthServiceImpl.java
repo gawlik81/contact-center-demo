@@ -104,18 +104,31 @@ class AuthServiceImpl implements AuthService {
      * lost). {@code 0} switches the grace off. Field injection with a default, like {@link #mobileDeviceRevoker}, so
      * the constructor (and every hand-built instance in tests) stays unchanged.
      */
+    /** BE-406 (review M2): the largest accepted grace window. */
+    static final java.time.Duration MAX_ROTATION_GRACE = java.time.Duration.ofMinutes(10);
+
     private java.time.Duration rotationGrace = java.time.Duration.ofSeconds(60);
 
     /**
      * BE-406: {@code auth.refresh.rotation-grace} (env {@code AUTH_REFRESH_ROTATION_GRACE}): ISO-8601 ({@code PT60S}) or a
      * bare number of SECONDS ({@code 60}; Spring's own conversion would read a bare number as milliseconds).
-     * Invalid value: startup fails (a typo must not silently switch the grace off).
+     * Invalid value (garbage, negative, above {@link #MAX_ROTATION_GRACE}): startup fails (a typo must not silently
+     * switch the grace off, and a huge window would keep used tokens alive).
      */
     @org.springframework.beans.factory.annotation.Value("${auth.refresh.rotation-grace:PT60S}")
     void setRotationGraceSpec(String spec) {
         String v = spec == null ? "" : spec.trim();
-        this.rotationGrace = v.matches("\\d+") ? java.time.Duration.ofSeconds(Long.parseLong(v))
-                : java.time.Duration.parse(v);
+        java.time.Duration parsed;
+        try {
+            parsed = v.matches("\\d+") ? java.time.Duration.ofSeconds(Long.parseLong(v)) : java.time.Duration.parse(v);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("auth.refresh.rotation-grace: invalid value (ISO-8601 or seconds expected)");
+        }
+        if (parsed.isNegative() || parsed.compareTo(MAX_ROTATION_GRACE) > 0) {
+            throw new IllegalStateException("auth.refresh.rotation-grace must be between 0 and "
+                    + MAX_ROTATION_GRACE + " (is " + parsed + ")");
+        }
+        this.rotationGrace = parsed;
     }
 
     /** BE-406: clock of the rotation timestamp and the grace window (replaced by a controlled one in tests). */
@@ -347,11 +360,12 @@ class AuthServiceImpl implements AuthService {
     public LoginResponse refresh(RefreshRequest request) {
         RefreshToken refreshToken = refreshTokenRepository.findByToken(request.refreshToken())
                 .orElseThrow(() -> {
-                    log.warn("[Auth] Nieznany refresh token: {}", maskToken(request.refreshToken()));
+                    // BE-406 (review S1): no part of the presented value is logged; the UNKNOWN_TOKEN metric counts it
+                    log.warn("[Auth] Nieznany refresh token");
                     return refreshRefused(RefreshRejection.UNKNOWN_TOKEN);
                 });
 
-        if (!refreshToken.isValid()) {
+        if (!refreshToken.isValid(clock.instant())) {
             // BE-406: a token ROTATED moments ago (answer lost) gets the same successor; one revoked by logout, reset,
             // disable or a limit has no rotated_at/successor, and a dead successor is not served either
             if (refreshToken.isRevoked()) {
@@ -452,7 +466,7 @@ class AuthServiceImpl implements AuthService {
         Instant notBefore = clock.instant().minus(rotationGrace);
         UUID family = old.getSessionId() != null ? old.getSessionId() : old.getId();
         return refreshTokenRepository.findSuccessorRotatedSince(old.getId(), notBefore)
-                .filter(s -> !s.isRevoked() && s.getExpiresAt().isAfter(clock.instant())
+                .filter(s -> s.isValid(clock.instant())
                         && s.getUserId().equals(old.getUserId()) && family.equals(s.getSessionId()));
     }
 
@@ -1166,13 +1180,5 @@ class AuthServiceImpl implements AuthService {
                     "Nowe hasło nie spełnia wymagań: musi zawierać min. 1 cyfrę i min. 1 wielką literę"
             );
         }
-    }
-
-    /**
-     * Maskuje token do logowania (pokazuje tylko pierwsze 8 znaków).
-     */
-    private String maskToken(String token) {
-        if (token == null || token.length() < 8) return "***";
-        return token.substring(0, 8) + "...";
     }
 }

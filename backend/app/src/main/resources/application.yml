@@ -272,7 +272,7 @@ auth:
   mobile-session:
     refresh-token-ttl: ${AUTH_MOBILE_SESSION_REFRESH_TTL:P30D}
   # BE-406: okno tolerancji rotacji refresh tokenu. W tym czasie po rotacji okazanie TEGO SAMEGO (właśnie obróconego)
-  # tokenu zwraca tego samego następcę zamiast 401 (zgubiona odpowiedź). ISO-8601 (PT60S) albo liczba SEKUND; 0 = wyłączone.
+  # tokenu zwraca tego samego następcę zamiast 401 (zgubiona odpowiedź). ISO-8601 (PT60S) albo liczba SEKUND; 0 = wyłączone, max 10 min (inaczej start przerwany).
   # Nie dotyczy tokenów unieważnionych wylogowaniem/resetem/dezaktywacją/limitem ani rodziny z unieważnionym następcą.
   refresh:
     rotation-grace: ${AUTH_REFRESH_ROTATION_GRACE:PT60S}

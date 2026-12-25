@@ -70,6 +70,7 @@ class RefreshRotationGraceIntegrationTest {
     private static AuthService authService;
     private static SimpleMeterRegistry meters;
     private static MutableClock clock;
+    private static JwtParser jwtParser;
     private static AuthServiceImpl serviceInstance;
     private static MobileDeviceService devices;
     private static final java.time.Duration MOBILE_TTL = java.time.Duration.ofDays(30);
@@ -90,6 +91,7 @@ class RefreshRotationGraceIntegrationTest {
 
         meters = new SimpleMeterRegistry();
         clock = new MutableClock();
+        jwtParser = mock(JwtParser.class);
         JwtService jwtService = mock(JwtService.class);
         when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any(), any())).thenReturn("access");
         when(jwtService.generateRefreshTokenValue()).thenAnswer(inv -> "rt-" + UUID.randomUUID());
@@ -114,7 +116,7 @@ class RefreshRotationGraceIntegrationTest {
                     RefreshTokenRepository tokens = factory.getRepository(RefreshTokenRepository.class);
                     c.registerBean("authService", AuthServiceImpl.class, () -> {
                         AuthServiceImpl service = new AuthServiceImpl(mock(org.springframework.security.authentication
-                                .AuthenticationManager.class), jwtService, mock(JwtParser.class),
+                                .AuthenticationManager.class), jwtService, jwtParser,
                                 mock(TokenBlacklistService.class), mock(MfaService.class), users, tokens, tenantService,
                                 mock(PasswordEncoder.class), mock(LoginRateLimiter.class), mock(UserService.class),
                                 mock(PendingLoginTracker.class),
@@ -309,7 +311,7 @@ class RefreshRotationGraceIntegrationTest {
     }
 
     @Test
-    @DisplayName("wiersz tylko unieważniony (bez rotated_at: wylogowanie, limit, sprzed V174) nie dostaje okna")
+    @DisplayName("wiersz tylko unieważniony (bez rotated_at: wylogowanie, limit, sprzed V173) nie dostaje okna")
     void revokedButNotRotatedRowGetsNoGrace() throws Exception {
         String revoked = refreshRow(true, "1 hour");
         refreshRow(false, "1 hour"); // a live row of the family must not leak out as a "successor"
@@ -402,6 +404,90 @@ class RefreshRotationGraceIntegrationTest {
         assertThat(rowCount()).as("original + one successor").isEqualTo(2);
         assertThat(owner.queryForObject("SELECT count(*) FROM refresh_token WHERE user_id = ? AND is_revoked = FALSE",
                 Long.class, agent)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("T2: rodzina unieważniona PRAWDZIWYM authService.logout: brak okna dla starego tokenu")
+    void realLogoutRevokesTheFamilyAndEndsTheGrace() throws Exception {
+        String live = refreshRow(false, "1 hour");
+        String successor = refresh(live);
+        UUID family = owner.queryForObject("SELECT COALESCE(session_id, token_id) FROM refresh_token WHERE token_hash = ?",
+                UUID.class, successor);
+        when(jwtParser.parseQuiet("access-jwt")).thenReturn(new JwtParser.JwtClaims(tenant, agent, "AGENT", "a",
+                Instant.now().plusSeconds(600), Instant.now(), family));
+
+        withoutContext(() -> {
+            authService.logout("access-jwt", new com.contactcenter.api.auth.dto.LogoutRequest(successor));
+            return null;
+        });
+        long rows = rowCount();
+
+        expectRefused(live);
+        expectRefused(successor);
+        assertThat(rowCount()).isEqualTo(rows);
+    }
+
+    @Test
+    @DisplayName("T1: przegrany wyścig deterministycznie: refresh blokuje się na niezatwierdzonym claimie i po commicie zwraca następcę zwycięzcy")
+    void refreshBlocksOnUncommittedClaimAndReturnsTheWinnersSuccessor() throws Exception {
+        String live = refreshRow(false, "1 hour");
+        UUID oldId = owner.queryForObject("SELECT token_id FROM refresh_token WHERE token_hash = ?", UUID.class, live);
+        String winnersSuccessor = "rt-winner-" + UUID.randomUUID();
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (java.sql.Connection winner = superuserPool.getConnection()) {
+            winner.setAutoCommit(false);
+            try (var st = winner.prepareStatement("UPDATE refresh_token SET is_revoked = TRUE, rotated_at = ? "
+                    + "WHERE token_id = ? AND is_revoked = FALSE")) {
+                st.setTimestamp(1, java.sql.Timestamp.from(clock.instant()));
+                st.setObject(2, oldId);
+                assertThat(st.executeUpdate()).isEqualTo(1);
+            }
+            java.util.concurrent.Future<String> loser = pool.submit(() -> authService
+                    .refresh(new RefreshRequest(live)).refreshToken());
+            Thread.sleep(1500);
+            assertThat(loser.isDone()).as("the retry waits for the row lock of the uncommitted rotation").isFalse();
+
+            UUID successorId = UUID.randomUUID();
+            try (var st = winner.prepareStatement("INSERT INTO refresh_token (token_id, user_id, tenant_id, token_hash, "
+                    + "expires_at, is_revoked, session_id) VALUES (?, ?, ?, ?, now() + interval '1 hour', FALSE, ?)")) {
+                st.setObject(1, successorId);
+                st.setObject(2, agent);
+                st.setObject(3, tenant);
+                st.setString(4, winnersSuccessor);
+                st.setObject(5, sid);
+                st.executeUpdate();
+            }
+            try (var st = winner.prepareStatement("UPDATE refresh_token SET replaced_by_id = ? WHERE token_id = ?")) {
+                st.setObject(1, successorId);
+                st.setObject(2, oldId);
+                st.executeUpdate();
+            }
+            winner.commit();
+
+            assertThat(loser.get(20, TimeUnit.SECONDS)).isEqualTo(winnersSuccessor);
+            assertThat(rowCount()).as("the loser rotated nothing").isEqualTo(2);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("M2: nieprawidłowe okno (ujemne, ponad limit 10 min, śmieci) przerywa start; granice i liczba sekund przechodzą")
+    void invalidGraceSpecFailsFast() {
+        AuthServiceImpl bean = serviceInstance;
+        java.time.Duration before = (java.time.Duration) ReflectionTestUtils.getField(bean, "rotationGrace");
+        try {
+            for (String bad : new String[]{"-1", "PT-5S", "-PT1S", "601", "PT11M", "P1D", "abc", "60s", "1.5"}) {
+                assertThatThrownBy(() -> bean.setRotationGraceSpec(bad)).as(bad).isInstanceOf(IllegalStateException.class);
+            }
+            bean.setRotationGraceSpec("600");
+            assertThat(ReflectionTestUtils.getField(bean, "rotationGrace")).isEqualTo(java.time.Duration.ofMinutes(10));
+            bean.setRotationGraceSpec("PT10M");
+            bean.setRotationGraceSpec(" 0 ");
+            assertThat(ReflectionTestUtils.getField(bean, "rotationGrace")).isEqualTo(java.time.Duration.ZERO);
+        } finally {
+            ReflectionTestUtils.setField(bean, "rotationGrace", before);
+        }
     }
 
     /** Runs {@code n} simultaneous refreshes with the same token; returns the distinct refresh tokens answered. */

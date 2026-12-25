@@ -48,17 +48,24 @@ export default function CustomerCardScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const customerId = typeof params.id === 'string' ? params.id : '';
   const card = useCustomerCard(session.client, customerId);
-  const history = useCustomerHistory(session.client, customerId);
   const { state } = card;
+  // The history goes out with the card only when the customer is known to exist (a row of the
+  // search stands in); otherwise after the card, and never for a customer that is not found.
+  const history = useCustomerHistory(session.client, customerId, {
+    enabled: state.status === 'ready' || (state.status === 'loading' && state.preview !== null),
+  });
 
   const refreshing = (state.status === 'ready' && state.refreshing) || history.refreshing;
+  // The controllers' methods are stable; the hooks' result objects are new on every render.
+  const { reload: reloadCard } = card;
+  const { reload: reloadHistory, loadMore, hasMore, error: historyError } = history;
   const onRefresh = useCallback(() => {
-    card.reload();
-    history.reload();
-  }, [card, history]);
+    reloadCard();
+    reloadHistory();
+  }, [reloadCard, reloadHistory]);
   const onEndReached = useCallback(() => {
-    if (history.hasMore && history.error === null) history.loadMore();
-  }, [history]);
+    if (hasMore && historyError === null) loadMore();
+  }, [hasMore, historyError, loadMore]);
 
   if (state.status === 'notFound') {
     return (
@@ -154,7 +161,8 @@ export default function CustomerCardScreen() {
           </View>
         }
         ListEmptyComponent={
-          state.status === 'loading' || history.status === 'loading' ? (
+          state.status === 'loading' ||
+          (state.status === 'ready' && history.status === 'loading') ? (
             <ListSkeleton
               testID="customer-history-loading"
               label={t('customers.card.loading')}

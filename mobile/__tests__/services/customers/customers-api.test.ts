@@ -31,12 +31,31 @@ describe('normalizeSearchQuery', () => {
     ['  Kowal  ', 'Kowal'],
     ['Jan \t  Kowalski', 'Jan Kowalski'],
     ['+48 000-000 000', '+48000000000'],
-    ['(000) 000.000', '000000000'],
+    ['(012) 000.000', '012000000'],
+    // International 00 prefix: the backend stores E.164.
+    ['0048 000 000 000', '+48000000000'],
+    ['00 48 (0) 000', '+480000'],
     ['jan.kowalski@example.test', 'jan.kowalski@example.test'],
+    // Stored as entered and compared case-sensitively by the backend: never lowercased here.
+    ['Jan.Kowalski@Example.test', 'Jan.Kowalski@Example.test'],
     ['   ', ''],
     ['x'.repeat(150), 'x'.repeat(100)],
+    // Cut by code points: the emoji at the limit stays whole.
+    ['a'.repeat(99) + '\u{1F600}b', 'a'.repeat(99) + '\u{1F600}'],
+    // Lone surrogates (a broken paste) are dropped.
+    ['Ko\uD83Dwal', 'Kowal'],
+    ['\uDE00Kowal\uD83D', 'Kowal'],
   ])('%p -> %p', (input, expected) => {
     expect(normalizeSearchQuery(input)).toBe(expected);
+  });
+
+  it('always gives a phrase encodeURIComponent accepts', () => {
+    const inputs = ['\uD800', 'x\uDFFFy', 'a'.repeat(99) + '\u{1F600}', '\uD83D\uD83D\uDE00'];
+    for (const input of inputs) {
+      const phrase = normalizeSearchQuery(input);
+      expect(() => encodeURIComponent(phrase)).not.toThrow();
+      expect(phrase.length).toBeLessThanOrEqual(2 * 100);
+    }
   });
 });
 
@@ -156,6 +175,17 @@ describe('API calls', () => {
 
     const [request] = server.calls('GET /api/customers');
     expect(queryOf(request!.url)).toEqual({ q: 'Kowal', size: '20' });
+  });
+
+  it('sends a raw phrase normalized (no lone surrogate reaches the URL) and caps size at 100', async () => {
+    const server = new FakeServer().on('GET /api/customers', ok(searchBody([])));
+
+    await expect(searchCustomers(client(server), ' Kowal\uD83D ', { size: 500 })).resolves.toEqual(
+      [],
+    );
+
+    const [request] = server.calls('GET /api/customers');
+    expect(queryOf(request!.url)).toEqual({ q: 'Kowal', size: '100' });
   });
 
   it('never sends a phrase shorter than the minimum (a blank q lists every customer)', async () => {

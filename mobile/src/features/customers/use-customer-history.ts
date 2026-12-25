@@ -52,21 +52,34 @@ const NONE: CustomerHistoryState = { ...CLEARED, status: 'ready' };
  * paging). New contacts of the customer shift the pages while the agent scrolls: a contact that
  * moves onto the next page is shown once (by `contactId`). The end is the server's `last` flag
  * (or a short / empty page). A failed next page keeps the loaded items; `loadMore()` or `retry()`
- * asks for the same page again.
+ * asks for the same page again. While not `enabled` (the card is not known to exist yet, or it is
+ * not found) nothing is sent; the first page goes out once it is enabled.
  */
 export class CustomerHistoryController extends CustomerController<CustomerHistoryState> {
   /** Next page to ask for (0-based). */
   private nextPage = 0;
+  private readonly pageSize: number;
+  private enabled: boolean;
 
   constructor(
     private readonly client: HttpClient,
     memory: CustomerMemory,
     private readonly customerId: string,
-    private readonly pageSize: number = HISTORY_PAGE_SIZE,
+    options: { pageSize?: number; enabled?: boolean } = {},
   ) {
     // An id that is not a UUID has no contacts (the backend would answer 400).
     super(memory, isCustomerId(customerId) ? LOADING : NONE);
+    this.pageSize = options.pageSize ?? HISTORY_PAGE_SIZE;
+    this.enabled = options.enabled ?? true;
   }
+
+  /** Turns the requests on (the pending work starts) or off (the running request is aborted). */
+  setEnabled = (enabled: boolean): void => {
+    if (enabled === this.enabled) return;
+    this.enabled = enabled;
+    if (enabled) this.resume();
+    else this.cancel();
+  };
 
   loadMore = (): void => {
     const state = this.getSnapshot();
@@ -118,7 +131,7 @@ export class CustomerHistoryController extends CustomerController<CustomerHistor
   }
 
   private load(): void {
-    if (!this.attached) return;
+    if (!this.attached || !this.enabled) return;
     const replace = this.getSnapshot().refreshing;
     const page = replace ? 0 : this.nextPage;
     this.run(
@@ -156,17 +169,19 @@ export class CustomerHistoryController extends CustomerController<CustomerHistor
 }
 
 /**
- * Contact history on the customer card (MOB-008): first page on mount, `loadMore()` at the end of
- * the list, `retry()` after an error. Data is memory only ({@link CustomerMemory}).
+ * Contact history on the customer card (MOB-008): first page once mounted and `enabled` (default
+ * on), `loadMore()` at the end of the list, `retry()` after an error. Data is memory only
+ * ({@link CustomerMemory}).
  */
 export function useCustomerHistory(
   client: HttpClient,
   customerId: string,
-  options: { memory?: CustomerMemory; pageSize?: number } = {},
+  options: { memory?: CustomerMemory; pageSize?: number; enabled?: boolean } = {},
 ) {
-  const { memory = customerMemory, pageSize } = options;
+  const { memory = customerMemory, pageSize, enabled = true } = options;
+  // Created off: the effect below turns it on, so a disabled first render sends nothing.
   const controller = useMemo(
-    () => new CustomerHistoryController(client, memory, customerId, pageSize),
+    () => new CustomerHistoryController(client, memory, customerId, { pageSize, enabled: false }),
     [client, memory, customerId, pageSize],
   );
   const state = useSyncExternalStore(
@@ -175,6 +190,7 @@ export function useCustomerHistory(
     controller.getSnapshot,
   );
   useEffect(() => controller.attach(), [controller]);
+  useEffect(() => controller.setEnabled(enabled), [controller, enabled]);
   return {
     ...state,
     loadMore: controller.loadMore,

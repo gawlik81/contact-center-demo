@@ -6,14 +6,17 @@ export interface ListSkeletonProps {
   /** Read out instead of the shapes (e.g. "Szukam…"). */
   label: string;
   rows?: number;
+  /** `false` when a live region of the screen already announces the loading. */
+  announce?: boolean;
   testID?: string;
 }
 
 /**
  * Still placeholder rows in the shape of the list that is loading (no shimmer: the system answers
- * with tone, not motion). TalkBack hears only `label`, announced as it appears.
+ * with tone, not motion). TalkBack hears only `label`, announced as it appears (unless `announce`
+ * is off).
  */
-export function ListSkeleton({ label, rows = 4, testID }: ListSkeletonProps) {
+export function ListSkeleton({ label, rows = 4, announce = true, testID }: ListSkeletonProps) {
   const colors = useThemeColors();
   return (
     <View
@@ -22,7 +25,7 @@ export function ListSkeleton({ label, rows = 4, testID }: ListSkeletonProps) {
       accessibilityLabel={label}
       accessibilityRole="progressbar"
       accessibilityState={{ busy: true }}
-      accessibilityLiveRegion="polite"
+      accessibilityLiveRegion={announce ? 'polite' : 'none'}
     >
       {Array.from({ length: rows }, (_, index) => (
         <View key={index} style={[styles.row, { borderBottomColor: colors.borderSubtle }]}>

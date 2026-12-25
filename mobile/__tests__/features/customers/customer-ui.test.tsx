@@ -43,15 +43,23 @@ describe('displayNameOf', () => {
 });
 
 describe('formatServerDateTime', () => {
-  const now = Date.parse('2026-12-25T12:00:00Z');
+  // Instants built from local wall-clock times, so the expected day holds in every time zone.
+  const local = (year: number, month: number, day: number) =>
+    new Date(year, month - 1, day, 10, 15, 32);
+  const now = new Date(2026, 11, 25, 12).getTime();
 
   it('formats in the app language, with the year only when it is not the current one', () => {
-    const sameYear = formatServerDateTime('2026-11-04T10:15:32.999999999Z', 'pl', now)!;
+    // Nanoseconds as the backend sends them (Instant with 9 fraction digits).
+    const nanos = local(2026, 11, 4).toISOString().replace('.000Z', '.999999999Z');
+    const sameYear = formatServerDateTime(nanos, 'pl', now)!;
     expect(sameYear).toMatch(/4 lis/);
+    expect(sameYear).toMatch(/10:15/);
     expect(sameYear).not.toMatch(/2026/);
-    expect(formatServerDateTime('2025-11-04T10:15:32Z', 'en', now)).toMatch(/Nov.*2025/);
+    expect(formatServerDateTime(local(2025, 11, 4).toISOString(), 'en', now)).toMatch(/Nov.*2025/);
     // Legacy epoch seconds are understood as well.
-    expect(formatServerDateTime(1793787330.5, 'de', now)).toMatch(/Nov/);
+    expect(formatServerDateTime(local(2026, 11, 4).getTime() / 1000 + 0.5, 'de', now)).toMatch(
+      /4\. Nov/,
+    );
   });
 
   it('returns null for a value that is not an instant', () => {

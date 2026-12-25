@@ -1,4 +1,3 @@
-import { sessionCleanup } from '@/services/auth/session';
 import type { Customer } from '@/services/customers';
 
 /** Something that holds customer data and drops it on {@link CustomerMemory.clear}. */
@@ -14,8 +13,8 @@ const PREVIEW_LIMIT = 100;
  * Where customer data lives (MOB-008, R36-05): in memory only, never in SecureStore, AsyncStorage
  * or files, and gone when the session ends.
  *
- * `clear()` runs as a session cleanup task (`sessionCleanup`, run by the SessionManager on every
- * session end: sign-out, refused refresh, role or `MOBILE_APP_DISABLED` notice). It bumps the
+ * `clear()` runs as a session cleanup task (`sessionCleanup`, registered at app start by
+ * `@/bootstrap/session-data` and run by the SessionManager on every session end: sign-out, refused refresh, role or `MOBILE_APP_DISABLED` notice). It bumps the
  * generation, so an answer of a request started before cannot bring data back (the signed-in
  * client does not reject a successful answer that arrives after the session ended; holders check
  * {@link isCurrent} before they keep anything), drops the previews and tells every attached holder
@@ -78,7 +77,5 @@ export class CustomerMemory {
   }
 }
 
-/** The app's customer memory, wiped on every session end. */
+/** The app's customer memory, wiped on every session end (registered in `@/bootstrap`). */
 export const customerMemory = new CustomerMemory();
-
-sessionCleanup.register(() => customerMemory.clear());

@@ -1,6 +1,10 @@
 import { act, renderHook } from '@testing-library/react-native';
+import { StrictMode, type ReactNode } from 'react';
 
-import { useCustomerHistory } from '@/features/customers/use-customer-history';
+import {
+  CustomerHistoryController,
+  useCustomerHistory,
+} from '@/features/customers/use-customer-history';
 
 import { networkDown, ok, problem } from '../../support/fake-server';
 import {
@@ -194,5 +198,107 @@ describe('useCustomerHistory', () => {
       refreshError: { key: 'errors.server' },
       error: null,
     });
+  });
+
+  it('a reload while the next page is on its way drops that page and starts over', async () => {
+    const s = await setup();
+    const [a, b, c] = [contactBody(), contactBody(), contactBody()];
+    const fresh = contactBody();
+    const next = deferred<Response>();
+    s.server
+      .once(HISTORY, ok(historyBody([a!, b!], 0, SIZE, 3)))
+      .once(HISTORY, () => next.promise)
+      .once(HISTORY, ok(historyBody([fresh, a!], 0, SIZE, 4)));
+
+    const { result } = await s.render();
+    await act(async () => undefined);
+    await act(async () => result.current.loadMore());
+    expect(result.current.loadingMore).toBe(true);
+    const pageOne = s.server.calls(HISTORY)[1]!;
+
+    await act(async () => result.current.reload());
+
+    expect(pageOne.signal?.aborted).toBe(true);
+    expect(ids(result.current.items)).toEqual([fresh.contactId, a!.contactId]);
+    expect(result.current).toMatchObject({ loadingMore: false, refreshing: false, hasMore: true });
+    // The dropped page answers late anyway: it changes nothing.
+    await act(async () => next.resolve(ok(historyBody([c!], 1, SIZE, 3))()));
+    expect(ids(result.current.items)).toEqual([fresh.contactId, a!.contactId]);
+    expect(s.pagesAsked()).toEqual(['0', '1', '0']);
+  });
+
+  it('works under StrictMode (mount, unmount, mount again): one list, pages in order', async () => {
+    const s = await setup();
+    const [a, b, c] = [contactBody(), contactBody(), contactBody()];
+    s.server.on(HISTORY, (request) =>
+      queryOf(request.url).page === '0'
+        ? ok(historyBody([a!, b!], 0, SIZE, 3))()
+        : ok(historyBody([c!], 1, SIZE, 3))(),
+    );
+
+    const { result } = await renderHook(
+      () => useCustomerHistory(s.client, CUSTOMER_ID, { memory: s.memory, pageSize: SIZE }),
+      { wrapper: ({ children }: { children: ReactNode }) => <StrictMode>{children}</StrictMode> },
+    );
+    await act(async () => undefined);
+    expect(result.current.status).toBe('ready');
+    await act(async () => result.current.loadMore());
+
+    expect(ids(result.current.items)).toEqual([a!.contactId, b!.contactId, c!.contactId]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('a remount while the next page or a reload is on its way asks for it again', async () => {
+    const s = await setup();
+    const [a, b, c] = [contactBody(), contactBody(), contactBody()];
+    const held = deferred<Response>();
+    s.server
+      .once(HISTORY, ok(historyBody([a!, b!], 0, SIZE, 3)))
+      .once(HISTORY, () => held.promise)
+      .once(HISTORY, ok(historyBody([c!], 1, SIZE, 3)));
+    const controller = new CustomerHistoryController(s.client, s.memory, CUSTOMER_ID, {
+      pageSize: SIZE,
+    });
+    let detach = controller.attach();
+    await act(async () => undefined);
+
+    controller.loadMore();
+    detach();
+    detach = controller.attach();
+    await act(async () => undefined);
+
+    expect(s.pagesAsked()).toEqual(['0', '1', '1']);
+    expect(ids(controller.getSnapshot().items)).toEqual([a!.contactId, b!.contactId, c!.contactId]);
+    detach();
+    // Let the dropped request end (its answer is ignored).
+    await act(async () => held.resolve(ok(historyBody([], 1, SIZE, 3))()));
+  });
+
+  it('sends nothing until enabled, and aborts when disabled', async () => {
+    const s = await signedInCustomerSession();
+    const first = deferred<Response>();
+    s.server
+      .once(HISTORY, () => first.promise)
+      .on(HISTORY, ok(historyBody([contactBody()], 0, 20, 1)));
+    const { result, rerender } = await renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useCustomerHistory(s.client, CUSTOMER_ID, { memory: s.memory, enabled }),
+      { initialProps: { enabled: false } },
+    );
+    await act(async () => undefined);
+    expect(s.server.calls(HISTORY)).toHaveLength(0);
+    expect(result.current.status).toBe('loading');
+
+    await act(async () => rerender({ enabled: true }));
+    expect(s.server.calls(HISTORY)).toHaveLength(1);
+    await act(async () => rerender({ enabled: false }));
+    expect(s.server.calls(HISTORY)[0]!.signal?.aborted).toBe(true);
+
+    await act(async () => rerender({ enabled: true }));
+    expect(result.current).toMatchObject({ status: 'ready', items: [{}] });
+    expect(s.server.calls(HISTORY)).toHaveLength(2);
+    // Let the aborted request end (its answer is ignored).
+    await act(async () => first.resolve(ok(historyBody([], 0, 20, 0))()));
+    expect(result.current.items).toHaveLength(1);
   });
 });

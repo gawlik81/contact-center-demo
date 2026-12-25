@@ -5,6 +5,8 @@ import type { ReactElement } from 'react';
 
 import { customerMemory } from '@/features/customers/customer-memory';
 import { REFRESH_TOKEN_KEY } from '@/services/auth';
+import { sessionCleanup } from '@/services/auth/session';
+import { parseCustomer } from '@/services/customers';
 import i18n from '@/shared/i18n';
 
 import { resetAppSession } from '../support/app-session';
@@ -84,7 +86,9 @@ describe('customer search', () => {
 
     expect(screen.getByText('Wpisz co najmniej 2 znaki.')).toBeOnTheScreen();
     expect(
-      screen.getByText('Numer telefonu i adres e-mail wpisz w całości, np. +48 000 000 000.'),
+      screen.getByText(
+        'Numer telefonu wpisz w całości, z kodem kraju, np. +48 000 000 000. Adres e-mail także w całości.',
+      ),
     ).toBeOnTheScreen();
     await search('K');
     expect(screen.getByTestId('customer-search-idle')).toBeOnTheScreen();
@@ -97,6 +101,31 @@ describe('customer search', () => {
     expect(within(row).getByText('+48000000000 · jan.kowalski@example.test')).toBeOnTheScreen();
     expect(row).toHaveAccessibleName(/^Jan Kowalski, \+48000000000/);
     expect(server.calls(SEARCH).map((r) => queryOf(r.url).q)).toEqual(['Kowal']);
+    // One more than shown, to tell "exactly 20" from "more than 20".
+    expect(queryOf(server.calls(SEARCH)[0]!.url).size).toBe('21');
+    expect(screen.getByTestId('customer-results-count')).toHaveTextContent('Znaleziono 1 klienta.');
+  });
+
+  it('keeps the results on screen while a refined phrase loads', async () => {
+    const refined = deferred<Response>();
+    server.once(SEARCH, ok(searchBody([customerBody()]))).once(SEARCH, () => refined.promise);
+    await openCustomers();
+    await search('Kowal');
+    await screen.findByTestId(`customer-row-${CUSTOMER_ID}`);
+
+    await search('Kowals');
+    await act(() => jest.advanceTimersByTimeAsync(400)); // renderRouter uses fake timers
+
+    expect(server.calls(SEARCH)).toHaveLength(2);
+    expect(screen.queryByTestId('customer-search-loading')).toBeNull();
+    expect(screen.getByTestId(`customer-row-${CUSTOMER_ID}`)).toBeOnTheScreen();
+    expect(screen.getByTestId('customer-search-refining')).toBeOnTheScreen();
+    expect(screen.getByTestId('customer-search-status')).toHaveTextContent('Szukam…');
+
+    await act(async () => refined.resolve(ok(searchBody([]))()));
+
+    expect(await screen.findByTestId('customer-search-empty')).toBeOnTheScreen();
+    expect(screen.queryByTestId('customer-search-refining')).toBeNull();
   });
 
   it('names a customer without a name by what is known, else "unnamed"', async () => {
@@ -129,8 +158,8 @@ describe('customer search', () => {
     expect(queryOf(server.calls(SEARCH)[0]!.url).q).toBe('+48000000000');
   });
 
-  it('says when the server cut the results', async () => {
-    const many = Array.from({ length: 20 }, (_, i) =>
+  it('says when more customers match than are shown', async () => {
+    const many = Array.from({ length: 21 }, (_, i) =>
       customerBody({ customerId: `0c0c0c0c-0000-4000-8000-${String(100 + i).padStart(12, '0')}` }),
     );
     server.on(SEARCH, ok(searchBody(many)));
@@ -140,6 +169,7 @@ describe('customer search', () => {
     expect(await screen.findByTestId('customer-results-limited')).toHaveTextContent(
       'Pokazano pierwszych 20 wyników. Doprecyzuj wyszukiwanie, aby zobaczyć inne.',
     );
+    expect(screen.getByTestId('customer-results').props.data).toHaveLength(20);
   });
 
   it('shows "no results" with the phrase', async () => {
@@ -147,9 +177,11 @@ describe('customer search', () => {
     await openCustomers();
     await search('Zzyzx');
 
-    expect(await screen.findByTestId('customer-search-empty')).toBeOnTheScreen();
-    expect(screen.getByText('Brak wyników')).toBeOnTheScreen();
+    const empty = await screen.findByTestId('customer-search-empty');
+    expect(within(empty).getByText('Brak wyników')).toBeOnTheScreen();
     expect(screen.getByText(/Nie znaleziono klienta dla „Zzyzx”/)).toBeOnTheScreen();
+    // Spoken by the live region under the field as well.
+    expect(screen.getByTestId('customer-search-status')).toHaveTextContent('Brak wyników');
   });
 
   it('shows the failure and retries', async () => {
@@ -291,6 +323,8 @@ describe('customer card', () => {
 
     expect(await screen.findByTestId('customer-not-found')).toBeOnTheScreen();
     expect(screen.getByText('Nie znaleziono klienta')).toBeOnTheScreen();
+    // Opened without a search row: the history waits for the card and is never asked for.
+    expect(server.calls(HISTORY)).toHaveLength(0);
     await fireEvent.press(screen.getByTestId('customer-back'));
 
     expect(await screen.findByTestId('customer-search-idle')).toBeOnTheScreen();
@@ -307,6 +341,19 @@ describe('customer card', () => {
 });
 
 describe('customer data and the session (R36-05)', () => {
+  it('the app start registers the customer memory on the session cleanup', async () => {
+    await openCustomers();
+    customerMemory.rememberPreviews(
+      [parseCustomer(customerBody())!],
+      customerMemory.getGeneration(),
+    );
+    expect(customerMemory.preview(CUSTOMER_ID)).not.toBeNull();
+
+    await sessionCleanup.run();
+
+    expect(customerMemory.preview(CUSTOMER_ID)).toBeNull();
+  });
+
   it('signing out on the Account tab clears the customer screens; the next agent sees none of it', async () => {
     server
       .on(SEARCH, ok(searchBody([customerBody()])))

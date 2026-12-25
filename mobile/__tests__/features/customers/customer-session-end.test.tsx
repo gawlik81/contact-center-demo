@@ -1,10 +1,8 @@
 import { act, renderHook } from '@testing-library/react-native';
 
-import { customerMemory } from '@/features/customers/customer-memory';
 import { useCustomerCard } from '@/features/customers/use-customer-card';
 import { useCustomerHistory } from '@/features/customers/use-customer-history';
 import { SEARCH_DEBOUNCE_MS, useCustomerSearch } from '@/features/customers/use-customer-search';
-import { sessionCleanup } from '@/services/auth/session';
 
 import { FakeServer, PROBLEMS, ok, problem } from '../../support/fake-server';
 import { secureStoreValues } from '../../support/secure-store';
@@ -139,28 +137,5 @@ describe('customer data at the end of the session (R36-05)', () => {
 
     expect(s.manager.getState()).toEqual({ kind: 'signedOut', notice: 'mobileAppDisabled' });
     expectNoCustomerData(s);
-  });
-
-  it('the app memory is registered on the app session cleanup', async () => {
-    customerMemory.rememberPreviews(
-      [
-        {
-          customerId: CUSTOMER_ID,
-          firstName: 'Jan',
-          lastName: 'Kowalski',
-          externalId: null,
-          phones: [],
-          emails: [],
-          lastContactAt: null,
-        },
-      ],
-      customerMemory.getGeneration(),
-    );
-    const generation = customerMemory.getGeneration();
-
-    await sessionCleanup.run();
-
-    expect(customerMemory.preview(CUSTOMER_ID)).toBeNull();
-    expect(customerMemory.isCurrent(generation)).toBe(false);
   });
 });

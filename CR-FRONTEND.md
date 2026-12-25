@@ -2,6 +2,82 @@
 
 ---
 
+## Review: MOB-008 — wyszukiwanie klienta i karta klienta z historią (mobile/, commity b187dd5c + af478346) — 2026-12-25
+
+**Werdykt: ZATWIERDZONE z uwagami (bez blokerów). Ocena: 4/5.** Zakres: `git diff 74d6d4c3..HEAD` (szkielet zakładek MOB-007 poza zakresem). Kontrakt z backendem zgodny z kodem (`CustomerResponse`/`AgentCustomerResponse`/`ContactResponse`, `search_customers` V024, `PagedResponse` dla `q`), R36-05 spełnione i przetestowane. Uwagi dotyczą okna czyszczenia po wylogowaniu (Medium), dopasowania numerów telefonu (Medium) i drobnych luk.
+
+Wyniki: `npm run lint` czysto; `npx tsc --noEmit` czysto; `npm run format:check` czysto; `npx jest --ci` 26/26 suites, 334/334 testów za drugim razem. Za pierwszym razem 1 test padł: `__tests__/features/auth/use-auth-action.test.tsx` (`useCountdown › uses from for the first frame…`, oczekiwane 90, otrzymane 1090). Plik jest poza diffem, test przechodzi osobno (2x) i w drugim pełnym przebiegu, więc to wcześniej istniejący flake zależny od obciążenia/czasu, nie regresja MOB-008 (patrz L7).
+
+### 🐛 Critical
+_None identified._
+
+### High
+_None identified._
+
+### Medium
+
+- **M1 — `mobile/src/services/auth/session-manager.ts:549-554` (`endSession`) — okno `signedOut` → czyszczenie jest nieograniczone w czasie.** `cleanup.run()` (a z nim `customerMemory.clear()`) wykonuje się dopiero po `await this.clearStore()` (usuwanie z Keystore, natywne, async) i po `closingLocal` poprzednich zadań lokalnych. Do tego czasu w pamięci zostają `previews` (do 100 klientów z telefonami i e-mailami, `customer-memory.ts:28`), a zawieszone/wolne `SecureStore.deleteItemAsync` oznacza, że dane nie znikną wcale (nowe logowanie i tak czeka na `closingLocal`, więc kolejny użytkownik ich nie zobaczy, ale kryterium „dane znikają po wylogowaniu” nie ma górnej granicy czasu). Ekrany odmontowują się przy `setState(signedOut)`, więc ryzyko praktyczne jest małe (heap dump / debugger), ale poprawka jest tania. **Fix:** w `endSession` uruchomić czyszczenie synchronicznie zaraz po `setState`, niezależnie od Keystore, np. `const wiped = this.cleanup.run();` przed `inBackground`, a w `local` zrobić `await Promise.all([this.clearStore(), wiped])` (kolejność: stan → czyszczenie pamięci, równolegle z Keystore). `clear()` jest synchroniczne i nie rzuca, więc ekrany jeszcze zamontowane dostaną `idle` (karta renderuje pusty `Centered`, to już obsłużone w `[id].tsx:~75`). Okno „state → clear” w obrębie jednego ticka jest akceptowalne; okno „po awaitach Keystore” nie. Dodać test: `store.clear` zawieszony (`deferred`), a `customerMemory.preview()` i tak null po `signOut()`.
+
+- **M2 — `mobile/src/services/customers/customers-api.ts:42-47` (`normalizeSearchQuery`) — numer krajowy i zapis `00…` nigdy nie znajdą klienta; e-mail porównywany z uwzględnieniem wielkości liter.** Backend szuka numeru wyłącznie dokładnie (`phone @> to_jsonb(p_query)`, V024), a numery są przechowywane w E.164 (`+48…`; import waliduje `^\+[1-9]\d{0,14}$`, `CustomerImportServiceImpl:87`). Agent, który wpisze `600 100 200` albo `0048 600 100 200`, dostaje „Brak wyników” — a komunikat `customers.search.emptyDescription` mówi tylko „wpisz pełny numer telefonu”, bez słowa o prefiksie `+` (podpowiedź `phoneHint` w stanie idle ma `+48`, ale znika po pierwszym znaku). Podobnie `Jan.Kowalski@Example.com` nie trafi w `email @> …`, jeśli adresy są zapisane małymi literami (import: `raw.trim().toLowerCase()`, `CustomerImportServiceImpl:1316` — zweryfikować, że to ścieżka e-mail, i że tworzenie przez API też normalizuje). **Fix:** (1) w `normalizeSearchQuery` zamieniać wiodące `00` na `+` w zapytaniach „phone-like”; (2) dla zapytania zawierającego `@` robić `toLowerCase()`; (3) dopisać do `emptyDescription` (4 języki) „z kodem kraju, np. +48…”; (4) testy w `customers-api.test.ts`. Bez zgadywania kodu kraju po stronie klienta.
+
+### Low
+
+- **L1 — `customers-api.ts:46` — `slice(0, MAX_SEARCH_LENGTH)` może uciąć parę zastępczą (emoji) w połowie.** Lone surrogate → `encodeURIComponent` w `http-client.ts:~168` rzuca `URIError` → użytkownik widzi ogólny błąd wyszukiwania i „Spróbuj ponownie” w pętli. `maxLength` na TextInput tego nie gwarantuje na wszystkich platformach. **Fix:** po cięciu odrzucić końcowy lone high surrogate (`/[\uD800-\uDBFF]$/`) albo ciąć przez `Array.from(phrase).slice(0, 100).join('')`; test z `'a'.repeat(99) + '😀'`.
+
+- **L2 — `use-customer-search.ts:~86-92` (`setInput`) — każda zmiana frazy zastępuje listę wyników szkieletem** (`status: 'loading'` bez poprzednich wyników), więc przy pisaniu „Kowal” → „Kowals” lista miga (debounce 300 ms + sieć), a klawiatura jest otwarta. **Fix (opcjonalny UX):** trzymać poprzednie `customers` w stanie `loading` (stale-while-revalidate) i pokazywać cienki pasek/`aria-busy`; ryzyko stale-wyników jest już zamknięte przez epokę (`run`), więc zmiana jest bezpieczna.
+
+- **L3 — `mobile/src/app/(tabs)/customers/[id].tsx:~49-55` — historia i karta ładują się równolegle bez względu na wynik karty.** Dla klienta 404/zanonimizowanego (`notFound`) wywołanie `GET /api/contacts/customer/{id}` i tak wychodzi (backend zwraca pustą stronę, nie 404), co jest zbędnym żądaniem. Wynik jest ukryty, więc to wyłącznie koszt. **Fix:** przekazać do `useCustomerHistory` opcję `enabled` (np. start dopiero gdy karta `ready`/ma `preview`) albo zostawić świadomie (szybszy pierwszy render) i opisać w komentarzu.
+
+- **L4 — `[id].tsx:49-55` — `useCallback` z zależnościami `[card, history]`**: oba to nowe obiekty w każdym renderze (`return { state, retry, reload }` / `{ ...state, … }`), więc memoizacja nic nie daje. **Fix:** zależności na konkretne funkcje (`card.reload`, `history.reload`, `history.loadMore`, `history.hasMore`, `history.error`) albo usunąć `useCallback`.
+
+- **L5 — `customers/index.tsx:~45-50` — ogłoszenie liczby wyników tylko przy zmianie `count`.** Nowa fraza z tą samą liczbą wyników nie jest ogłaszana; `empty`/`error`/`loading` polegają wyłącznie na `liveRegion` komponentów `EmptyState`/`ListSkeleton` (skeleton ma `polite`, OK; sprawdzić, że `EmptyState` ma live region, bo wynik „Brak wyników” jest kluczowy dla TalkBack). **Fix:** zależność efektu od `result` (query + count) zamiast samego `count`; `announceForAccessibility` jest oznaczone jako przestarzałe od Androida 16 — rozważyć `accessibilityLiveRegion` na nagłówku listy (do sprawdzenia na S24 w teście TalkBack).
+
+- **L6 — `customer-memory.ts:44-45` — rejestracja `sessionCleanup.register(...)` jako efekt uboczny importu.** Działa, bo dane powstają dopiero po załadowaniu modułu (importują go hooki), ale rejestracja zależna od kolejności importów jest krucha dla przyszłych konsumentów (MOB-013/017 mogą trzymać dane klienta bez importu tego pliku). **Fix:** zaimportować `customer-memory` w `mobile/src/app/_layout.tsx`/bootstrapie sesji (jawna rejestracja) i dodać test „po starcie aplikacji `sessionCleanup` ma zadanie klientów”; obecny test (`customer-session-end.test.tsx`, ostatni `it`) importuje moduł sam.
+
+- **L7 — testy.** (a) `__tests__/features/customers/customer-ui.test.tsx:49-51` — `'2026-11-04T10:15:32…Z'` w strefie UTC+14 to już 5 listopada (`/4 lis/` padnie); ustawić `process.env.TZ` w jest (globalSetup) lub użyć środka dnia UTC (12:00Z). (b) StrictMode pokryty tylko dla karty (`use-customer-card.test.tsx`); brak dla `useCustomerSearch` (timer + `resume`) i `useCustomerHistory` (`resume` z `loadingMore`/`refreshing`). (c) Brak testu „reload w trakcie lecącego `loadMore`” (`use-customer-history.ts:~71-77`, logika poprawna, ale niepokryta). (d) Flake `useCountdown` poza diffem (patrz wyżej): `useCountdown(until, from, now)` miesza wstrzyknięty `now` z `Date.now()` — do osobnego ticketu.
+
+- **L8 — weryfikacja na urządzeniu (Hermes).** `lastContactAt`/`startedAt` z mikrosekundami (`…32.999999999Z` w fixture, produkcyjnie 6 cyfr) parsuje `Date.parse` w `server-instant.ts`; w Node/V8 działa, na Hermesie (S24) sprawdzić, że data karty nie jest `—` / „Brak kontaktów” (fallback `formatServerDateTime` zwraca `null` dla niesparsowanej daty). Dodać do ręcznego testu bazowego. `Intl.DateTimeFormat` z jawnymi polami + fallback ISO — dobre rozwiązanie.
+
+- **L9 — informacja (bez zmiany w MOB-008).** Klient wysyła `%`/`_` surowo; backend nie escapuje (`ILIKE p_query || '%'`), więc `%%` (2 znaki) omija minimum i zwraca pierwsze 20 klientów. To dokładnie pozycja z nowych ticketów BE (zgłoszona wcześniej); po stronie mobile nie ma sensu escapować (backend tego nie rozumie). `limited = length >= limit` daje fałszywy alarm przy dokładnie 20 trafieniach — świadomy kompromis, backend nie zwraca flagi.
+
+### ⚠️ Security Concerns
+- R36-05 zweryfikowane w kodzie: dane klienta tylko w pamięci (`CustomerMemory`, kontrolery); brak `console.*`, `AsyncStorage`, `SecureStore` w `features/customers`, `services/customers`, `app/(tabs)/customers`; w trasie tylko UUID (`/customers/[id]`, `isCustomerId` przed żądaniem); fraza wyszukiwania jako query param (klient HTTP nie wkłada jej do błędów). Test sprawdza, że w SecureStore nie ma `Kowal|example.test` po cyklu.
+- Okno wylogowania: patrz M1.
+- Dane testowe w diffie wyraźnie fałszywe (`+48000000000`, `*@example.test`, `Jan Kowalski`, UUID-y `0c0c0c0c-0000-…`, `11111111-2222-…`); brak sekretów.
+- Backend nadal zwraca agentowi `notes`/`recordingUrl` w historii i pełne `CustomerResponse` w liście (znane, w ticketach BE); aplikacja kopiuje pole po polu i odrzuca `recordingUrl`, `customFields`, `gdprConsent`, ale **wyświetla `notes`** (`ContactHistoryItem.tsx`, `selectable`) — zgodne z kryteriami, do ponownej oceny po ticketach BE.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ `server-instant.ts` jest bajt w bajt identyczny z `frontend/src/app/core/utils/server-instant.ts` (`diff` czysty). Usunięty `shared/models/customer.model.ts` nie ma pozostałych użytkowników (`tsc` czysto).
+
+### 🔧 Improvements (zob. Low)
+Zob. L1–L9. Dodatkowo: `CustomerRow` przy skali czcionki 1.3 przycina linię kontaktu (`numberOfLines={1}`, mono) — pełna wartość jest w `accessibilityLabel` i na karcie; akceptowalne.
+
+### ✅ Positive Observations
+- Kontrakt: nazwy pól (`phone`/`email` jako tablice → `phones`/`emails`), brak pól przy `non_null`, `last`/`totalElements` z `PagedResponse`, wyszukiwanie bez stronicowania (jedna strona, limit = `size`, max 100), 404/400/403 → stan `notFound` bez retry, nieznane `channel`/`status` → `OTHER`/`SOCIAL`, element bez id pomijany, duplikaty id w liście usuwane.
+- `CustomerController` w `controller-base.ts`: epoka + generacja pamięci sprawdzane w `run()` (`current()`), `cancel()` w `clearData()`/`detach()`, `attach()` po wyczyszczeniu w czasie odmontowania czyści dane (`isCurrent`), `resume()` poprawnie wznawia pracę po StrictMode; wyjątek jednego holdera nie blokuje reszty (`clear()`); `useSyncExternalStore` z stabilnym `getSnapshot`; brak setState w renderze, lint react-hooks v7 czysty; timer debounce czyszczony w `cancel()`.
+- Historia: deduplikacja po `contactId` przy przesuwaniu stron offsetowych, `loadMore` blokowany przy `loadingMore`/`refreshing`/błędzie, błąd następnej strony zachowuje listę, `reload` zastępuje listę dopiero po odpowiedzi i anuluje lecący `loadMore`.
+- i18n: 4 języki, identyczne zestawy kluczy; brak zduplikowanego `customers` po rebase (sprawdzone parserem tokenów, jeden obiekt `customers`, usunięty stary placeholder); formy mnogie zgodne z CLDR (pl/uk: `_one/_few/_many/_other`; en/de: `_one/_other` — brak `_few/_many` jest poprawny).
+- Ekrany: stos zachowuje wyszukiwanie po Back, guard podwójnego tapnięcia 800 ms, `keyboardShouldPersistTaps="handled"`, wiersz jako jeden przycisk dla TalkBack z etykietą i hintem, `Intl.DateTimeFormat` z cache i fallbackiem, brak twardych kolorów (tokeny motywu), `selectable` na danych do skopiowania.
+- Testy deterministyczne (fake server, `deferred`, fałszywe timery tam, gdzie potrzeba), test „odpowiedź w oknie między stanem a czyszczeniem” oraz ścieżki 401/`MOBILE_APP_DISABLED`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — solidna, dobrze przetestowana warstwa danych i ekrany zgodne z kontraktem backendu i R36-05; do poprawy: czyszczenie pamięci przed czekaniem na Keystore (M1) i dopasowanie numerów/e-maili do tego, jak backend je przechowuje i porównuje (M2).
+
+### Poprawki po review (2026-12-25)
+- **M1** — `endSession`: `cleanup.run()` startuje zaraz po końcowym `setState`, część lokalna czeka na `Promise.all([clearStore(), wiped])` (logowanie nadal czeka na nią). Test z zawieszonym `store.clear`: zadanie czyszczenia wywołane synchronicznie, nowe logowanie czeka na Keystore.
+- **M2** — wiodące `00` → `+` w frazie telefonicznej; podpowiedź „z kodem kraju, np. +48…” w 4 językach. E-maili **nie** zmieniamy na małe litery: backend zapisuje je tak, jak przyszły (`CustomerServiceImpl.createCustomer/updateCustomer`, import `splitMultiValue` tylko `trim`), a `search_customers`/`findByEmail` porównują dokładnie (`email @> to_jsonb(q)`), z rozróżnianiem wielkości liter. To ustalenie dla backendu (nowy ticket BE).
+- **L1** — przycinanie po code pointach, samotne surogaty usuwane; `searchCustomers` normalizuje ponownie (fraza zawsze przechodzi przez `encodeURIComponent`), `size` ograniczone do 100.
+- **L2** — `loading.previous`: przy doprecyzowaniu frazy zostaje poprzednia lista i cienki wiersz „Szukam…” ze spinnerem; szkielet tylko bez poprzednich wyników.
+- **L3** — `useCustomerHistory({ enabled })`: historia idzie razem z kartą tylko gdy jest wiersz z wyszukiwania, inaczej po karcie; nigdy dla `notFound` (test: 0 żądań historii dla 404).
+- **L4** — `useCallback` w `[id].tsx` zależy od stabilnych metod kontrolerów i wartości `hasMore`/`error`.
+- **L5** — stały live region (`accessibilityLiveRegion="polite"`) pod polem: liczba wyników, „Szukam…”, „Brak wyników”, błąd (dla pustego/błędu tylko dla czytnika). Bez `announceForAccessibility`; szkielet wyszukiwania nie ogłasza się podwójnie. `EmptyState` (wspólny, MOB-007) bez zmian.
+- **L6** — rejestracja `customerMemory.clear` przeniesiona do `src/bootstrap/session-data.ts`, importowanego w `src/app/_layout.tsx`; test aplikacji „po starcie `sessionCleanup` czyści pamięć klientów”.
+- **L7** — test dat niezależny od strefy (sprawdzony w UTC, UTC+14, UTC−12, Europe/Warsaw); StrictMode/remount dla wyszukiwania i historii; reload w trakcie `loadMore`.
+- **L9** — prośba o `limit + 1`, pokazujemy `limit`; `limited` tylko gdy przyszło więcej (testy: 20 → bez komunikatu, 21 → komunikat i 20 wierszy).
+- Wyniki: lint, `tsc`, `format:check` czysto; `npx jest --ci` 26/26 suites, 352/352 testów w dwóch kolejnych przebiegach.
+
+---
+
 ## Review: FE-027 Manual Dialer Panel (ManualCampaignPanelComponent, DialerService, AgentDesktopComponent) — 2026-04-08
 
 ### Bugs / Critical Issues

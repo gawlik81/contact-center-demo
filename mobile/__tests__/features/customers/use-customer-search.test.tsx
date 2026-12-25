@@ -1,6 +1,11 @@
 import { act, renderHook } from '@testing-library/react-native';
+import { StrictMode, type ReactNode } from 'react';
 
-import { SEARCH_DEBOUNCE_MS, useCustomerSearch } from '@/features/customers/use-customer-search';
+import {
+  CustomerSearchController,
+  SEARCH_DEBOUNCE_MS,
+  useCustomerSearch,
+} from '@/features/customers/use-customer-search';
 
 import { networkDown, ok, problem } from '../../support/fake-server';
 import { jsonResponse } from '../../support/fetch-mock';
@@ -54,7 +59,7 @@ describe('useCustomerSearch', () => {
       await wait(SEARCH_DEBOUNCE_MS - 50);
     }
     expect(s.server.calls(SEARCH)).toHaveLength(0);
-    expect(s.result.current.result).toEqual({ status: 'loading', query: 'Kowal' });
+    expect(s.result.current.result).toEqual({ status: 'loading', query: 'Kowal', previous: null });
 
     await wait(50);
 
@@ -121,18 +126,74 @@ describe('useCustomerSearch', () => {
     expect(s.result.current.result).toEqual({ status: 'empty', query: 'Zzyzx' });
   });
 
-  it('flags results cut at the limit', async () => {
+  it('asks for one more than the limit: exactly the limit is not "limited"', async () => {
     const s = await setup({ limit: 2 });
     s.server.on(
       SEARCH,
-      ok(searchBody([customerBody(), customerBody({ customerId: OTHER_CUSTOMER_ID })], 2)),
+      ok(searchBody([customerBody(), customerBody({ customerId: OTHER_CUSTOMER_ID })], 3)),
     );
 
     await act(async () => s.result.current.setInput('Ko'));
     await wait(SEARCH_DEBOUNCE_MS);
 
-    expect(s.result.current.result).toMatchObject({ status: 'results', limited: true });
-    expect(queryOf(s.server.calls(SEARCH)[0]!.url).size).toBe('2');
+    expect(s.result.current.result).toMatchObject({ status: 'results', limited: false });
+    expect(queryOf(s.server.calls(SEARCH)[0]!.url).size).toBe('3');
+  });
+
+  it('flags more matches than the limit and shows only the limit', async () => {
+    const s = await setup({ limit: 2 });
+    const third = '0c0c0c0c-0000-4000-8000-000000000003';
+    s.server.on(
+      SEARCH,
+      ok(
+        searchBody(
+          [
+            customerBody(),
+            customerBody({ customerId: OTHER_CUSTOMER_ID }),
+            customerBody({ customerId: third }),
+          ],
+          3,
+        ),
+      ),
+    );
+
+    await act(async () => s.result.current.setInput('Ko'));
+    await wait(SEARCH_DEBOUNCE_MS);
+
+    const { result } = s.result.current;
+    expect(result).toMatchObject({ status: 'results', limited: true });
+    expect(result.status === 'results' && result.customers).toHaveLength(2);
+    expect(s.memory.preview(third)).toBeNull();
+  });
+
+  it('keeps the earlier results while a refined phrase loads', async () => {
+    const s = await setup();
+    const refined = deferred<Response>();
+    s.server.once(SEARCH, ok(searchBody([customerBody()]))).once(SEARCH, () => refined.promise);
+    await act(async () => s.result.current.setInput('Kowal'));
+    await wait(SEARCH_DEBOUNCE_MS);
+    const first = s.result.current.result;
+    expect(first.status).toBe('results');
+
+    await act(async () => s.result.current.setInput('Kowals'));
+    expect(s.result.current.result).toEqual({
+      status: 'loading',
+      query: 'Kowals',
+      previous: first.status === 'results' ? first.customers : null,
+    });
+    // Still kept while typing goes on before the answer.
+    await act(async () => s.result.current.setInput('Kowalsk'));
+    await wait(SEARCH_DEBOUNCE_MS);
+    expect(s.result.current.result).toMatchObject({ status: 'loading', previous: [{}] });
+
+    await act(async () => refined.resolve(jsonResponse(200, searchBody([]))));
+    await wait(0);
+    expect(s.result.current.result).toEqual({ status: 'empty', query: 'Kowalsk' });
+
+    // After "no results" (or below the minimum) there is nothing to keep.
+    s.server.on(SEARCH, () => new Promise<Response>(() => undefined));
+    await act(async () => s.result.current.setInput('Kowalski'));
+    expect(s.result.current.result).toMatchObject({ status: 'loading', previous: null });
   });
 
   it('shows an error and retries the same phrase at once', async () => {
@@ -161,6 +222,45 @@ describe('useCustomerSearch', () => {
     await wait(0);
     expect(s.result.current.result.status).toBe('results');
     expect(s.server.calls(SEARCH)).toHaveLength(3);
+  });
+
+  it('works under StrictMode: the debounced search survives the remount', async () => {
+    const s = await signedInCustomerSession();
+    s.server.on(SEARCH, ok(searchBody([customerBody()])));
+    const { result } = await renderHook(() => useCustomerSearch(s.client, { memory: s.memory }), {
+      wrapper: ({ children }: { children: ReactNode }) => <StrictMode>{children}</StrictMode>,
+    });
+
+    await act(async () => result.current.setInput('Kowal'));
+    await wait(SEARCH_DEBOUNCE_MS);
+
+    expect(result.current.result).toMatchObject({ status: 'results', query: 'Kowal' });
+    expect(s.server.calls(SEARCH)).toHaveLength(1);
+  });
+
+  it('a remount (StrictMode effects) resumes the pending phrase and its in-flight search', async () => {
+    const s = await signedInCustomerSession();
+    const slow = deferred<Response>();
+    s.server.once(SEARCH, () => slow.promise).on(SEARCH, ok(searchBody([customerBody()])));
+    const controller = new CustomerSearchController(s.client, s.memory);
+    let detach = controller.attach();
+
+    // Waiting for the pause: the detach drops the timer, the attach schedules it again.
+    controller.setInput('Kowal');
+    detach();
+    detach = controller.attach();
+    await wait(SEARCH_DEBOUNCE_MS);
+    expect(s.server.calls(SEARCH)).toHaveLength(1);
+
+    // On its way: the detach aborts it, the attach asks again.
+    detach();
+    expect(s.server.calls(SEARCH)[0]!.signal?.aborted).toBe(true);
+    detach = controller.attach();
+    await wait(SEARCH_DEBOUNCE_MS);
+
+    expect(s.server.calls(SEARCH)).toHaveLength(2);
+    expect(controller.getSnapshot().result).toMatchObject({ status: 'results', query: 'Kowal' });
+    detach();
   });
 
   it('aborts the request when the screen goes away', async () => {

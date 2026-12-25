@@ -134,7 +134,8 @@
       "orgLabel": "Organisation",
       "orgPlaceholder": "-- Organisation auswählen --",
       "back": "← Zurück",
-      "backToLogin": "← Zurück zur Anmeldung"
+      "backToLogin": "← Zurück zur Anmeldung",
+      "retry": "Erneut versuchen"
     },
     "changePassword": {
       "title": "Passwort ändern",
@@ -170,6 +171,10 @@
       "mfaFailed": "Verifizierung fehlgeschlagen. Bitte versuchen Sie es erneut.",
       "mfaTooManyAttempts": "Zu viele falsche Codes. Bitte kurz warten und erneut versuchen.",
       "mfaTooManyAttemptsWait": "Zu viele falsche Codes. Bitte in {{ minutes }} Min. erneut versuchen.",
+      "tenantLookupFailed": "Organisationen konnten nicht geladen werden.",
+      "tenantLookupRateLimited": "Zu viele Versuche. Bitte gleich noch einmal versuchen.",
+      "tenantLookupRateLimitedSeconds": "Zu viele Versuche. Bitte in {{ seconds }} Sek. erneut versuchen.",
+      "tenantLookupRateLimitedMinutes": "Zu viele Versuche. Bitte in {{ minutes }} Min. erneut versuchen.",
       "mfaSessionLost": "Die Anmeldung ist abgelaufen. Bitte erneut anmelden.",
       "currentPasswordWrong": "Das aktuelle Passwort ist falsch.",
       "passwordPolicyViolation": "Das neue Passwort erfüllt nicht die Sicherheitsanforderungen."

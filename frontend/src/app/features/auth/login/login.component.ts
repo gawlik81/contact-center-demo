@@ -9,14 +9,18 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { merge } from 'rxjs';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { Subscription, merge } from 'rxjs';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AuthService, LoginResponse, NoPendingMfaError } from '../../../core/services/auth.service';
-import { PublicTenantService, PublicTenant } from '../services/public-tenant.service';
+import {
+  PublicTenantService,
+  PublicTenant,
+  TenantLookupError,
+} from '../services/public-tenant.service';
 import { BRAND } from '../../../core/brand';
 import { LogoComponent } from '../../../shared/components/logo/logo.component';
 
@@ -41,10 +45,18 @@ export class LoginComponent {
   /** The code input: focused when the step opens and again after a rejected code. */
   private readonly mfaCodeInput = viewChild<ElementRef<HTMLInputElement>>('mfaCodeInput');
 
+  /** The e-mail input: focused after a failed lookup so focus never drops to <body>. */
+  private readonly emailInput = viewChild<ElementRef<HTMLInputElement>>('emailInput');
+
+  /** The organization lookup in flight; cancelled when superseded, edited away or destroyed. */
+  private lookupSubscription: Subscription | null = null;
+
   readonly step = signal<LoginStep>('email');
   readonly matchedTenants = signal<PublicTenant[]>([]);
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
+  /** True when the organization lookup failed for a retryable reason (5xx / no connection). */
+  readonly canRetryLookup = signal(false);
 
   /** True when the entered email belongs to a global SUPER_ADMIN account (no tenant). */
   readonly isSuperAdminLogin = signal(false);
@@ -67,6 +79,17 @@ export class LoginComponent {
       const input = this.mfaCodeInput();
       if (input && this.isMfaStep()) input.nativeElement.focus();
     });
+
+    // Editing the e-mail makes a lookup error (and a lookup still in flight) stale.
+    this.emailStepForm.controls.email.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (this.step() !== 'email') return;
+        this.cancelLookup();
+        this.errorMessage.set(null);
+        this.canRetryLookup.set(false);
+      });
+    this.destroyRef.onDestroy(() => this.lookupSubscription?.unsubscribe());
 
     // Leaving the login page without a verified code drops the pending tokens (they live in memory
     // only and are revoked server-side). A successful verify has already cleared them.
@@ -178,16 +201,25 @@ export class LoginComponent {
 
   // ── Submit handlers ───────────────────────────────────────────────────────
 
+  /** "Ponów": same lookup, focus kept in the form while the button disappears. */
+  retryLookup(): void {
+    if (this.loading()) return;
+    this.focusEmailInput();
+    this.onSubmitEmail();
+  }
+
   onSubmitEmail(): void {
+    if (this.loading()) return;
     this.emailStepForm.markAllAsTouched();
     if (this.emailStepForm.invalid) return;
 
     this.loading.set(true);
     this.errorMessage.set(null);
+    this.canRetryLookup.set(false);
 
     const email = this.emailValue;
 
-    this.publicTenantService.getTenantsByEmail(email).subscribe({
+    this.lookupSubscription = this.publicTenantService.getTenantsByEmail(email).subscribe({
       next: ({ tenants, superAdminAccount }) => {
         this.loading.set(false);
         this.isSuperAdminLogin.set(superAdminAccount);
@@ -217,15 +249,49 @@ export class LoginComponent {
 
         this.step.set('credentials');
       },
-      error: () => {
-        // Fallback on network error – proceed with empty tenantId
+      error: (err: unknown) => {
+        // Never continue with an empty organization list after a failed lookup: a user with
+        // several organizations would not get the choice and would see a misleading 401.
+        // The text does not depend on the e-mail (no account enumeration).
         this.loading.set(false);
-        this.isSuperAdminLogin.set(false);
-        this.matchedTenants.set([]);
-        this.resolvedTenantId = '';
-        this.credentialsForm.patchValue({ tenantId: '' });
-        this.step.set('credentials');
+        this.focusEmailInput();
+        if (err instanceof TenantLookupError && err.kind === 'rate-limited') {
+          this.errorMessage.set(this.rateLimitedMessage(err.retryAfterSeconds));
+        } else {
+          this.errorMessage.set(this.transloco.translate('auth.errors.tenantLookupFailed'));
+          this.canRetryLookup.set(true);
+        }
       },
+    });
+  }
+
+  private cancelLookup(): void {
+    this.lookupSubscription?.unsubscribe();
+    this.lookupSubscription = null;
+    this.loading.set(false);
+  }
+
+  /**
+   * Puts focus on the e-mail input, but only when it is not somewhere the user moved it on purpose
+   * while waiting (e.g. the language switcher): body, the submit / "Ponów" buttons or the input.
+   */
+  private focusEmailInput(): void {
+    const input = this.emailInput()?.nativeElement;
+    if (!input) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.matches('.btn-primary, .error-retry')) {
+      input.focus();
+    }
+  }
+
+  /** Names the wait: seconds below a minute, minutes (rounded up) from 60 s, else a generic text. */
+  private rateLimitedMessage(seconds: number | null): string {
+    if (seconds === null) return this.transloco.translate('auth.errors.tenantLookupRateLimited');
+    if (seconds < 60) {
+      return this.transloco.translate('auth.errors.tenantLookupRateLimitedSeconds', { seconds });
+    }
+    return this.transloco.translate('auth.errors.tenantLookupRateLimitedMinutes', {
+      minutes: Math.ceil(seconds / 60),
     });
   }
 
@@ -330,6 +396,7 @@ export class LoginComponent {
 
   backToEmail(): void {
     this.errorMessage.set(null);
+    this.canRetryLookup.set(false);
     this.credentialsForm.reset();
     this.isSuperAdminLogin.set(false);
     this.step.set('email');

@@ -134,7 +134,8 @@
       "orgLabel": "Організація",
       "orgPlaceholder": "-- оберіть організацію --",
       "back": "← Назад",
-      "backToLogin": "← Назад до входу"
+      "backToLogin": "← Назад до входу",
+      "retry": "Повторити"
     },
     "changePassword": {
       "title": "Зміна пароля",
@@ -170,6 +171,10 @@
       "mfaFailed": "Верифікація не вдалася. Спробуйте ще раз.",
       "mfaTooManyAttempts": "Забагато неправильних кодів. Зачекайте трохи й спробуйте ще раз.",
       "mfaTooManyAttemptsWait": "Забагато неправильних кодів. Спробуйте ще раз через {{ minutes }} хв.",
+      "tenantLookupFailed": "Не вдалося завантажити організації.",
+      "tenantLookupRateLimited": "Забагато спроб. Спробуйте ще раз за мить.",
+      "tenantLookupRateLimitedSeconds": "Забагато спроб. Спробуйте ще раз через {{ seconds }} с.",
+      "tenantLookupRateLimitedMinutes": "Забагато спроб. Спробуйте ще раз через {{ minutes }} хв.",
       "mfaSessionLost": "Вхід втратив чинність. Увійдіть знову.",
       "currentPasswordWrong": "Поточний пароль невірний.",
       "passwordPolicyViolation": "Новий пароль не відповідає вимогам безпеки."

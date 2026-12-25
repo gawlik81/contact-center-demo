@@ -7,7 +7,7 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
 
 import { LoginComponent } from './login.component';
 import { AuthService, NoPendingMfaError } from '../../../core/services/auth.service';
-import { PublicTenantService } from '../services/public-tenant.service';
+import { PublicTenantService, TenantLookupError } from '../services/public-tenant.service';
 
 const pl = {
   auth: {
@@ -27,6 +27,7 @@ const pl = {
       checking: '...',
       back: 'Wstecz',
       signedInAs: 'jako {{ email }}',
+      retry: 'Ponów',
     },
     validation: { mfaCodeRequired: 'Kod jest wymagany.', mfaCodeInvalid: 'Kod ma 6 cyfr.' },
     errors: {
@@ -37,6 +38,10 @@ const pl = {
       mfaTooManyAttempts: 'Zbyt wiele prób.',
       mfaTooManyAttemptsWait: 'Zbyt wiele prób. Spróbuj za {{ minutes }} min.',
       mfaSessionLost: 'Logowanie wygasło.',
+      tenantLookupFailed: 'Nie udało się pobrać organizacji.',
+      tenantLookupRateLimited: 'Zbyt wiele prób. Spróbuj za chwilę.',
+      tenantLookupRateLimitedSeconds: 'Zbyt wiele prób. Za {{ seconds }} s.',
+      tenantLookupRateLimitedMinutes: 'Zbyt wiele prób. Za {{ minutes }} min.',
     },
   },
   common: { minimumChars: 'min 8' },
@@ -309,5 +314,207 @@ describe('LoginComponent (FE-200)', () => {
     component.onSubmitCredentials();
 
     expect(navigate).toHaveBeenCalledWith(['/auth/change-password']);
+  });
+
+  describe('organization lookup failures (FE-209)', () => {
+    let lookupMock: ReturnType<typeof vi.fn>;
+
+    function submitEmail(email: string): void {
+      component.emailStepForm.setValue({ email });
+      component.onSubmitEmail();
+      fixture.detectChanges();
+    }
+
+    function alertText(): string {
+      return (
+        fixture.nativeElement.querySelector('.error-banner [role="alert"]')?.textContent ?? ''
+      ).replace(/\s+/g, ' ');
+    }
+
+    beforeEach(() => {
+      lookupMock = TestBed.inject(PublicTenantService).getTenantsByEmail as ReturnType<
+        typeof vi.fn
+      >;
+    });
+
+    it('429 with Retry-After >= 60 s: minutes rounded up, stays on the email step, no login', () => {
+      lookupMock.mockReturnValue(throwError(() => new TenantLookupError('rate-limited', 601)));
+      submitEmail('a@example.com');
+
+      expect(alertText()).toContain('Zbyt wiele prób. Za 11 min.');
+      expect(component.step()).toBe('email');
+      expect(auth.login).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.querySelector('.error-retry')).toBeNull();
+    });
+
+    it('429 under a minute names the seconds; without a wait time a generic text', () => {
+      lookupMock.mockReturnValue(throwError(() => new TenantLookupError('rate-limited', 30)));
+      submitEmail('a@example.com');
+      expect(alertText()).toContain('Za 30 s.');
+
+      lookupMock.mockReturnValue(throwError(() => new TenantLookupError('rate-limited', null)));
+      submitEmail('a@example.com');
+      expect(alertText()).toContain('Zbyt wiele prób. Spróbuj za chwilę.');
+    });
+
+    it('the user can submit again after a 429 and proceeds when it succeeds', () => {
+      lookupMock.mockReturnValueOnce(throwError(() => new TenantLookupError('rate-limited', 60)));
+      submitEmail('a@example.com');
+      expect(component.step()).toBe('email');
+
+      lookupMock.mockReturnValue(
+        of({ tenants: [{ id: 't1', name: 'Org' }], superAdminAccount: false }),
+      );
+      component.onSubmitEmail();
+      expect(component.step()).toBe('credentials');
+      expect(component.errorMessage()).toBeNull();
+    });
+
+    it('5xx / network: message with a Ponów button, no proceeding; retry works', () => {
+      lookupMock.mockReturnValueOnce(throwError(() => new TenantLookupError('unavailable')));
+      submitEmail('a@example.com');
+
+      expect(alertText()).toContain('Nie udało się pobrać organizacji.');
+      expect(component.step()).toBe('email');
+      expect(auth.login).not.toHaveBeenCalled();
+      const retry: HTMLButtonElement = fixture.nativeElement.querySelector('.error-retry');
+      expect(retry.tagName).toBe('BUTTON');
+      expect(retry.type).toBe('button');
+      expect(retry.textContent).toContain('Ponów');
+
+      lookupMock.mockReturnValue(
+        of({
+          tenants: [
+            { id: 't1', name: 'A' },
+            { id: 't2', name: 'B' },
+          ],
+          superAdminAccount: false,
+        }),
+      );
+      retry.click();
+      fixture.detectChanges();
+
+      expect(lookupMock).toHaveBeenCalledTimes(2);
+      expect(component.step()).toBe('credentials');
+      expect(component.matchedTenants()).toHaveLength(2);
+      expect(fixture.nativeElement.querySelector('.error-retry')).toBeNull();
+    });
+
+    it('focus stays in the form after an error and after Ponów (never <body>)', () => {
+      lookupMock.mockReturnValueOnce(throwError(() => new TenantLookupError('unavailable')));
+      submitEmail('a@example.com');
+      const input: HTMLInputElement = fixture.nativeElement.querySelector('#email-step');
+      expect(document.activeElement).toBe(input);
+      expect(input.getAttribute('aria-describedby')).toBe('login-error-text');
+
+      lookupMock.mockReturnValueOnce(throwError(() => new TenantLookupError('rate-limited', 60)));
+      (fixture.nativeElement.querySelector('.error-retry') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(document.activeElement).toBe(input);
+      expect(alertText()).toContain('Za 1 min.');
+    });
+
+    it('focus is not stolen when the user moved it elsewhere while waiting', () => {
+      const other = document.createElement('button');
+      document.body.appendChild(other);
+      const pending = new Subject<never>();
+      lookupMock.mockReturnValue(pending);
+      submitEmail('a@example.com');
+      other.focus();
+      pending.error(new TenantLookupError('unavailable'));
+      fixture.detectChanges();
+      expect(document.activeElement).toBe(other);
+      other.remove();
+    });
+
+    it('Ponów is outside the live region and keeps its description', () => {
+      lookupMock.mockReturnValue(throwError(() => new TenantLookupError('unavailable')));
+      submitEmail('a@example.com');
+      const retry: HTMLElement = fixture.nativeElement.querySelector('.error-retry');
+      expect(retry.closest('[role="alert"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).not.toContain(
+        'Ponów',
+      );
+      expect(retry.getAttribute('aria-describedby')).toBe('login-error-text');
+    });
+
+    it('editing the e-mail during a lookup that would succeed discards its result', () => {
+      const first = new Subject<{ tenants: never[]; superAdminAccount: boolean }>();
+      lookupMock.mockReturnValue(first);
+      submitEmail('a@example.com');
+      component.emailStepForm.controls.email.setValue('b@example.com');
+      first.next({ tenants: [], superAdminAccount: false });
+      expect(component.step()).toBe('email');
+      expect(component.loading()).toBe(false);
+    });
+
+    it('Ponów is described by the error text', () => {
+      lookupMock.mockReturnValue(throwError(() => new TenantLookupError('unavailable')));
+      submitEmail('a@example.com');
+      const retry: HTMLElement = fixture.nativeElement.querySelector('.error-retry');
+      expect(retry.getAttribute('aria-describedby')).toBe('login-error-text');
+      expect(fixture.nativeElement.querySelector('#login-error-text').textContent).toContain(
+        'Nie udało się pobrać organizacji.',
+      );
+    });
+
+    it('a second submit while the lookup is in flight is ignored', () => {
+      const pending = new Subject<never>();
+      lookupMock.mockReturnValue(pending);
+      submitEmail('a@example.com');
+      component.onSubmitEmail();
+      component.retryLookup();
+      expect(lookupMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a late error from a superseded lookup cannot overwrite the state', () => {
+      const first = new Subject<never>();
+      lookupMock.mockReturnValueOnce(first);
+      submitEmail('a@example.com');
+      // the user edits the e-mail: the in-flight lookup is dropped, the form is usable again
+      component.emailStepForm.controls.email.setValue('b@example.com');
+      expect(component.loading()).toBe(false);
+      lookupMock.mockReturnValueOnce(of({ tenants: [], superAdminAccount: false }));
+      component.onSubmitEmail();
+      expect(component.step()).toBe('credentials');
+
+      first.error(new TenantLookupError('rate-limited', 600));
+      expect(component.errorMessage()).toBeNull();
+      expect(component.step()).toBe('credentials');
+    });
+
+    it('destroying the page cancels the lookup in flight', () => {
+      const pending = new Subject<never>();
+      lookupMock.mockReturnValue(pending);
+      submitEmail('a@example.com');
+      expect(pending.observed).toBe(true);
+      fixture.destroy();
+      expect(pending.observed).toBe(false);
+    });
+
+    it('editing the e-mail clears the error banner and the Ponów button', () => {
+      lookupMock.mockReturnValue(throwError(() => new TenantLookupError('unavailable')));
+      submitEmail('a@example.com');
+      expect(alertText()).not.toBe('');
+
+      component.emailStepForm.controls.email.setValue('b@example.com');
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.error-banner')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.error-retry')).toBeNull();
+    });
+
+    it('the message is identical for different e-mails', () => {
+      lookupMock.mockReturnValue(throwError(() => new TenantLookupError('unavailable')));
+      submitEmail('known@example.com');
+      const first = alertText();
+      submitEmail('unknown@example.com');
+      expect(alertText()).toBe(first);
+
+      lookupMock.mockReturnValue(throwError(() => new TenantLookupError('rate-limited', 120)));
+      submitEmail('known@example.com');
+      const limited = alertText();
+      submitEmail('unknown@example.com');
+      expect(alertText()).toBe(limited);
+    });
   });
 });

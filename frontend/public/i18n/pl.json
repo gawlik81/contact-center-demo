@@ -134,7 +134,8 @@
       "orgLabel": "Organizacja",
       "orgPlaceholder": "-- wybierz organizację --",
       "back": "← Wróć",
-      "backToLogin": "← Wróć do logowania"
+      "backToLogin": "← Wróć do logowania",
+      "retry": "Ponów"
     },
     "changePassword": {
       "title": "Zmiana hasła",
@@ -170,6 +171,10 @@
       "mfaFailed": "Weryfikacja nie powiodła się. Spróbuj ponownie.",
       "mfaTooManyAttempts": "Zbyt wiele błędnych kodów. Odczekaj chwilę i spróbuj ponownie.",
       "mfaTooManyAttemptsWait": "Zbyt wiele błędnych kodów. Spróbuj ponownie za {{ minutes }} min.",
+      "tenantLookupFailed": "Nie udało się pobrać organizacji.",
+      "tenantLookupRateLimited": "Zbyt wiele prób. Spróbuj ponownie za chwilę.",
+      "tenantLookupRateLimitedSeconds": "Zbyt wiele prób. Spróbuj ponownie za {{ seconds }} s.",
+      "tenantLookupRateLimitedMinutes": "Zbyt wiele prób. Spróbuj ponownie za {{ minutes }} min.",
       "mfaSessionLost": "Logowanie wygasło. Zaloguj się ponownie.",
       "currentPasswordWrong": "Aktualne hasło jest nieprawidłowe.",
       "passwordPolicyViolation": "Nowe hasło nie spełnia wymagań bezpieczeństwa."

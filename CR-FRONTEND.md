@@ -76,6 +76,27 @@ Zob. L1–L9. Dodatkowo: `CustomerRow` przy skali czcionki 1.3 przycina linię k
 - **L9** — prośba o `limit + 1`, pokazujemy `limit`; `limited` tylko gdy przyszło więcej (testy: 20 → bez komunikatu, 21 → komunikat i 20 wierszy).
 - Wyniki: lint, `tsc`, `format:check` czysto; `npx jest --ci` 26/26 suites, 352/352 testów w dwóch kolejnych przebiegach.
 
+### Re-review (2888f916, 2026-12-25)
+
+**Werdykt: ZATWIERDZONE. Ocena: 4,5/5.** Wszystkie uwagi M1, M2 i L1-L9 zamknięte poprawnie; brak nowych uwag Medium ani wyższych.
+
+Wyniki: `npm run lint`, `npx tsc --noEmit`, `npm run format:check` czysto; `npx jest --ci` 26/26 suites, 352/352 testów w drugim przebiegu. W pierwszym pełnym przebiegu znów padł ten sam wcześniej istniejący flake `useCountdown › uses from for the first frame…` (`use-auth-action.test.tsx`, plik poza diffem; `setTimeout(tick, 0)` czyta wstrzyknięte `now` w zależności od obciążenia, więc na zimnym cache jest niestabilny). Osobny ticket, nie blokuje MOB-008.
+
+- **M1 zamknięte (`session-manager.ts` `endSession`).** `cleanup.run()` startuje po `setState(signedOut)` i przed pierwszym `await`; `SessionCleanup.run` wywołuje zadania synchronicznie w `map`, więc `customerMemory.clear()` wykonuje się w tym samym ticku. Niezmienniki MOB-006 zachowane: stan końcowy najpierw; część lokalna = `Promise.all([clearStore(), wiped])`, więc nowe logowanie nadal czeka na Keystore i na czyszczenie; część zdalna w tle z `noNewSession()` (generacja `ended` odczytana po `dropSession`, bez zmian); `cleanup.run()` nigdy nie odrzuca (każde zadanie w try/catch). Test z zawieszonym `store.clear` sprawdza synchroniczne wywołanie zadania i oczekiwanie logowania na Keystore.
+- **M2 zamknięte.** `00` → `+` tylko dla fraz telefonicznych (po usunięciu separatorów), podpowiedzi w 4 językach zawierają „kod kraju”. Decyzja o braku `toLowerCase()` dla e-maili przyjęta: backend porównuje dokładnie, przeniesione do ticketu BE (nie jest defektem mobile).
+- **L1 zamknięte.** Cięcie po code pointach (`Array.from`), samotne surogaty usuwane przed `encodeURIComponent`.
+- **L2 zamknięte.** `loading.previous` zachowuje poprzednie wyniki; `retry` ustawia `previous: null`; `clearData` zeruje stan razem z poprzednimi wynikami (R36-05 bez zmian).
+- **L3 zamknięte.** `enabled` w `useCustomerHistory`: kontroler tworzony wyłączony, `attach` (efekt 1) potem `setEnabled(true)` (efekt 2) → `resume()`; StrictMode poprawny (`enabled` zostaje, `attach` po remoncie wznawia). Dla `notFound` żądań historii brak (test: 0 wywołań).
+- **L4, L6, L7, L9 zamknięte.** Stabilne zależności `useCallback`; jawna rejestracja w `src/bootstrap/session-data.ts` importowanym w `_layout.tsx` z testem na pełnej aplikacji; test dat niezależny od strefy; `limit + 1` z `Math.min(…, MAX_SEARCH_SIZE)` i `limited` liczone poprawnie także dla `limit = 100`.
+- **L5 częściowo (do weryfikacji na urządzeniu).** Stały live region `polite` pod polem zastępuje przestarzałe `announceForAccessibility` i ogłasza także „Brak wyników”/błąd. Ryzyko: w wariancie „niewidocznym” (`visuallyHidden`: `position: absolute`, 1x1 px, `overflow: hidden`) potomny `Text` jest w całości obcięty i Android może pominąć go w drzewie dostępności, więc TalkBack nie przeczyta „Brak wyników”/błędu.
+
+Nowe, drobne (Low):
+- **N1 — `customers/index.tsx` (`SearchStatus`, styl `visuallyHidden`).** Zweryfikować na S24 z TalkBack, że ogłaszane są: liczba wyników, „Szukam…” bez poprzednich wyników, „Brak wyników” i błąd. Jeśli nie: zamiast kontenera 1x1 użyć pełnowymiarowego wiersza o `height: 0`/`opacity: 0` bez `overflow: hidden` albo pokazywać wiersz zawsze (też dla `empty`/`error`; duplikuje tekst `EmptyState`, ale to czytelniejsze).
+- **N2 — `customer-memory.ts:16-20`.** Komentarz po edycji ma linię >100 znaków (Prettier nie łamie komentarzy); kosmetyka.
+
+### Summary (re-review)
+⭐⭐⭐⭐½ (4,5/5) — poprawki zamykają M1 i M2 oraz wszystkie Low z zachowaniem niezmienników sesji MOB-006 i R36-05, z testami; zostaje do sprawdzenia na telefonie ogłaszanie stanów wyszukiwania w TalkBack (N1) oraz Hermes/`Date.parse` z ułamkami sekund (L8).
+
 ---
 
 ## Review: FE-027 Manual Dialer Panel (ManualCampaignPanelComponent, DialerService, AgentDesktopComponent) — 2026-04-08

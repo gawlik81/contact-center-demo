@@ -1,6 +1,6 @@
-import type { HttpClient } from '@/services/api';
+import { HttpError, isTransientError, type HttpClient } from '@/services/api';
 import type { SessionState } from '@/services/auth/session-manager';
-import type { AppStateSource } from '@/services/realtime';
+import type { AppStateSource, NetworkSource } from '@/services/realtime';
 import {
   ALL_AGENT_STATUSES,
   type AgentStatus,
@@ -17,8 +17,17 @@ interface UserStatusResponse {
   statusSince?: ServerInstant | null;
 }
 
-/** The statuses the web switcher offers and `PATCH /api/users/me/status` accepts. */
-export const SELECTABLE_STATUSES: readonly AgentStatus[] = ALL_AGENT_STATUSES;
+/**
+ * The statuses an agent sets by hand in the app (owner decision 2026-12-25). BUSY and
+ * AFTER_CONTACT belong to the system (a call, the disposition of MOB-009): shown, never chosen.
+ * The server accepts any of these from any status, BUSY and AFTER_CONTACT included.
+ */
+export const SELECTABLE_STATUSES: readonly AgentStatus[] = ['AVAILABLE', 'BREAK', 'OFFLINE'];
+
+/** Statuses only the system sets; the screen shows them read-only. */
+export function isSystemStatus(status: AgentStatus): boolean {
+  return !SELECTABLE_STATUSES.includes(status);
+}
 
 /** Statuses of an agent at work (web `ACTIVE_STATUSES`). */
 const ACTIVE_STATUSES: ReadonlySet<AgentStatus> = new Set<AgentStatus>([
@@ -50,6 +59,8 @@ export interface AgentStatusSnapshot {
   changing: AgentStatus | null;
   /** The last change failed (cleared by the next change or a new status). */
   changeFailed: boolean;
+  /** ...because the server refused it (a 4xx answer), not for the network. */
+  changeRefused: boolean;
   /** The server switched the agent to OFFLINE (presence lost) and the agent has not left it. */
   autoOffline: boolean;
   autoOfflineCause: AutoOfflineCause;
@@ -62,6 +73,7 @@ const INITIAL: AgentStatusSnapshot = {
   loadFailed: false,
   changing: null,
   changeFailed: false,
+  changeRefused: false,
   autoOffline: false,
   autoOfflineCause: 'PRESENCE_TIMEOUT',
 };
@@ -77,6 +89,8 @@ export interface AgentStatusStoreOptions {
     onEvent(listener: (event: WsEvent) => void): () => void;
   };
   appState: AppStateSource;
+  /** Network back = re-read at once (events of the gap are lost). */
+  network?: NetworkSource;
   now?: () => number;
 }
 
@@ -106,8 +120,11 @@ export class AgentStatusStore {
   /** Moves with every change learned from a newer source than a GET in flight (PATCH, event). */
   private statusSeq = 0;
   private syncInFlight = false;
+  /** A reconnect re-read came while another read ran: it runs once that one is done. */
+  private resyncPending = false;
   private resyncTimer: ReturnType<typeof setInterval> | null = null;
   private foreground = true;
+  private online = true;
 
   constructor(options: AgentStatusStoreOptions) {
     this.options = options;
@@ -127,6 +144,7 @@ export class AgentStatusStore {
     if (this.started) return;
     this.started = true;
     this.foreground = this.options.appState.current() !== 'background';
+    this.online = this.options.network?.isOnline() ?? true;
     this.unsubscribers = [
       this.options.session.subscribe(() => this.evaluate()),
       this.options.realtime.onConnect(() => this.sync('reconnect')),
@@ -140,6 +158,15 @@ export class AgentStatusStore {
         }
         this.updateTimer();
       }),
+      ...(this.options.network
+        ? [
+            this.options.network.subscribe((online) => {
+              const wasOnline = this.online;
+              this.online = online;
+              if (online && !wasOnline) this.sync('reconnect');
+            }),
+          ]
+        : []),
     ];
     this.evaluate();
   }
@@ -159,6 +186,7 @@ export class AgentStatusStore {
     this.sinceFromServer = false;
     this.statusSeq = 0;
     this.syncInFlight = false;
+    this.resyncPending = false;
     this.updateTimer();
     this.set(INITIAL);
   }
@@ -170,13 +198,13 @@ export class AgentStatusStore {
 
   /**
    * Asks the server for `status`; applied when the server accepts. Ignored while another change
-   * runs or when it is the current status.
+   * runs, when it is the current status or a status only the system sets.
    */
   async change(status: AgentStatus): Promise<void> {
     if (this.userId === null || this.snapshot.changing !== null) return;
-    if (status === this.snapshot.status) return;
+    if (status === this.snapshot.status || isSystemStatus(status)) return;
     const generation = this.generation;
-    this.set({ ...this.snapshot, changing: status, changeFailed: false });
+    this.set({ ...this.snapshot, changing: status, changeFailed: false, changeRefused: false });
     try {
       const response = await this.options
         .http()
@@ -190,9 +218,10 @@ export class AgentStatusStore {
         sameStatus(response, status) ? response?.statusSince : undefined,
         true,
       );
-    } catch {
+    } catch (error) {
       if (generation !== this.generation) return;
-      this.set({ ...this.snapshot, changing: null, changeFailed: true });
+      const refused = error instanceof HttpError && !isTransientError(error);
+      this.set({ ...this.snapshot, changing: null, changeFailed: true, changeRefused: refused });
     }
   }
 
@@ -241,8 +270,12 @@ export class AgentStatusStore {
 
   private sync(mode: SyncMode): void {
     if (this.userId === null) return;
-    // Re-syncs never overlap; a slow answer is not stacked under the next tick.
-    if (mode !== 'initial' && this.syncInFlight) return;
+    // Re-syncs never overlap; a slow answer is not stacked under the next tick. A reconnect's
+    // re-read is not dropped, though: the read in flight may predate the gap, so it runs after.
+    if (mode !== 'initial' && this.syncInFlight) {
+      if (mode === 'reconnect') this.resyncPending = true;
+      return;
+    }
     this.syncInFlight = true;
     const generation = this.generation;
     const requestSeq = this.statusSeq;
@@ -254,6 +287,7 @@ export class AgentStatusStore {
         (user) => {
           if (generation !== this.generation) return;
           this.syncInFlight = false;
+          this.runPendingResync();
           if (mode === 'initial') this.set({ ...this.snapshot, loading: false });
           // A newer change or event overtook this request: its answer is stale.
           if (requestSeq !== this.statusSeq) return;
@@ -276,6 +310,7 @@ export class AgentStatusStore {
         () => {
           if (generation !== this.generation) return;
           this.syncInFlight = false;
+          this.runPendingResync();
           if (mode === 'initial') {
             this.set({
               ...this.snapshot,
@@ -286,6 +321,13 @@ export class AgentStatusStore {
           // Re-syncs fail quietly: the connection state already tells the agent.
         },
       );
+  }
+
+  /** Starts the re-read a reconnect asked for while another one ran (its answer comes later). */
+  private runPendingResync(): void {
+    if (!this.resyncPending) return;
+    this.resyncPending = false;
+    this.sync('reconnect');
   }
 
   /**
@@ -311,6 +353,7 @@ export class AgentStatusStore {
         statusSince: parsed ?? this.now(),
         loadFailed: false,
         changeFailed: false,
+        changeRefused: false,
         autoOffline: status === 'OFFLINE' ? this.snapshot.autoOffline : false,
       });
       return;

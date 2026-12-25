@@ -3,11 +3,12 @@
 React Native + Expo (development build, bez Expo Go i bez `expo-dev-client`), TypeScript, expo-router.
 Plan: `EPIC-36-PLAN.md` (§6, §19), zadania: `TASKS-MOBILE.md`. Własny `package.json` i lockfile (bez workspaces).
 
-| Składnik                         | Wersja                                                   | Dlaczego                                                                                                                                                                                                               |
-| -------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Expo / React Native / React      | 58.1.5 / 0.88.2 / 19.3.0                                 | decyzja właściciela 2026-12-24; SDK Twilio 1.9.0 ma zweryfikowany build z Expo 52–58 (README paczki); Expo 59 / RN 0.89 psuje build SDK Twilio na Androidzie                                                           |
-| compileSdk / targetSdk / minSdk  | 37 / 36 / 24                                             | compileSdk domyślny dla RN 0.88; targetSdk 36 jak w spike'u (zmiany Androida 17 dotyczą dopiero 37); minSdk 24 wymaga SDK Twilio                                                                                       |
-| `@twilio/voice-react-native-sdk` | jeszcze nie ma (MOB-010: 1.9.x, dokładna wersja, ADR-16) | do tego czasu `MockVoiceClient`. Spike W0 testował dzwonienie na Expo 57: po podpięciu SDK w MOB-010 powtórzyć na Expo 58 podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na S24 i Redmi |
+| Składnik                          | Wersja                                                   | Dlaczego                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Expo / React Native / React       | 58.1.5 / 0.88.2 / 19.3.0                                 | decyzja właściciela 2026-12-24; SDK Twilio 1.9.0 ma zweryfikowany build z Expo 52–58 (README paczki); Expo 59 / RN 0.89 psuje build SDK Twilio na Androidzie                                                                                                                                                                                                                                                                                       |
+| compileSdk / targetSdk / minSdk   | 37 / 36 / 24                                             | compileSdk domyślny dla RN 0.88; targetSdk 36 jak w spike'u (zmiany Androida 17 dotyczą dopiero 37); minSdk 24 wymaga SDK Twilio                                                                                                                                                                                                                                                                                                                   |
+| `@react-native-community/netinfo` | 12.0.1 (`npx expo install`, wersja dla Expo 58)          | MOB-007: powrót sieci = połączenie na żywo i odczyt statusu od razu; bez sieci aplikacja czeka spokojnie zamiast ponawiać. **Moduł natywny: zmiana wymaga nowego buildu APK** (sam bundle JS nie wystarczy). Używany tylko stan sieci z systemu (`isConnected`): bez sond osiągalności do zewnętrznego adresu (`reachabilityShouldRun: false`) i bez SSID Wi‑Fi. Dodaje uprawnienia `ACCESS_NETWORK_STATE` i `ACCESS_WIFI_STATE` (manifest paczki) |
+| `@twilio/voice-react-native-sdk`  | jeszcze nie ma (MOB-010: 1.9.x, dokładna wersja, ADR-16) | do tego czasu `MockVoiceClient`. Spike W0 testował dzwonienie na Expo 57: po podpięciu SDK w MOB-010 powtórzyć na Expo 58 podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na S24 i Redmi                                                                                                                                                                                                                             |
 
 **Moduły natywne wyłączone z autolinkingu** (`package.json` → `expo.autolinking.exclude`): `react-native-reanimated`,
 `react-native-worklets`, `react-native-gesture-handler`. Instalują się tylko jako peery `react-native-drawer-layout`
@@ -200,17 +201,22 @@ widzą. Przed MOB-020:
 
 - Status agenta czyta `GET /api/users/me` przy zalogowaniu, przy każdym (ponownym) połączeniu na żywo, po powrocie
   z tła i co 60 s na pierwszym planie. Zmiana idzie przez `PATCH /api/users/me/status` i pokazuje się dopiero po
-  akceptacji serwera (bez stanu optymistycznego, jak w web). Do wyboru jest pięć statusów, jak w przełączniku web.
+  akceptacji serwera (bez stanu optymistycznego, jak w web). Agent wybiera ręcznie tylko Dostępny, Przerwa i Offline
+  (decyzja właściciela 2026-12-25). Zajęty i Po kontakcie ustawia system (rozmowa, wynik kontaktu w MOB-009): ekran je
+  pokazuje, a trzy wybory zostają aktywne, bo serwer przyjmuje je z każdego statusu. Odmowę serwera (4xx) ekran opisuje
+  osobno od błędu sieci.
   Inaczej niż web aplikacja nigdy sama nie ustawia „Dostępny” przy starcie (przed MOB-010 telefon nie odbiera połączeń).
 - Zdarzenia `AGENT_STATUS_CHANGED` (także z web lub od supervisora) są stosowane na żywo. Starsze od pokazanego
   (`statusSince`) są pomijane. `OFFLINE` z powodem `PRESENCE_TIMEOUT` pokazuje wyjaśnienie i przycisk „Ustaw status Dostępny”.
 - Połączenie: `@stomp/stompjs` (ten sam co w web, czysty JS) na `ws(s)://<API>/ws-native` z pełnym access tokenem
   w `CONNECT` (nigdy z niedokończonym logowaniem). Subskrypcja tylko `/topic/user/{id}/events`. `SEND /app/ping`
-  co 30 s, ponowienia z backoffem 1–30 s z jitterem. W tle, po wylogowaniu i po końcu sesji gniazdo jest zamykane,
+  co 30 s, ponowienia z backoffem 1–30 s z jitterem. Bez sieci (NetInfo) nic nie jest ponawiane, a ekran pokazuje
+  „Brak sieci”. Po powrocie sieci połączenie startuje od razu (backoff od nowa), a status jest czytany ponownie. W tle, po wylogowaniu i po końcu sesji gniazdo jest zamykane,
   a na pierwszym planie otwierane od nowa. Nowy access token (refresh przez REST) od razu podmienia połączenie.
   `WS_TOKEN_*` daje jeden refresh przez menedżera sesji. Odmowę odświeżenia obsługuje menedżer (wylogowanie MOB-006).
-- Obecność działa jak w web tylko na pierwszym planie: po ok. 90 s w tle serwer ustawia `OFFLINE`
-  (`PRESENCE_TIMEOUT`), chyba że agent ma otwartą aplikację web. Obecność telefonu bez WebSocketu
+- Obecność działa jak w web tylko na pierwszym planie: po czasie łaski serwera (`grace-period-ms`, dziś 90 s) w tle
+  serwer ustawia `OFFLINE` (`PRESENCE_TIMEOUT`), chyba że agent ma otwartą aplikację web. Tekst na ekranie celowo nie
+  podaje liczby (wartość jest konfigurowalna po stronie serwera). Obecność telefonu bez WebSocketu
   (`last_seen_at`) dojdzie z BE-358/MOB-010.
 - Origin połączenia RN wyprowadza z adresu API, więc ten adres musi być w `WEBSOCKET_ALLOWED_ORIGINS` backendu.
 - Hermes może nie mieć `TextDecoder`, którego potrzebuje stompjs. Brakujące `TextEncoder`/`TextDecoder` instaluje

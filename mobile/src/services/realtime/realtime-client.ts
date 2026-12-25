@@ -33,11 +33,13 @@ installTextCodecIfMissing();
  * - `connected`: live; events arrive and presence pings go out.
  * - `reconnecting`: the link dropped (or a token renewal runs); retried with backoff.
  * - `forbidden`: the server refused the session for good (`WS_FORBIDDEN`, `AUTH_INCOMPLETE`).
- * - `sessionExpired`: the token was refused again right after a renewal, or the renewal kept
- *   failing. Retried only on `retry()` or the next foreground.
+ * - `offline`: the device has no network; nothing is tried until it is back (then at once).
+ * - `forbidden`: the server refused the session for good (`WS_FORBIDDEN`, `AUTH_INCOMPLETE`).
+ * - `sessionExpired`: the token was refused again right after a renewal, the renewal kept
+ *   failing, or no token could be had. Retried only on `retry()` or the next foreground.
  */
 export type RealtimeState =
-  'idle' | 'connecting' | 'connected' | 'reconnecting' | 'forbidden' | 'sessionExpired';
+  'idle' | 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'forbidden' | 'sessionExpired';
 
 /** The part of SessionManager the client needs (the app's session, or a fake in tests). */
 export interface RealtimeSession {
@@ -56,10 +58,26 @@ export interface AppStateSource {
   subscribe(listener: (state: string) => void): () => void;
 }
 
+/**
+ * The device network (NetInfo in the app). Only "is there a network at all" counts: whether the
+ * server is reachable is learned by connecting (no reachability probes to third parties).
+ */
+export interface NetworkSource {
+  isOnline(): boolean;
+  subscribe(listener: (online: boolean) => void): () => void;
+}
+
+/** No network signal (tests, platforms without NetInfo): always online, the backoff decides. */
+export const alwaysOnline: NetworkSource = {
+  isOnline: () => true,
+  subscribe: () => () => undefined,
+};
+
 export interface RealtimeClientOptions {
   url: string;
   session: RealtimeSession;
   appState: AppStateSource;
+  network?: NetworkSource;
   webSocketFactory?: (url: string) => IStompSocket;
   random?: () => number;
   now?: () => number;
@@ -92,6 +110,7 @@ export class RealtimeClient {
   private readonly url: string;
   private readonly session: RealtimeSession;
   private readonly appState: AppStateSource;
+  private readonly network: NetworkSource;
   private readonly createSocket: (url: string) => IStompSocket;
   private readonly random: () => number;
   private readonly now: () => number;
@@ -124,17 +143,24 @@ export class RealtimeClient {
   /** One token refresh per outage; re-armed by a connection that stayed up (loop guard). */
   private tokenRefreshTried = false;
   private connectedAt: number | null = null;
+  /** The access token of the current / last socket (a renewal compares it with the session's). */
+  private socketToken: string | null = null;
+  /** A token renewal waits for the network to come back. */
+  private renewalAwaitsNetwork = false;
   private foreground: boolean;
+  private online: boolean;
 
   constructor(options: RealtimeClientOptions) {
     this.url = options.url;
     this.session = options.session;
     this.appState = options.appState;
+    this.network = options.network ?? alwaysOnline;
     this.createSocket = options.webSocketFactory ?? defaultSocket;
     this.random = options.random ?? Math.random;
     this.now = options.now ?? Date.now;
     this.connectionTimeoutMs = options.connectionTimeoutMs ?? 15_000;
     this.foreground = isForeground(this.appState.current());
+    this.online = this.network.isOnline();
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -146,6 +172,7 @@ export class RealtimeClient {
     if (this.started) return;
     this.started = true;
     this.foreground = isForeground(this.appState.current());
+    this.online = this.network.isOnline();
     this.unsubscribers = [
       this.session.subscribe(() => this.evaluate()),
       this.appState.subscribe((next) => {
@@ -153,6 +180,7 @@ export class RealtimeClient {
         this.evaluate();
       }),
       this.session.onTokenRefreshed(() => this.onTokenRefreshed()),
+      this.network.subscribe((online) => this.networkChanged(online)),
     ];
     this.evaluate();
   }
@@ -230,7 +258,9 @@ export class RealtimeClient {
     this.reconnectAttempt = 0;
     this.halted = false;
     this.tokenRefreshTried = false;
+    this.renewalAwaitsNetwork = false;
     this.connectedAt = null;
+    this.socketToken = null;
     this.setState('connecting', true);
     void this.attempt(this.generation);
   }
@@ -240,6 +270,8 @@ export class RealtimeClient {
     this.generation++;
     this.userId = null;
     this.halted = false;
+    this.renewalAwaitsNetwork = false;
+    this.socketToken = null;
     this.deduper.clear();
     this.setState('idle', true);
   }
@@ -263,16 +295,24 @@ export class RealtimeClient {
 
   /** One connection attempt with the current full access token. */
   private async attempt(generation: number): Promise<void> {
+    if (!this.online) {
+      this.setState('offline');
+      return;
+    }
     let token: string;
     try {
       token = await this.session.getAccessToken();
     } catch (error) {
       if (generation !== this.generation) return;
-      // No session / a pending login: the session listener closes this generation. A network
-      // failure of the refresh behind the token: try again later.
-      if (this.session.getState().kind === 'signedIn' && isTransientError(error)) {
+      // No session / a pending login: the session listener closes this generation.
+      if (this.session.getState().kind !== 'signedIn') return;
+      if (isTransientError(error)) {
+        // A network failure of the refresh behind the token: try again later.
         this.setState('reconnecting');
         this.scheduleReconnect();
+      } else {
+        // Anything else would fail the same way again: stop and offer the retry.
+        this.halt('sessionExpired');
       }
       return;
     }
@@ -281,6 +321,7 @@ export class RealtimeClient {
     // Two attempts can overlap (a token rotation during a reconnect): only the last one lives.
     this.dropClient();
     this.errorHandled = false;
+    this.socketToken = token;
     const client: Client = new Client({
       webSocketFactory: () => this.createSocket(this.url),
       connectHeaders: { Authorization: `Bearer ${token}` },
@@ -376,15 +417,20 @@ export class RealtimeClient {
     this.scheduleReconnect();
   }
 
-  /** Jitter, then ONE refresh through the session manager, then a reconnect with its token. */
+  /**
+   * Jitter, then ONE refresh through the session manager, then a reconnect with its token. When
+   * the session already has another token than the refused one (a REST call or the proactive
+   * refresh rotated it meanwhile), that one is used: no second rotation of the refresh token.
+   */
   private renewSession(generation: number, attempt: number): void {
     const delay =
       attempt === 0
         ? computeTokenReconnectDelay(this.random)
         : computeReconnectDelay(attempt - 1, this.random);
+    const refused = this.socketToken;
     this.renewTimer = setTimeout(() => {
       this.renewTimer = null;
-      this.session.refreshSession().then(
+      this.renewedToken(refused).then(
         () => {
           if (generation !== this.generation) return;
           this.halted = false;
@@ -394,6 +440,12 @@ export class RealtimeClient {
           if (generation !== this.generation) return;
           // A refused refresh ended the session: its listener closes this generation.
           if (this.session.getState().kind !== 'signedIn') return;
+          if (isTransientError(error) && !this.online) {
+            // No network: wait for it instead of using up the attempts.
+            this.renewalAwaitsNetwork = true;
+            this.setState('offline');
+            return;
+          }
           if (isTransientError(error) && attempt + 1 < MAX_RENEWAL_ATTEMPTS) {
             this.renewSession(generation, attempt + 1);
             return;
@@ -404,15 +456,57 @@ export class RealtimeClient {
     }, delay);
   }
 
-  /** The session got a new access token: replace the live socket with one that uses it. */
+  /** A token other than `refused`: the session's current one if it changed, else a refresh. */
+  private async renewedToken(refused: string | null): Promise<string> {
+    const current = await this.session.getAccessToken();
+    return current !== refused ? current : this.session.refreshSession();
+  }
+
+  /**
+   * The session got a new access token: replace the live socket with one that uses it. The state
+   * says `connecting` until the new socket is up; the screen keeps "connected" for the 1.5 s
+   * notice delay, so a quick swap shows nothing.
+   */
   private onTokenRefreshed(): void {
     if (this.state !== 'connected' || !this.wanted()) return;
     const generation = this.generation;
     this.stopPing();
     this.dropClient();
-    // Same generation (the user did not change): an instant reconnect, no notice on screen.
+    // A refresh the session accepted proves it alive: the next token error earns a refresh again.
+    this.tokenRefreshTried = false;
     this.connectedAt = null;
+    this.setState('connecting');
     void this.attempt(generation);
+  }
+
+  /** NetInfo: lost = wait quietly (no retries into nothing); back = reconnect now. */
+  private networkChanged(online: boolean): void {
+    const was = this.online;
+    this.online = online;
+    if (was === online || this.userId === null || !this.wanted()) return;
+    if (!online) {
+      // A live socket may survive a short drop; the heartbeat or its close decides.
+      if (this.state === 'connected' || this.isTerminal()) return;
+      this.clearTimer('reconnectTimer');
+      this.setState('offline', true);
+      return;
+    }
+    if (this.state === 'connected' || this.isTerminal()) return;
+    this.reconnectAttempt = 0;
+    this.clearTimer('reconnectTimer');
+    if (this.renewalAwaitsNetwork) {
+      this.renewalAwaitsNetwork = false;
+      this.setState('reconnecting', true);
+      this.renewSession(this.generation, 0);
+      return;
+    }
+    if (this.renewTimer !== null) return; // a renewal runs and reconnects by itself
+    this.setState('connecting', true);
+    void this.attempt(this.generation);
+  }
+
+  private isTerminal(): boolean {
+    return this.state === 'forbidden' || this.state === 'sessionExpired';
   }
 
   private noteConnectionEnded(): void {
@@ -433,6 +527,12 @@ export class RealtimeClient {
 
   private scheduleReconnect(): void {
     if (this.reconnectTimer !== null || this.userId === null) return;
+    if (!this.online) {
+      // Back on the network the reconnect comes at once (networkChanged); no timer meanwhile.
+      this.dropClient();
+      this.setState('offline');
+      return;
+    }
     const generation = this.generation;
     const delay = computeReconnectDelay(this.reconnectAttempt, this.random);
     this.reconnectAttempt++;

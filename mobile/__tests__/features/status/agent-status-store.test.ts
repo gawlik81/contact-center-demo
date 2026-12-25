@@ -1,7 +1,11 @@
-import type { HttpClient } from '@/services/api';
+import { HttpError, NetworkError, type HttpClient } from '@/services/api';
 import type { SessionState } from '@/services/auth/session-manager';
-import type { AppStateSource } from '@/services/realtime';
-import { AgentStatusStore, STATUS_RESYNC_INTERVAL_MS } from '@/features/status/agent-status-store';
+import type { AppStateSource, NetworkSource } from '@/services/realtime';
+import {
+  AgentStatusStore,
+  SELECTABLE_STATUSES,
+  STATUS_RESYNC_INTERVAL_MS,
+} from '@/features/status/agent-status-store';
 import type { WsEvent } from '@/shared/models';
 
 const USER_ID = '33333333-3333-4333-8333-333333333333';
@@ -39,6 +43,19 @@ let appState: string;
 let get: jest.Mock;
 let request: jest.Mock;
 let store: AgentStatusStore;
+let online: boolean;
+const networkListeners = new Set<(online: boolean) => void>();
+const network: NetworkSource = {
+  isOnline: () => online,
+  subscribe: (listener) => {
+    networkListeners.add(listener);
+    return () => void networkListeners.delete(listener);
+  },
+};
+function setOnline(next: boolean): void {
+  online = next;
+  for (const listener of [...networkListeners]) listener(next);
+}
 
 const session = {
   getState: () => state,
@@ -104,6 +121,8 @@ beforeEach(() => {
   connectListeners.clear();
   eventListeners.clear();
   appListeners.clear();
+  networkListeners.clear();
+  online = true;
   get = jest.fn();
   request = jest.fn();
   store = new AgentStatusStore({
@@ -111,6 +130,7 @@ beforeEach(() => {
     session,
     realtime,
     appState: appStateSource,
+    network,
   });
 });
 
@@ -240,6 +260,38 @@ describe('AgentStatusStore: reading', () => {
     expect(get).toHaveBeenCalledTimes(3);
   });
 
+  it('a reconnect during a read in flight reads once more after it (the gap is covered)', async () => {
+    await loaded('BREAK');
+    const before = deferred<unknown>();
+    get.mockReturnValueOnce(before.promise);
+    await jest.advanceTimersByTimeAsync(STATUS_RESYNC_INTERVAL_MS);
+    expect(get).toHaveBeenCalledTimes(2);
+
+    reconnect();
+    reconnect();
+    expect(get).toHaveBeenCalledTimes(2);
+    get.mockResolvedValueOnce(me('BUSY', '2026-12-24T11:59:00Z'));
+    before.resolve(me('BREAK', '2026-12-24T11:30:00Z'));
+    await flush();
+
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(snapshot().status).toBe('BUSY');
+  });
+
+  it('reads again when the network comes back, not when it goes', async () => {
+    await loaded('BREAK');
+    get.mockResolvedValue(me('AVAILABLE', '2026-12-24T11:59:00Z'));
+
+    setOnline(false);
+    await flush();
+    expect(get).toHaveBeenCalledTimes(1);
+
+    setOnline(true);
+    await flush();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(snapshot().status).toBe('AVAILABLE');
+  });
+
   it('a failed re-read keeps the status quietly', async () => {
     await loaded('BREAK');
     get.mockRejectedValueOnce(new Error('network'));
@@ -289,16 +341,42 @@ describe('AgentStatusStore: changing the status', () => {
     });
   });
 
-  it('offers all five statuses, OFFLINE too, as the web switcher does', async () => {
+  it('lets the agent choose Available, Break and Offline only', async () => {
+    expect(SELECTABLE_STATUSES).toEqual(['AVAILABLE', 'BREAK', 'OFFLINE']);
     await loaded('AVAILABLE');
     request.mockResolvedValue(null);
 
-    for (const status of ['BUSY', 'AFTER_CONTACT', 'OFFLINE', 'BREAK', 'AVAILABLE'] as const) {
+    for (const status of ['OFFLINE', 'BREAK', 'AVAILABLE'] as const) {
       await store.change(status);
       expect(snapshot().status).toBe(status);
     }
-    expect(request).toHaveBeenCalledTimes(5);
+    expect(request).toHaveBeenCalledTimes(3);
   });
+
+  it('never asks for BUSY or AFTER_CONTACT: the system sets them', async () => {
+    await loaded('AVAILABLE');
+
+    await store.change('BUSY');
+    await store.change('AFTER_CONTACT');
+
+    expect(request).not.toHaveBeenCalled();
+    expect(snapshot()).toMatchObject({ status: 'AVAILABLE', changing: null });
+  });
+
+  it.each(['BUSY', 'AFTER_CONTACT'])(
+    'from %s (set by the system) the three choices stay usable',
+    async (system) => {
+      await loaded(system);
+      request.mockResolvedValueOnce(null);
+
+      await store.change('BREAK');
+
+      expect(request).toHaveBeenCalledWith('PATCH', '/api/users/me/status', {
+        body: { status: 'BREAK' },
+      });
+      expect(snapshot().status).toBe('BREAK');
+    },
+  );
 
   it('an accepted change is shown even if its server start looks older than the shown one', async () => {
     await loaded('BREAK', '2026-12-24T11:30:00Z');
@@ -314,11 +392,27 @@ describe('AgentStatusStore: changing the status', () => {
 
   it('a refused change keeps the old status and says so', async () => {
     await loaded('BREAK');
-    request.mockRejectedValueOnce(new Error('409'));
+    request.mockRejectedValueOnce(
+      new HttpError('PATCH', '/api/users/me/status', 422, { title: 'Unprocessable' }, null),
+    );
 
     await store.change('AVAILABLE');
 
-    expect(snapshot()).toMatchObject({ status: 'BREAK', changing: null, changeFailed: true });
+    expect(snapshot()).toMatchObject({
+      status: 'BREAK',
+      changing: null,
+      changeFailed: true,
+      changeRefused: true,
+    });
+  });
+
+  it('a change lost on the network is not presented as refused', async () => {
+    await loaded('BREAK');
+    request.mockRejectedValueOnce(new NetworkError('PATCH', '/api/users/me/status', null));
+
+    await store.change('AVAILABLE');
+
+    expect(snapshot()).toMatchObject({ changeFailed: true, changeRefused: false });
   });
 
   it('ignores a second change while one runs, and a change to the current status', async () => {
@@ -327,7 +421,7 @@ describe('AgentStatusStore: changing the status', () => {
     request.mockReturnValueOnce(answer.promise);
 
     const first = store.change('AVAILABLE');
-    await store.change('BUSY');
+    await store.change('OFFLINE');
     answer.resolve(null);
     await first;
     await store.change('AVAILABLE');

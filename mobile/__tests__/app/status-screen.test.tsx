@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import NetInfo from '@react-native-community/netinfo';
 import { renderRouter } from 'expo-router/testing-library';
 import { AccessibilityInfo, AppState } from 'react-native';
 
@@ -80,10 +81,15 @@ describe('Status screen', () => {
       /^Twój status: Przerwa, od /,
     );
     expect(within(currentStatus()).getByText('Przerwa')).toBeOnTheScreen();
-    expect(within(screen.getByTestId('status-picker')).getAllByRole('radio')).toHaveLength(5);
+    // The agent chooses Available, Break or Offline; BUSY and AFTER_CONTACT belong to the system.
+    expect(
+      within(screen.getByTestId('status-picker'))
+        .getAllByRole('radio')
+        .map((radio) => radio.props.accessibilityLabel),
+    ).toEqual(['Dostępny', 'Przerwa', 'Offline']);
     expect(screen.getByRole('radio', { name: 'Przerwa' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Dostępny' })).not.toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Offline' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('status-system-note')).toBeNull();
     expect(within(screen.getByTestId('connection-line')).getByText('Łączę na żywo')).toBeTruthy();
 
     await goLive();
@@ -138,18 +144,35 @@ describe('Status screen', () => {
     expect(announce).toHaveBeenCalledWith('Status zmieniony na: Dostępny');
   });
 
-  it('a refused change keeps the status and says so', async () => {
+  it('a failed change keeps the status and says so', async () => {
     server
       .on('GET /api/users/me', ok(ME))
       .once('PATCH /api/users/me/status', problem(500, { title: 'Internal Server Error' }));
     await openStatus();
     await screen.findByTestId('current-status');
 
-    await fireEvent.press(screen.getByRole('radio', { name: 'Zajęty' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Offline' }));
     await settle();
 
     expect(await screen.findByTestId('status-change-failed')).toHaveTextContent(
       'Nie udało się zmienić statusu. Spróbuj ponownie.',
+    );
+    expect(within(currentStatus()).getByText('Przerwa')).toBeOnTheScreen();
+    expect(screen.getByRole('radio', { name: 'Przerwa' })).toBeChecked();
+  });
+
+  it('a change the server refuses says so in plain words', async () => {
+    server
+      .on('GET /api/users/me', ok(ME))
+      .once('PATCH /api/users/me/status', problem(422, { title: 'Unprocessable Entity' }));
+    await openStatus();
+    await screen.findByTestId('current-status');
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Dostępny' }));
+    await settle();
+
+    expect(await screen.findByTestId('status-change-failed')).toHaveTextContent(
+      'Serwer nie przyjął tej zmiany statusu. Spróbuj ponownie za chwilę.',
     );
     expect(within(currentStatus()).getByText('Przerwa')).toBeOnTheScreen();
     expect(screen.getByRole('radio', { name: 'Przerwa' })).toBeChecked();
@@ -174,10 +197,82 @@ describe('Status screen', () => {
     await openStatus();
     await goLive();
 
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+
     await act(async () => live.last.message(statusEvent('BUSY', '2026-12-24T09:40:00Z')));
 
+    // BUSY comes from the system (a call): shown, not offered; the three choices stay.
     expect(within(currentStatus()).getByText('Zajęty')).toBeOnTheScreen();
-    expect(screen.getByRole('radio', { name: 'Zajęty' })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: 'Zajęty' })).toBeNull();
+    for (const name of ['Dostępny', 'Przerwa', 'Offline']) {
+      expect(screen.getByRole('radio', { name })).not.toBeChecked();
+      expect(screen.getByRole('radio', { name })).toBeEnabled();
+    }
+    expect(screen.getByTestId('status-system-note')).toHaveTextContent(
+      'Status Zajęty ustawia system (rozmowa lub wynik kontaktu). Możesz przejść na jeden z powyższych.',
+    );
+    // A change from elsewhere is told to TalkBack too.
+    expect(announce).toHaveBeenCalledWith('Status zmieniony na: Zajęty');
+  });
+
+  it('from AFTER_CONTACT the agent can go on break', async () => {
+    server
+      .on('GET /api/users/me', ok({ ...ME, status: 'AFTER_CONTACT' }))
+      .once(
+        'PATCH /api/users/me/status',
+        ok({ ...ME, status: 'BREAK', statusSince: '2026-12-24T09:45:00Z' }),
+      );
+    await openStatus();
+    expect(
+      within(await screen.findByTestId('current-status')).getByText('Po kontakcie'),
+    ).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Przerwa' }));
+    await settle();
+
+    expect(within(currentStatus()).getByText('Przerwa')).toBeOnTheScreen();
+    expect(screen.queryByTestId('status-system-note')).toBeNull();
+  });
+
+  it('shows "no network" calmly and reconnects as soon as the network is back', async () => {
+    const netListeners: ((state: { isConnected: boolean | null }) => void)[] = [];
+    // The NetInfo mock (jest.setup) is a jest.fn already: drive it, then put its default back.
+    const addEventListener = NetInfo.addEventListener as jest.Mock;
+    addEventListener.mockImplementation((listener) => {
+      netListeners.push(listener as (state: { isConnected: boolean | null }) => void);
+      return () => undefined;
+    });
+    const setNetwork = (isConnected: boolean) =>
+      act(async () => netListeners.forEach((listener) => listener({ isConnected })));
+    server.on('GET /api/users/me', ok(ME));
+    try {
+      await openStatus();
+      await goLive();
+      const reads = server.calls('GET /api/users/me').length;
+
+      await setNetwork(false);
+      await act(async () => live.last.drop());
+      expect(
+        within(screen.getByTestId('connection-line')).getByText(
+          'Brak sieci. Połączę się, gdy wróci.',
+        ),
+      ).toBeTruthy();
+      const sockets = live.sockets.length;
+      await act(() => jest.advanceTimersByTimeAsync(60_000));
+      expect(live.sockets).toHaveLength(sockets);
+
+      await setNetwork(true);
+      await settle();
+      expect(live.sockets).toHaveLength(sockets + 1);
+      await goLive();
+
+      expect(server.calls('GET /api/users/me').length).toBeGreaterThan(reads);
+      expect(
+        within(screen.getByTestId('connection-line')).getByText('Połączono na żywo'),
+      ).toBeTruthy();
+    } finally {
+      addEventListener.mockImplementation(() => jest.fn());
+    }
   });
 
   it('explains an automatic OFFLINE and sets AVAILABLE on request', async () => {

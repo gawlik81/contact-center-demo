@@ -1,5 +1,5 @@
 import { useIsFocused } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { SELECTABLE_STATUSES } from '@/features/status/agent-status-store';
+import { SELECTABLE_STATUSES, isSystemStatus } from '@/features/status/agent-status-store';
 import { StatusPicker } from '@/features/status/StatusPicker';
 import { formatDuration, formatSince, statusTone } from '@/features/status/status-format';
 import { agentStatus, useAgentStatus, useRealtimeState } from '@/features/status/use-agent-status';
@@ -36,23 +36,19 @@ export default function StatusScreen() {
   const connection = useRealtimeState();
   const now = useClock(useIsFocused());
   const { status, statusSince, changing } = snapshot;
+  const autoOffline = snapshot.autoOffline && status === 'OFFLINE';
+  const changeError = t(snapshot.changeRefused ? 'status.changeRefused' : 'status.changeFailed');
+  useStatusAnnouncement(status, autoOffline);
 
-  const select = async (next: AgentStatus) => {
-    await agentStatus.change(next);
-    if (agentStatus.getSnapshot().status === next) {
-      AccessibilityInfo.announceForAccessibility(
-        t('status.changed', { status: t(`status.label.${next}`) }),
-      );
-    }
-  };
+  const select = (next: AgentStatus) => void agentStatus.change(next);
 
   return (
     // The tab header covers the top inset and the tab bar the bottom one.
     <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
       <ScrollView testID="status-screen" contentContainerStyle={styles.content}>
-        {snapshot.autoOffline && status === 'OFFLINE' ? (
+        {autoOffline ? (
           <View testID="auto-offline" style={styles.group}>
-            <Notice tone="warning">
+            <Notice tone="warning" announcement={t('status.autoOfflineTitle')}>
               <Text style={styles.noticeTitle}>{t('status.autoOfflineTitle')}</Text>
               {'\n'}
               {t(
@@ -66,7 +62,7 @@ export default function StatusScreen() {
               label={t('status.autoOfflineAction')}
               busy={changing === 'AVAILABLE'}
               disabled={changing !== null}
-              onPress={() => void select('AVAILABLE')}
+              onPress={() => select('AVAILABLE')}
             />
           </View>
         ) : null}
@@ -105,15 +101,19 @@ export default function StatusScreen() {
               statuses={SELECTABLE_STATUSES}
               current={status}
               changing={changing}
-              onSelect={(next) => void select(next)}
+              onSelect={select}
             />
-            {snapshot.changeFailed ? (
-              <Notice
-                tone="danger"
-                testID="status-change-failed"
-                announcement={t('status.changeFailed')}
+            {isSystemStatus(status) ? (
+              <Text
+                testID="status-system-note"
+                style={[styles.caption, { color: colors.textMuted }]}
               >
-                {t('status.changeFailed')}
+                {t('status.systemStatusNote', { status: t(`status.label.${status}`) })}
+              </Text>
+            ) : null}
+            {snapshot.changeFailed ? (
+              <Notice tone="danger" testID="status-change-failed" announcement={changeError}>
+                {changeError}
               </Notice>
             ) : null}
           </Section>
@@ -186,18 +186,25 @@ function ConnectionLine({ state }: { state: RealtimeState }) {
     );
   }
   const live = state === 'connected';
+  // No network: a still dot, nothing is being tried (a spinner would promise progress).
+  const still = live || state === 'offline';
   const text =
     state === 'connected'
       ? t('ws.connected')
-      : state === 'reconnecting'
-        ? t('ws.reconnecting')
-        : t('ws.connecting');
+      : state === 'offline'
+        ? t('ws.offline')
+        : state === 'reconnecting'
+          ? t('ws.reconnecting')
+          : t('ws.connecting');
   return (
     <View testID="connection-line" accessibilityLiveRegion="polite" style={styles.connection}>
-      {live ? (
+      {still ? (
         <View
           importantForAccessibility="no"
-          style={[styles.connectionDot, { backgroundColor: colors.connected }]}
+          style={[
+            styles.connectionDot,
+            { backgroundColor: live ? colors.connected : colors.textMuted },
+          ]}
         />
       ) : (
         <ActivityIndicator size="small" color={colors.textMuted} />
@@ -207,6 +214,25 @@ function ConnectionLine({ state }: { state: RealtimeState }) {
       </Text>
     </View>
   );
+}
+
+/**
+ * Tells TalkBack about every status change after the first read, the agent's own and those from
+ * elsewhere (web app, supervisor, server). An explicit announcement, not a live region on the
+ * status card: the card's label carries the ticking duration, which would be re-read each minute.
+ * The automatic OFFLINE is announced by its notice instead (one message, not two).
+ */
+function useStatusAnnouncement(status: AgentStatus | null, autoOffline: boolean): void {
+  const { t } = useTranslation();
+  const previous = useRef(status);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = status;
+    if (before === null || status === null || before === status || autoOffline) return;
+    AccessibilityInfo.announceForAccessibility(
+      t('status.changed', { status: t(`status.label.${status}`) }),
+    );
+  }, [status, autoOffline, t]);
 }
 
 /** Device time, ticking while the screen is focused (the time in status). */

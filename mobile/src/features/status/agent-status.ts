@@ -1,5 +1,5 @@
 import { session, sessionCleanup } from '@/services/auth/session';
-import { reactNativeAppState, realtime } from '@/services/realtime/realtime';
+import { reactNativeAppState, reactNativeNetwork, realtime } from '@/services/realtime/realtime';
 
 import { AgentStatusStore } from './agent-status-store';
 
@@ -9,6 +9,7 @@ export const agentStatus = new AgentStatusStore({
   session,
   realtime,
   appState: reactNativeAppState,
+  network: reactNativeNetwork,
 });
 
 // Nothing of the last agent outlives the session, also if the store missed the state change.

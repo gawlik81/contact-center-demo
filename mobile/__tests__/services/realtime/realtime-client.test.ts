@@ -3,6 +3,7 @@ import type { SessionState } from '@/services/auth/session-manager';
 import {
   RealtimeClient,
   type AppStateSource,
+  type NetworkSource,
   type RealtimeSession,
 } from '@/services/realtime/realtime-client';
 import type { WsEvent } from '@/shared/models';
@@ -81,6 +82,21 @@ class FakeAppState implements AppStateSource {
   }
 }
 
+class FakeNetwork implements NetworkSource {
+  online = true;
+  private readonly listeners = new Set<(online: boolean) => void>();
+  isOnline = () => this.online;
+  subscribe = (listener: (online: boolean) => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+  set(online: boolean): void {
+    this.online = online;
+    for (const listener of [...this.listeners]) listener(online);
+  }
+}
+
+let network: FakeNetwork;
 let session: FakeSession;
 let appState: FakeAppState;
 let server: FakeStompServer;
@@ -102,6 +118,7 @@ function createClient(random = () => 0): RealtimeClient {
     url: URL,
     session,
     appState,
+    network,
     webSocketFactory: server.factory,
     random,
   });
@@ -127,6 +144,7 @@ const statusEvent = (status: string, statusSince = '2026-12-24T09:00:00Z', agent
 
 beforeEach(() => {
   jest.useFakeTimers();
+  network = new FakeNetwork();
   session = new FakeSession();
   appState = new FakeAppState();
   server = new FakeStompServer();
@@ -598,6 +616,159 @@ describe('RealtimeClient: sign-out and teardown', () => {
     await advance(60_000);
 
     expect(socket.closedByClient).toBe(true);
+    expect(server.sockets).toHaveLength(1);
+  });
+});
+
+describe('RealtimeClient: review fixes (MOB-007)', () => {
+  it('a WS_TOKEN error after a REST rotation reconnects with that token, no second refresh', async () => {
+    await connected();
+    // The REST path rotated the token while the socket stayed on the old one (e.g. the
+    // listener's reconnect is still to come): the session already has a newer token.
+    session.token = 'access-rest';
+
+    server.last.error('WS_TOKEN_EXPIRED');
+    await settle();
+    server.last.connect();
+    await settle();
+
+    expect(session.refreshSession).not.toHaveBeenCalled();
+    expect(server.last.frames('CONNECT')[0]?.headers.Authorization).toBe('Bearer access-rest');
+    expect(client.getState()).toBe('connected');
+  });
+
+  it('a rotation the session accepted re-arms the token refresh (token error -> rotation -> token error)', async () => {
+    await connected();
+    server.last.error('WS_TOKEN_EXPIRED');
+    await settle();
+    server.last.connect();
+    await settle();
+    expect(session.refreshSession).toHaveBeenCalledTimes(1);
+
+    // Well under the 30 s stability window: only the rotation proves the session alive.
+    session.rotate();
+    await settle();
+    server.last.connect();
+    await settle();
+    server.last.error('WS_TOKEN_EXPIRED');
+    await settle();
+
+    expect(client.getState()).not.toBe('sessionExpired');
+    expect(session.refreshSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('while a rotation swaps the socket the state is not "connected"; the screen stays calm', async () => {
+    await connected();
+
+    session.rotate();
+    await settle();
+
+    expect(client.getState()).toBe('connecting');
+    expect(client.getDisplayState()).toBe('connected');
+    await advance(1_500);
+    expect(client.getDisplayState()).toBe('connecting');
+    server.last.connect();
+    await settle();
+    expect(client.getDisplayState()).toBe('connected');
+  });
+
+  it('an unexpected error getting the token stops at a state with a retry, not "connecting"', async () => {
+    session.signIn();
+    session.getAccessToken.mockRejectedValueOnce(new Error('unexpected'));
+    client.start();
+    await settle();
+
+    expect(client.getState()).toBe('sessionExpired');
+    client.retry();
+    await settle();
+    expect(server.sockets).toHaveLength(1);
+  });
+});
+
+describe('RealtimeClient: network (NetInfo)', () => {
+  it('without network it waits quietly, then connects at once when the network is back', async () => {
+    network.online = false;
+    session.signIn();
+    client.start();
+    await settle();
+
+    expect(client.getState()).toBe('offline');
+    await advance(120_000);
+    expect(server.sockets).toHaveLength(0);
+    expect(session.getAccessToken).not.toHaveBeenCalled();
+
+    network.set(true);
+    await settle();
+    expect(server.sockets).toHaveLength(1);
+    server.last.connect();
+    await settle();
+    expect(client.getState()).toBe('connected');
+  });
+
+  it('a drop while offline schedules nothing; the network back reconnects with a fresh backoff', async () => {
+    await connected();
+    // Several failures first: the backoff has grown.
+    for (let i = 0; i < 4; i++) {
+      server.last.drop();
+      await advance(30_000);
+    }
+    const before = server.sockets.length;
+
+    network.set(false);
+    server.last.drop();
+    await settle();
+    expect(client.getState()).toBe('offline');
+    expect(client.getDisplayState()).toBe('offline');
+    await advance(120_000);
+    expect(server.sockets).toHaveLength(before);
+
+    network.set(true);
+    await settle();
+    expect(server.sockets).toHaveLength(before + 1);
+    // The backoff starts over: the next drop retries after 0.5 s again.
+    server.last.drop();
+    await advance(500);
+    expect(server.sockets).toHaveLength(before + 2);
+  });
+
+  it('a lost network keeps a live socket (the heartbeat or its close decides)', async () => {
+    await connected();
+
+    network.set(false);
+    await settle();
+
+    expect(client.getState()).toBe('connected');
+    expect(server.open).toHaveLength(1);
+  });
+
+  it('a token renewal without network waits for it instead of giving up', async () => {
+    await connected();
+    session.refreshSession.mockRejectedValueOnce(
+      new NetworkError('POST', '/api/auth/refresh', new TypeError('Network request failed')),
+    );
+    network.set(false);
+
+    server.last.error('WS_TOKEN_EXPIRED');
+    await advance(120_000);
+    expect(client.getState()).toBe('offline');
+    expect(session.refreshSession).toHaveBeenCalledTimes(1);
+
+    network.set(true);
+    await settle();
+    expect(session.refreshSession).toHaveBeenCalledTimes(2);
+    server.last.connect();
+    await settle();
+    expect(client.getState()).toBe('connected');
+  });
+
+  it('the network back does not undo a refusal (forbidden waits for retry)', async () => {
+    await connected();
+    server.last.error('WS_FORBIDDEN');
+    network.set(false);
+    network.set(true);
+    await settle();
+
+    expect(client.getState()).toBe('forbidden');
     expect(server.sockets).toHaveLength(1);
   });
 });

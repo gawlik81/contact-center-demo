@@ -761,6 +761,33 @@ describe('RealtimeClient: network (NetInfo)', () => {
     expect(client.getState()).toBe('connected');
   });
 
+  it('the network back during a renewal in flight does not connect with the refused token', async () => {
+    await connected();
+    let finishRefresh: (token: string) => void = () => undefined;
+    session.refreshSession.mockImplementationOnce(
+      () => new Promise<string>((resolve) => (finishRefresh = resolve)),
+    );
+
+    server.last.error('WS_TOKEN_INVALID');
+    await settle();
+    expect(session.refreshSession).toHaveBeenCalledTimes(1);
+    network.set(false);
+    network.set(true);
+    await settle();
+    expect(server.sockets).toHaveLength(1);
+
+    session.token = 'access-renewed';
+    finishRefresh('access-renewed');
+    await settle();
+    expect(server.sockets).toHaveLength(2);
+    server.last.connect();
+    await settle();
+
+    expect(server.last.frames('CONNECT')[0]?.headers.Authorization).toBe('Bearer access-renewed');
+    expect(client.getState()).toBe('connected');
+    expect(session.refreshSession).toHaveBeenCalledTimes(1);
+  });
+
   it('the network back does not undo a refusal (forbidden waits for retry)', async () => {
     await connected();
     server.last.error('WS_FORBIDDEN');

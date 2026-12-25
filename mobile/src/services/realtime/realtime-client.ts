@@ -500,7 +500,9 @@ export class RealtimeClient {
       this.renewSession(this.generation, 0);
       return;
     }
-    if (this.renewTimer !== null) return; // a renewal runs and reconnects by itself
+    // A renewal is waiting or its refresh is in flight (`halted` until it settles): it reconnects
+    // by itself with the new token; a connect now would reuse the refused one.
+    if (this.renewTimer !== null || this.halted) return;
     this.setState('connecting', true);
     void this.attempt(this.generation);
   }

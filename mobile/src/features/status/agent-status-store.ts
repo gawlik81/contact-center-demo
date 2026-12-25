@@ -43,6 +43,13 @@ const ACTIVE_STATUSES: ReadonlySet<AgentStatus> = new Set<AgentStatus>([
  */
 export const STATUS_RESYNC_INTERVAL_MS = 60_000;
 
+/**
+ * After the network returns the live link reconnects and re-reads the status itself (onConnect).
+ * The store's own re-read waits this long and is dropped when that happens, so a network return
+ * costs one GET; without a reconnect (e.g. the server refuses the link) it still runs.
+ */
+export const NETWORK_RESYNC_GRACE_MS = 3_000;
+
 /** Why the "status changed to Offline" notice shows (web `AutoOfflineCause`). */
 export type AutoOfflineCause = 'PRESENCE_TIMEOUT' | 'UNKNOWN';
 
@@ -123,6 +130,7 @@ export class AgentStatusStore {
   /** A reconnect re-read came while another read ran: it runs once that one is done. */
   private resyncPending = false;
   private resyncTimer: ReturnType<typeof setInterval> | null = null;
+  private networkResyncTimer: ReturnType<typeof setTimeout> | null = null;
   private foreground = true;
   private online = true;
 
@@ -147,7 +155,10 @@ export class AgentStatusStore {
     this.online = this.options.network?.isOnline() ?? true;
     this.unsubscribers = [
       this.options.session.subscribe(() => this.evaluate()),
-      this.options.realtime.onConnect(() => this.sync('reconnect')),
+      this.options.realtime.onConnect(() => {
+        this.cancelNetworkResync();
+        this.sync('reconnect');
+      }),
       this.options.realtime.onEvent((event) => this.applyEvent(event)),
       this.options.appState.subscribe((state) => {
         const wasForeground = this.foreground;
@@ -163,7 +174,7 @@ export class AgentStatusStore {
             this.options.network.subscribe((online) => {
               const wasOnline = this.online;
               this.online = online;
-              if (online && !wasOnline) this.sync('reconnect');
+              if (online && !wasOnline) this.scheduleNetworkResync();
             }),
           ]
         : []),
@@ -187,8 +198,23 @@ export class AgentStatusStore {
     this.statusSeq = 0;
     this.syncInFlight = false;
     this.resyncPending = false;
+    this.cancelNetworkResync();
     this.updateTimer();
     this.set(INITIAL);
+  }
+
+  private scheduleNetworkResync(): void {
+    if (this.userId === null || this.networkResyncTimer !== null) return;
+    this.networkResyncTimer = setTimeout(() => {
+      this.networkResyncTimer = null;
+      this.sync('reconnect');
+    }, NETWORK_RESYNC_GRACE_MS);
+  }
+
+  private cancelNetworkResync(): void {
+    if (this.networkResyncTimer === null) return;
+    clearTimeout(this.networkResyncTimer);
+    this.networkResyncTimer = null;
   }
 
   /** "Try again" after a failed first read. */

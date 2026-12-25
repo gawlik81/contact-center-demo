@@ -3,6 +3,7 @@ import type { SessionState } from '@/services/auth/session-manager';
 import type { AppStateSource, NetworkSource } from '@/services/realtime';
 import {
   AgentStatusStore,
+  NETWORK_RESYNC_GRACE_MS,
   SELECTABLE_STATUSES,
   STATUS_RESYNC_INTERVAL_MS,
 } from '@/features/status/agent-status-store';
@@ -286,8 +287,25 @@ describe('AgentStatusStore: reading', () => {
     await flush();
     expect(get).toHaveBeenCalledTimes(1);
 
+    // No reconnect of the live link follows (e.g. it is refused): the store reads by itself.
     setOnline(true);
-    await flush();
+    await jest.advanceTimersByTimeAsync(NETWORK_RESYNC_GRACE_MS - 1);
+    expect(get).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(snapshot().status).toBe('AVAILABLE');
+  });
+
+  it('a network return followed by the reconnect of the live link reads once', async () => {
+    await loaded('BREAK');
+    get.mockResolvedValue(me('AVAILABLE', '2026-12-24T11:59:00Z'));
+
+    setOnline(false);
+    setOnline(true);
+    await jest.advanceTimersByTimeAsync(800);
+    reconnect();
+    await jest.advanceTimersByTimeAsync(10_000);
+
     expect(get).toHaveBeenCalledTimes(2);
     expect(snapshot().status).toBe('AVAILABLE');
   });

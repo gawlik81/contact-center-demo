@@ -406,6 +406,8 @@ http {
     # Rate limiting: 100 żądań/s per IP
     limit_req_zone $binary_remote_addr zone=api_limit:10m rate=100r/s;
     limit_req_zone $binary_remote_addr zone=auth_limit:10m rate=5r/s;
+    # BE-414: wlasny limit dla publicznego tenants-by-email (jak auth_limit)
+    limit_req_zone $binary_remote_addr zone=tenant_lookup_limit:10m rate=5r/s;
 
     # ── Upstream: Spring Boot backend ──────────────────────────
     upstream backend {
@@ -481,6 +483,23 @@ http {
         location /api/ {
             limit_req zone=api_limit burst=200 nodelay;
 
+            proxy_pass         http://backend;
+            proxy_http_version 1.1;
+            proxy_set_header   Host              $host;
+            proxy_set_header   X-Real-IP         $remote_addr;
+            proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header   X-Forwarded-Proto $scheme;
+            proxy_connect_timeout 10s;
+            proxy_read_timeout    60s;
+            proxy_send_timeout    60s;
+        }
+
+        # BE-414: publiczny tenants-by-email - wlasny limit (zapobiega masowemu sprawdzaniu e-maili);
+        # dokladne dopasowanie, reszta /api/public/ zostaje pod api_limit. Ustawienia proxy jak w /api/.
+        location = /api/public/tenants-by-email {
+            limit_req zone=tenant_lookup_limit burst=10 nodelay;
+            # nginx domyslnie odpowiada 503; API dokumentuje 429 (tylko ta lokacja, auth_limit/api_limit bez zmian)
+            limit_req_status 429;
             proxy_pass         http://backend;
             proxy_http_version 1.1;
             proxy_set_header   Host              $host;
@@ -809,6 +828,14 @@ AUTH_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT_AND_IP=5
 AUTH_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT=100
 AUTH_LOGIN_MAX_ATTEMPTS_PER_IP=50
 AUTH_LOGIN_RATE_WINDOW_SECONDS=900
+# Limit żądań publicznego POST /api/public/tenants-by-email (BE-414), jedno okno: per IP klienta i per znormalizowany e-mail
+# (w kluczach Redis tylko skrót SHA-256). Liczy każde żądanie, także dla nieistniejącego konta; po przekroczeniu 429
+# (ProblemDetail + Retry-After). IP po SERVER_TRUSTED_PROXIES (jak limit logowania). Normalnie jedno żądanie na logowanie;
+# wielu agentów za jednym NAT loguje się na początku zmiany, stąd 200 na IP. IPv6 po prefiksie /64. Redis niedostępny = błąd
+# (fail-closed, jak limit logowania). Szczegóły: sekcja „Limit żądań tenants-by-email (BE-414)”.
+TENANT_LOOKUP_MAX_REQUESTS_PER_IP=200
+TENANT_LOOKUP_MAX_REQUESTS_PER_EMAIL=10
+TENANT_LOOKUP_RATE_WINDOW_SECONDS=900
 # Prawdziwy adres klienta za reverse proxy (BE-354): regex adresów proxy, od których backend honoruje X-Forwarded-For.
 # Domyślnie loopback + sieci prywatne (m.in. sieć docker z nginx). Na produkcji zawęź do podsieci proxy, np.:
 # SERVER_TRUSTED_PROXIES=172\.20\.0\.\d+
@@ -1165,6 +1192,35 @@ Backupy sprzed zmiany nadal zawierają te wartości możliwe do odszyfrowania: d
 
 Ustaw klucze źródła albo, jeśli sekrety źródła nie mają trafić do tego środowiska, przed pierwszym startem wykonaj oba
 bloki SQL z kroku 3.
+
+### Limit żądań `tenants-by-email` (BE-414)
+
+Publiczny `POST /api/public/tenants-by-email` ma dwie warstwy limitu:
+
+1. **nginx** (pierwsza bramka): strefa `tenant_lookup_limit` (5 r/s per adres, `burst=10 nodelay`) na
+   `location = /api/public/tenants-by-email`, z `limit_req_status 429` (domyślnie nginx odpowiada 503, a API dokumentuje 429;
+   nadpisanie tylko w tej lokacji, `auth_limit` i `api_limit` bez zmian). Dla wielu agentów za jednym NAT to realnie
+   ok. 300 żądań/min utrzymanych z jednego adresu. Strefa liczy po pełnym adresie klienta (`$binary_remote_addr`), także
+   dla IPv6: rotacja adresów w obrębie /64 omija ją (znane ograniczenie; backend łapie to niżej).
+2. **backend** (druga bramka): `TenantLookupRateLimiter`, Redis, jedno okno (domyślnie 15 min): 200 żądań per IP i 10 per
+   znormalizowany e-mail. Adres IPv6 jest liczony po prefiksie /64 (IPv4 bez zmian, IPv4-mapped jak IPv4). W kluczach
+   Redis e-mail występuje wyłącznie jako skrót SHA-256. Liczone jest każde żądanie przed wyszukaniem konta, więc 429 zależy
+   od ruchu, nie od istnienia konta. Po przekroczeniu: 429 ProblemDetail z `Retry-After`.
+
+Decyzje i kompromisy:
+
+- **Redis niedostępny = błąd żądania (fail-closed)**, tak samo jak w limicie logowania (`LoginRateLimiter`): bez Redis nie
+  ma logowania, więc dodatkowy tryb „przepuść" tylko osłabiłby ochronę. Wyjątek: `null` z wykonania skryptu (nigdy na
+  działającym połączeniu) przepuszcza żądanie i zwiększa metrykę `security.tenant-lookup.script-null` (zalecany alert
+  na wartość > 0).
+- **Blokada e-maila ofiary:** kto zna e-mail, może 10 żądaniami w oknie sprawić, że `tenants-by-email` dla tego e-maila
+  zwraca 429 (najwyżej jedno okno, 15 min, i tylko dla wyszukiwania organizacji). Samo logowanie (hasło) nie jest
+  blokowane tym licznikiem. Odmowa licznika IP nie zużywa budżetu e-maila, więc jeden adres nie zrobi tego ponad własny
+  limit per IP.
+- Wartości: `TENANT_LOOKUP_MAX_REQUESTS_PER_IP`, `TENANT_LOOKUP_MAX_REQUESTS_PER_EMAIL`,
+  `TENANT_LOOKUP_RATE_WINDOW_SECONDS` (walidowane przy starcie, muszą być dodatnie).
+- Konfiguracja nginx na staging/prod nie jest osobnym plikiem w repo: kopie to bloki w sekcji 7.4 i local-demo tego
+  dokumentu oraz `nginx/nginx-local-demo.conf`; zmieniając jedną, zmień wszystkie (pilnuje tego `NginxTenantLookupLimitTest`).
 
 ### Adres klienta za reverse proxy i limit logowań (BE-354)
 
@@ -2358,6 +2414,8 @@ http {
     # Rate limiting
     limit_req_zone $binary_remote_addr zone=api_limit:10m rate=100r/s;
     limit_req_zone $binary_remote_addr zone=auth_limit:10m rate=5r/s;
+    # BE-414: wlasny limit dla publicznego tenants-by-email (jak auth_limit)
+    limit_req_zone $binary_remote_addr zone=tenant_lookup_limit:10m rate=5r/s;
 
     upstream backend {
         server backend:8080;
@@ -2403,6 +2461,22 @@ http {
         # REST API
         location /api/ {
             limit_req zone=api_limit burst=200 nodelay;
+            proxy_pass         http://backend;
+            proxy_http_version 1.1;
+            proxy_set_header   Host              $host;
+            proxy_set_header   X-Real-IP         $remote_addr;
+            proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header   X-Forwarded-Proto https;  # ngrok zawsze HTTPS
+            proxy_connect_timeout 10s;
+            proxy_read_timeout    60s;
+        }
+
+        # BE-414: publiczny tenants-by-email - wlasny limit (zapobiega masowemu sprawdzaniu e-maili);
+        # dokladne dopasowanie, reszta /api/public/ zostaje pod api_limit. Ustawienia proxy jak w /api/.
+        location = /api/public/tenants-by-email {
+            limit_req zone=tenant_lookup_limit burst=10 nodelay;
+            # nginx domyslnie odpowiada 503; API dokumentuje 429 (tylko ta lokacja, auth_limit/api_limit bez zmian)
+            limit_req_status 429;
             proxy_pass         http://backend;
             proxy_http_version 1.1;
             proxy_set_header   Host              $host;

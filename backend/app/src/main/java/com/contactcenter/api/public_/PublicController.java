@@ -1,10 +1,13 @@
 package com.contactcenter.api.public_;
 
-import com.contactcenter.domain.user.UserService;
 import com.contactcenter.domain.tenant.TenantService;
+import com.contactcenter.domain.user.UserService;
+import com.contactcenter.security.TenantLookupRateLimiter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -33,6 +36,7 @@ public class PublicController {
 
     private final TenantService tenantService;
     private final UserService userService;
+    private final TenantLookupRateLimiter tenantLookupRateLimiter;
 
     /**
      * Lista aktywnych tenantów do wyświetlenia na stronie logowania.
@@ -68,7 +72,8 @@ public class PublicController {
      * </ul>
      *
      * @param request ciało żądania z polem {@code email}; walidacja: niepusty, poprawny format
-     * @return HTTP 200 z {@link TenantsByEmailResponse} lub HTTP 400 przy błędnej walidacji
+     * @return HTTP 200 z {@link TenantsByEmailResponse}, HTTP 422 przy błędnej walidacji lub HTTP 429 po
+     *         przekroczeniu limitu żądań (BE-414)
      */
     @PostMapping("/tenants-by-email")
     @Operation(
@@ -79,11 +84,24 @@ public class PublicController {
                     Zawsze zwraca HTTP 200 – pusta lista / superAdminAccount=false oznacza brak dopasowania
                     (nie ujawniamy istnienia e-maila). Każda organizacja niesie mobileAppEnabled (BE-407): ustawienie
                     tenanta, nie konta; aplikacja mobilna blokuje logowanie przed hasłem, gdy jest false.
-                    """
+                    Limit żądań (BE-414): per IP klienta i per e-mail w oknie (domyślnie 200 / 10 na 15 min);
+                    po przekroczeniu HTTP 429 (ProblemDetail, nagłówek Retry-After). Liczone jest każde żądanie,
+                    niezależnie od tego, czy e-mail istnieje, więc 429 nie ujawnia istnienia konta.
+                    """,
+            responses = {
+                @ApiResponse(responseCode = "200", description = "Organizacje e-maila (może być pusta lista)"),
+                @ApiResponse(responseCode = "422", description = "Nieprawidłowy e-mail"),
+                @ApiResponse(responseCode = "429", description = "Przekroczono limit żądań (Retry-After w sekundach)")
+            }
     )
     public ResponseEntity<TenantsByEmailResponse> findTenantsByEmail(
-            @Valid @RequestBody TenantsByEmailRequest request
+            @Valid @RequestBody TenantsByEmailRequest request,
+            HttpServletRequest httpRequest
     ) {
+        // BE-414: count every request BEFORE the lookup (the refusal must not depend on whether the account exists).
+        // getRemoteAddr() is the real client address: Tomcat's RemoteIpValve resolves X-Forwarded-For only from trusted
+        // proxies (SERVER_TRUSTED_PROXIES, BE-354) - the same source the login limiter uses.
+        tenantLookupRateLimiter.checkAndIncrement(httpRequest.getRemoteAddr(), request.email());
         List<TenantByEmailDto> tenants = userService
                 .findActiveTenantsByUserEmail(request.email())
                 .stream()

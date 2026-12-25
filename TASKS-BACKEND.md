@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406 ✅; nowe ⬜ BE-405, BE-408…BE-413, BE-414) | 14 | 0 | 24 | 0 | 38 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406, BE-414 ✅; nowe ⬜ BE-405, BE-408…BE-413) | 15 | 0 | 23 | 0 | 38 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **319** | **2** | **94** | **3** | **418** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25) | 18 | 0 | 9 | 0 | 27 | — |
+| **RAZEM** | | **320** | **2** | **94** | **3** | **419** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -313,6 +313,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-402 | RODO: blokada klienta w pozostałych ścieżkach tworzenia kontaktu e-mail (wyścig z anonimizacją) (Should Have; zależy od DB-130 ✅; powiązane: BE-392 ✅; blokuje: BE-403) | ✅ Zrobione 2026-12-23 |
 | BE-403 | RODO: blokada klienta w ścieżkach głosowych i REST (best-effort) oraz strażnik duplikatów `email.queued` (Should Have; zależy od BE-402 ✅, DB-130 ✅) | ⬜ Do zrobienia |
 | BE-404 | Klient: `findByEmail` deterministyczny przy wielu klientach o tym samym adresie (Should Have; zależy od: brak; powiązane: BE-402 ✅) | ⬜ Do zrobienia |
+| BE-415 | Limitery: HMAC z sekretem zamiast SHA-256 w kluczach Redis i logach (`LoginRateLimiter`, `TenantLookupRateLimiter`) (Could Have; zależy od BE-414 ✅, BE-354 ✅) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -14394,7 +14395,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 14/38** (BE-406 ✅ 2026-12-25 (okno tolerancji 60 s przy rotacji refresh tokenu po zgubionej odpowiedzi, migracja V173, metryka `auth.refresh.grace.hit`); BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy ⬜ BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 15/38** (BE-414 ✅ 2026-12-25 (własny limit żądań publicznego `tenants-by-email`: nginx 5 r/s burst 10 z 429 tylko tam oraz limiter backendowy `TenantLookupRateLimiter` 200/IP i 10/e-mail na 15 min; pozostałości FE-209, BE-415); BE-406 ✅ 2026-12-25 (okno tolerancji 60 s przy rotacji refresh tokenu po zgubionej odpowiedzi, migracja V173, metryka `auth.refresh.grace.hit`); BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010, ✅ 2026-12-25); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -15537,8 +15538,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have (przed MOB-010 — aplikacja mobilna używa tego endpointu przy każdym logowaniu)
 **Złożoność:** S
 **Zależy od:** BE-407 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-25, z review BE-407; zatwierdzony przez właściciela)
-**Blokuje:** MOB-010
+**Status:** ✅ Zrobione (2026-12-25; założony 2026-12-25, z review BE-407; zatwierdzony przez właściciela; gałąź `fix/epic36-tenants-by-email-rate-limit`): dwie bramki na `POST /api/public/tenants-by-email` — nginx i backend. Code review 4/5 → poprawki → re-review 4,5/5 APPROVE (`CR-BACKEND.md` „Review: BE-414 — 2026-12-25” i „Re-review”), uwagi Low poprawione; `mvn verify`: 6817 testów, 0 błędów, 2 pominięte. Szczegóły w „Zamknięcie” poniżej; pozostałości: FE-209, BE-415
+**Blokuje:** MOB-010; pozostałości: FE-209 (obsługa 429 w logowaniu web), BE-415 (HMAC zamiast SHA-256 w kluczach limiterów)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4 (przed MOB-010)
 **Agent:** `backend-dev-expert`
@@ -15546,19 +15547,26 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** `POST /api/public/tenants-by-email` nie ma dziś własnego limitu żądań: obowiązuje tylko ogólny `location /api/` w nginx (`api_limit`, 100 żądań/s na IP, burst 200), podczas gdy `/api/auth/` ma `auth_limit` 5 żądań/s. To ułatwia masowe sprawdzanie, które e-maile mają konta, a od BE-407 także, czy organizacja włączyła aplikację mobilną. Ticket dodaje dedykowany limit na dwóch warstwach (nginx i backend), bez zmiany odpowiedzi dla żądań dozwolonych.
 
 **Kryteria akceptacji:**
-- [ ] Dedykowany limit nginx dla `/api/public/tenants-by-email`, porównywalny z `auth_limit`, we wszystkich konfiguracjach nginx (local demo, staging, prod)
-- [ ] Limiter po stronie backendu: per IP oraz per skrót znormalizowanego e-maila (e-mail w kluczach Redis tylko jako skrót), oparty na wzorcu `LoginRateLimiter` (BE-354); po przekroczeniu 429 jako ProblemDetail
-- [ ] Prawdziwy adres klienta przez zaufane proxy (BE-354; `SERVER_TRUSTED_PROXIES`), nie adres nginx
-- [ ] Limiter nie zmienia odpowiedzi dla żądań dozwolonych (ten sam kształt, brak sygnału umożliwiającego wyliczanie; 429 zależy od ruchu, nie od istnienia konta)
-- [ ] Logowanie webowe i mobilne działa bez zmian przy normalnym użyciu (wybór organizacji nie trafia w limit)
-- [ ] Testy: jednostkowe limitera, MVC 429 (ProblemDetail), sprawdzenie konfiguracji nginx, jeśli projekt ma takie testy; `PublicPathsSecurityConsistencyMvcTest` bez regresji
-- [ ] `DEPLOYMENT.md`: nowy limit i zmienne konfiguracyjne
+- [x] Dedykowany limit nginx dla `/api/public/tenants-by-email`, porównywalny z `auth_limit`, we wszystkich konfiguracjach nginx (local demo, staging, prod; w repozytorium to `nginx/nginx-local-demo.conf` i dwa bloki nginx w `DEPLOYMENT.md` — konfiguracje staging/prod nie są osobnymi plikami)
+- [x] Limiter po stronie backendu: per IP oraz per skrót znormalizowanego e-maila (e-mail w kluczach Redis tylko jako skrót), oparty na wzorcu `LoginRateLimiter` (BE-354); po przekroczeniu 429 jako ProblemDetail
+- [x] Prawdziwy adres klienta przez zaufane proxy (BE-354; `SERVER_TRUSTED_PROXIES`), nie adres nginx
+- [x] Limiter nie zmienia odpowiedzi dla żądań dozwolonych (ten sam kształt, brak sygnału umożliwiającego wyliczanie; 429 zależy od ruchu, nie od istnienia konta)
+- [x] Logowanie webowe i mobilne działa bez zmian przy normalnym użyciu (wybór organizacji nie trafia w limit)
+- [x] Testy: jednostkowe limitera, MVC 429 (ProblemDetail), sprawdzenie konfiguracji nginx, jeśli projekt ma takie testy; `PublicPathsSecurityConsistencyMvcTest` bez regresji
+- [x] `DEPLOYMENT.md`: nowy limit i zmienne konfiguracyjne
 
 **Testy:** Jednostkowe limitera (prawdziwy Redis, jak `LoginRateLimiterTest`), MVC endpointu publicznego (200 w limicie, 429 po przekroczeniu), konfiguracja nginx.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; `DEPLOYMENT.md` i `documentation/tech/04-backend.md` zaktualizowane.
 
-**Zależności:** `Zależy od` BE-407 ✅; `Blokuje` MOB-010.
+**Zależności:** `Zależy od` BE-407 ✅; `Blokuje` MOB-010; pozostałości: FE-209, BE-415.
+
+**Zamknięcie (2026-12-25):**
+- **Backend:** `TenantLookupRateLimiter` (`security`), Redis, skrypt Lua `INCR` + `EXPIRE` jak `LoginRateLimiter` (BE-354): per IP 200 żądań / 15 min, per znormalizowany e-mail (przycięty, małe litery; w kluczu tylko skrót SHA-256) 10 żądań / 15 min. Progi i okno konfigurowalne: `TENANT_LOOKUP_MAX_REQUESTS_PER_IP`, `TENANT_LOOKUP_MAX_REQUESTS_PER_EMAIL`, `TENANT_LOOKUP_RATE_WINDOW_SECONDS` (wartości domyślne: decyzja właściciela 2026-12-25). IPv6 liczony po prefiksie /64 (decyzja właściciela), adres IPv4-mapped jak IPv4, adres parsowany tylko literalnie (bez DNS). Każde poprawnie sformułowane żądanie jest liczone przed wyszukaniem konta, najpierw IP (odmowa po IP nie zużywa budżetu e-maila). Przy błędzie Redisa limiter odmawia (fail-closed, jak logowanie). Prawdziwy adres klienta przez `RemoteIpValve` / `SERVER_TRUSTED_PROXIES`. Po przekroczeniu 429 ProblemDetail z `Retry-After`; wspólny tytuł 429 zmieniony na neutralny „Zbyt wiele żądań” (żaden klient nie dopasowywał starego tytułu). Metryka `security.tenant-lookup.script-null`. E-mail w niepoprawnym formacie daje 422 przed limiterem.
+- **nginx:** strefa `tenant_lookup_limit` 5 r/s, burst 10, `nodelay` (jak `auth_limit`, decyzja właściciela); dokładny `location = /api/public/tenants-by-email` z `limit_req_status 429` tylko tam (`auth_limit` i `api_limit` bez zmian, decyzja właściciela) w `nginx/nginx-local-demo.conf` i w obu blokach nginx w `DEPLOYMENT.md`; `nginx -t` OK. Znane ograniczenie (udokumentowane): nginx kluczuje IPv6 pełnym adresem, prefiks /64 stosuje dopiero backend.
+- **Dokumentacja:** `DEPLOYMENT.md` (sekcja o limicie: dwie bramki dla NAT oraz kompromis blokady cudzego e-maila — każdy, kto zna e-mail, może wywołać 429 dla tego e-maila na najwyżej jedno okno, logowanie hasłem nie jest blokowane), `documentation/tech/04-backend.md`, OpenAPI (odpowiedź 429).
+- **Testy:** `TenantLookupRateLimiterTest` (prawdziwy Redis), `PublicControllerTenantsByEmailRateLimitMvcTest`, `NginxTenantLookupLimitTest`, strażnicy (`PublicPathsSecurityConsistencyMvcTest` i pozostałe) zielone; `mvn verify`: 6817 testów, 0 błędów, 2 pominięte.
+- **Pozostałości:** FE-209 (logowanie web zamienia każdy błąd `tenants-by-email` na pustą listę, więc 429 wygląda jak brak organizacji), BE-415 (HMAC z sekretem zamiast SHA-256 w kluczach Redis i logach limiterów).
 
 ---
 
@@ -17690,3 +17698,31 @@ Znany przypadek poza zakresem blokady: jeśli anonimizacja skończy się przed `
 **Testy:** Testcontainers, `mvn verify -pl app`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### BE-415 – Limitery: HMAC z sekretem zamiast SHA-256 w kluczach Redis i logach (`LoginRateLimiter`, `TenantLookupRateLimiter`)
+
+**Typ:** Bezpieczeństwo / RODO
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-414 ✅, BE-354 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-25, z review BE-414, uwaga N1; zatwierdzony przez właściciela)
+**Blokuje:** brak
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `LoginRateLimiter` (BE-354) i `TenantLookupRateLimiter` (BE-414) wkładają do kluczy Redis, a prefiks skrótu także do logów WARN, zwykły SHA-256 znormalizowanego e-maila. To pseudonimizacja, ale odwracalna słownikowo: znając listę możliwych adresów, da się policzyć ich skróty i sprawdzić, czy dany adres występuje w kluczach lub logach. Zamiana na HMAC-SHA-256 z sekretem z konfiguracji (nowa zmienna środowiskowa, wymagana na `prod`, udokumentowana w `DEPLOYMENT.md`) usuwa tę możliwość bez zmiany zachowania limiterów. Uwaga wdrożeniowa: zmiana schematu kluczy jednorazowo zeruje aktywne liczniki (najwyżej jedno okno limitu; akceptowalne).
+
+**Kryteria akceptacji:**
+- [ ] Oba limitery (`LoginRateLimiter`, `TenantLookupRateLimiter`) używają HMAC-SHA-256 z sekretem z konfiguracji w kluczach Redis; wspólny, jeden komponent pomocniczy (bez dwóch kopii)
+- [ ] Prefiksy skrótów w logach WARN też pochodzą z HMAC (nie ze zwykłego SHA-256)
+- [ ] Nowa zmienna środowiskowa z sekretem: na profilu `prod` brak lub wartość domyślna/za krótka przerywa start (walidacja przy starcie, wzór BE-382/BE-385); na `dev`/`test` bezpieczna wartość domyślna
+- [ ] Testy: skrót deterministyczny dla tego samego sekretu i e-maila, inny dla innego sekretu; walidacja konfiguracji przy starcie; istniejące testy obu limiterów zielone (prawdziwy Redis)
+- [ ] `DEPLOYMENT.md`: nowa zmienna, sposób generowania, uwaga o jednorazowym wyzerowaniu liczników przy wdrożeniu i o skutkach rotacji sekretu
+
+**Testy:** Jednostkowe komponentu HMAC, testy limiterów na prawdziwym Redisie, test walidacji konfiguracji na `prod`; `mvn verify -pl app`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; `DEPLOYMENT.md` zaktualizowany.
+
+**Zależności:** `Zależy od` BE-414 ✅, BE-354 ✅; `Blokuje` brak.

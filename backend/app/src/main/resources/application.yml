@@ -283,6 +283,13 @@ auth:
     max-attempts-per-account: ${AUTH_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT:100}               # botnet: łącznie dla konta, niezależnie od IP
     max-attempts-per-ip: ${AUTH_LOGIN_MAX_ATTEMPTS_PER_IP:50}
     window-seconds: ${AUTH_LOGIN_RATE_WINDOW_SECONDS:900}
+  # BE-414: limit żądań publicznego POST /api/public/tenants-by-email (Redis, jedno okno): per IP klienta (wielu agentów
+  # za jednym NAT loguje się na początku zmiany) i per znormalizowany e-mail (w kluczach tylko skrót). Liczy każde żądanie,
+  # niezależnie od istnienia konta; po przekroczeniu 429 (ProblemDetail + Retry-After).
+  tenant-lookup-rate-limit:
+    max-requests-per-ip: ${TENANT_LOOKUP_MAX_REQUESTS_PER_IP:200}
+    max-requests-per-email: ${TENANT_LOOKUP_MAX_REQUESTS_PER_EMAIL:10}
+    window-seconds: ${TENANT_LOOKUP_RATE_WINDOW_SECONDS:900}
 
 # =============================================================================
 # Urządzenia mobilne agenta (BE-350, tabela agent_mobile_device, MobileDeviceService)

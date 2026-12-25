@@ -3,6 +3,7 @@ package com.contactcenter.api.public_;
 import com.contactcenter.api.GlobalExceptionHandler;
 import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.domain.user.UserService;
+import com.contactcenter.security.TenantLookupRateLimiter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +45,7 @@ class PublicControllerTenantsByEmailMvcTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private UserService userService;
     @MockitoBean private TenantService tenantService;
+    @MockitoBean private TenantLookupRateLimiter tenantLookupRateLimiter;
 
     @Test
     @DisplayName("flaga per organizacja: true i false")

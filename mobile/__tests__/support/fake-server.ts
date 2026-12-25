@@ -1,4 +1,5 @@
 import { jsonResponse, problemResponse, type RecordedRequest } from './fetch-mock';
+import { accessToken, refreshToken } from './tokens';
 
 type Handler = (request: RecordedRequest) => Response | Error | Promise<Response>;
 
@@ -83,3 +84,34 @@ export const PROBLEMS = {
     retryAfterSeconds: seconds,
   }),
 };
+
+/**
+ * `POST /api/auth/refresh` of a backend with the rotation grace window (BE-406). The token presented first is the live
+ * one; a successful call rotates it into a successor. Within the window the already rotated token is answered with the
+ * SAME successor (no second rotation); with `graceWindow: false` it is a 401 `invalid-token` (the old backend).
+ * `loseAnswerOf` loses the answer (network down) of the n-th rotation (1-based) AFTER the server processed it.
+ */
+export function rotatingRefresh(options: { graceWindow?: boolean; loseAnswerOf?: number } = {}): {
+  handler: (request: RecordedRequest) => Response | Error;
+  rotations: () => number;
+} {
+  const { graceWindow = true, loseAnswerOf } = options;
+  const successors = new Map<string, { accessToken: string; refreshToken: string }>();
+  let rotations = 0;
+  const handler = (request: RecordedRequest): Response | Error => {
+    const presented =
+      (JSON.parse(request.body ?? '{}') as { refreshToken?: string }).refreshToken ?? '';
+    const known = successors.get(presented);
+    if (known) {
+      return graceWindow
+        ? jsonResponse(200, { ...known, tokenType: 'Bearer' })
+        : problemResponse(401, PROBLEMS.invalidToken);
+    }
+    const successor = { accessToken: accessToken(), refreshToken: refreshToken() };
+    successors.set(presented, successor);
+    rotations += 1;
+    if (rotations === loseAnswerOf) return new TypeError('Network request failed');
+    return jsonResponse(200, { ...successor, tokenType: 'Bearer' });
+  };
+  return { handler, rotations: () => rotations };
+}

@@ -271,6 +271,11 @@ auth:
   # się tylko diagnostyka. Wiersze żywe (niewygasłe, nieunieważnione) czyszczenie nigdy nie usuwa.
   mobile-session:
     refresh-token-ttl: ${AUTH_MOBILE_SESSION_REFRESH_TTL:P30D}
+  # BE-406: okno tolerancji rotacji refresh tokenu. W tym czasie po rotacji okazanie TEGO SAMEGO (właśnie obróconego)
+  # tokenu zwraca tego samego następcę zamiast 401 (zgubiona odpowiedź). ISO-8601 (PT60S) albo liczba SEKUND; 0 = wyłączone, max 10 min (inaczej start przerwany).
+  # Nie dotyczy tokenów unieważnionych wylogowaniem/resetem/dezaktywacją/limitem ani rodziny z unieważnionym następcą.
+  refresh:
+    rotation-grace: ${AUTH_REFRESH_ROTATION_GRACE:PT60S}
   # BE-354: limit prób logowania (Redis, jedno okno): per (IP, konto), per konto i per IP - sufit dla całego adresu (wielu
   # agentów za jednym NAT operatora nie blokuje się nawzajem; udane logowanie odejmuje próbę od licznika IP).
   login-rate-limit:

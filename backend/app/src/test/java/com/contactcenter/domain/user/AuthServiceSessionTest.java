@@ -93,6 +93,7 @@ class AuthServiceSessionTest {
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
         when(jwtService.refreshTokenExpiresAt()).thenReturn(Instant.now().plusSeconds(3600));
         when(refreshTokenRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        org.mockito.Mockito.lenient().when(refreshTokenRepository.claimForRotation(any(), any())).thenReturn(1); // BE-406
     }
 
     private AuthService authServiceWith(TenantStatusGate gate) {
@@ -234,7 +235,7 @@ class AuthServiceSessionTest {
         assertThat(response.mfaRequired()).isNull();
         verify(jwtService).issueAccessToken(eq(u), anyString(), eq(true), eq(SID), org.mockito.ArgumentMatchers.isNull());
         ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.forClass(RefreshToken.class);
-        verify(refreshTokenRepository, org.mockito.Mockito.times(2)).save(saved.capture());
+        verify(refreshTokenRepository, org.mockito.Mockito.times(1)).save(saved.capture());
         assertThat(saved.getAllValues().stream().filter(t -> "new-refresh".equals(t.getToken()))
                 .findFirst().orElseThrow().isMfaVerified()).isTrue();
     }
@@ -252,7 +253,7 @@ class AuthServiceSessionTest {
 
         verify(jwtService).issueAccessToken(eq(u), anyString(), eq(true), eq(SID), any());
         ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.forClass(RefreshToken.class);
-        verify(refreshTokenRepository, org.mockito.Mockito.times(2)).save(saved.capture()); // old (revoked) + new
+        verify(refreshTokenRepository, org.mockito.Mockito.times(1)).save(saved.capture()); // new (old is claimed by UPDATE)
         assertThat(saved.getAllValues().stream().filter(t -> "new-refresh".equals(t.getToken()))
                 .findFirst().orElseThrow().getSessionId()).isEqualTo(SID);
     }

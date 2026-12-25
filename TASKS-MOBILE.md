@@ -28,7 +28,7 @@
 | W1 | — |
 | W2 | — |
 | W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008 (✅ 2026-12-25), MOB-009, MOB-028 (Could Have, po MOB-005) |
-| W4 | BE-406, BE-407 ✅, BE-414 (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
+| W4 | BE-406 ✅, BE-407 ✅, BE-414 (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
@@ -225,7 +225,7 @@
 - **Test na telefonie 2026-12-24** (Samsung Galaxy S24, Android 17, USB, lokalne demo, bez zmian danych demo): logowanie kontem AGENT z demo; złe hasło → czytelny komunikat o błędnych danych, klawiatura zostaje (sprawdzone przyciskiem i klawiszem ✓ na klawiaturze); ekran konta z profilem; tryb jasny i ciemny oraz skala czcionki 1,3 OK; logo w obu motywach; „Wymuś zatrzymanie” + ponowne uruchomienie → od razu ekran konta, wybrany język zachowany, zimny start 0,6 s; zimny start przy niedostępnym serwerze → „Brak połączenia z serwerem” z odliczaniem i automatyczny powrót po powrocie serwera (ok. 31 s, zgodnie z harmonogramem ponowień); wylogowanie → tokeny refresh po stronie serwera unieważnione (sprawdzone w bazie); konto SUPERVISOR → komunikat o roli, jego refresh token także unieważniony po stronie serwera; menedżer haseł proponuje autouzupełnianie. Obserwacja: TTL sesji 7 dni (TTL web) — 30-dniowy przesuwny TTL mobilny zacznie działać dopiero po powiązaniu urządzenia w MOB-010.
 - **NIE sprawdzone na telefonie** (brak danych w demo; właściciel wybrał zakres podstawowy): wpisanie kodu MFA, wymuszona zmiana hasła, wybór organizacji przy dwóch tenantach — pokryte wyłącznie testami Jest.
 - **Decyzje właściciela 2026-12-24:** bez FLAG_SECURE, MDM i biometrii; MFA nieobowiązkowe na mobile; logo dodane w MOB-006; wylogowanie offline w v1 przyjęte (lokalne czyszczenie + jedna próba `/logout`), kolejka ponowień `/logout` przechodzi do MOB-010; kryterium „tenant bez `mobile_app_enabled` dostaje komunikat” NIE spełnione → MOB-010 (zależy od BE-407).
-- **Nowe tickety backendowe z tego ticketu:** BE-406 (zgubiona odpowiedź przy rotacji refresh wylogowuje użytkownika, choć rodzina i powiązanie urządzenia żyją; test „server rotated, answer lost” w `session-manager.test.ts` odwróci się po BE-406) i BE-407 (kody 403 `MOBILE_APP_DISABLED` / `MOBILE_ROLE_NOT_ALLOWED` przy rejestracji urządzenia i `mobileAppEnabled` w odpowiedzi wyboru organizacji); oba Must Have przed MOB-010.
+- **Nowe tickety backendowe z tego ticketu:** BE-406 ✅ 2026-12-25 (zgubiona odpowiedź przy rotacji refresh wylogowuje użytkownika, choć rodzina i powiązanie urządzenia żyją; test „server rotated, answer lost” w `session-manager.test.ts` odwrócony w BE-406) i BE-407 (kody 403 `MOBILE_APP_DISABLED` / `MOBILE_ROLE_NOT_ALLOWED` przy rejestracji urządzenia i `mobileAppEnabled` w odpowiedzi wyboru organizacji); oba Must Have przed MOB-010.
 
 **Kryteria akceptacji:**
 - [x] Konto z MFA nie wchodzi do aplikacji bez kodu; do czasu kodu żadne wywołanie poza `mfa/verify`/`logout` nie jest wysyłane, a WS nie jest łączony (testy Jest; na telefonie nie sprawdzane)
@@ -340,7 +340,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-007, BE-352 ✅ (2026-12-24), BE-353 ✅ (2026-12-23), BE-406 (okno tolerancji przy rotacji refresh), BE-407 ✅ (2026-12-25; kody 403 i `mobileAppEnabled` przy wyborze organizacji), BE-414 (własny limit żądań publicznego `tenants-by-email`)
+**Zależy od:** MOB-007, BE-352 ✅ (2026-12-24), BE-353 ✅ (2026-12-23), BE-406 ✅ (2026-12-25; okno tolerancji 60 s przy rotacji refresh), BE-407 ✅ (2026-12-25; kody 403 i `mobileAppEnabled` przy wyborze organizacji), BE-414 (własny limit żądań publicznego `tenants-by-email`)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12; 2026-12-24 dopisane BE-406, BE-407 i kryteria przejęte z MOB-006)
 **Blokuje:** MOB-011, MOB-023
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -363,7 +363,7 @@
 - **Kolejka ponowień `/logout`** (wylogowanie offline w v1 przyjęte przez właściciela 2026-12-24: lokalne czyszczenie + jedna próba): token odwołania w SecureStore pod kluczem „do unieważnienia”, ponawiany przy starcie i po powrocie sieci, usuwany po sukcesie lub po 401/403 (serwer i tak unieważnił rodzinę).
 - **Z BE-407 ✅ (2026-12-25):** adnotacja `@PreAuthorize("hasRole('AGENT')")` na poziomie klasy nadal zwraca zwykłe 403 bez `code` dla tokenu bez roli AGENT, więc aplikacja traktuje 403 bez `code` jako ogólny „brak dostępu”; `mobileAppEnabled` czytać z `POST /api/public/tenants-by-email` (nowy `TenantByEmailDto`), żeby zablokować logowanie przed hasłem. Kod `MOBILE_ROLE_NOT_ALLOWED` występuje także przy `DELETE` urządzenia.
 - **Z BE-414:** `tenants-by-email` dostanie własny limit żądań (429 ProblemDetail); aplikacja obsługuje 429 na ekranie wyboru organizacji komunikatem „spróbuj za chwilę”, bez pętli ponowień.
-- **Okno tolerancji refresh (BE-406):** po jego wdrożeniu test „server rotated, answer lost” w `mobile/__tests__/services/auth/session-manager.test.ts` zmienia oczekiwanie (ponowienie ze starym tokenem w oknie zwraca tego samego następcę, sesja zostaje); do tego czasu test dokumentuje obecne zachowanie (wylogowanie).
+- **Okno tolerancji refresh (BE-406 ✅, 2026-12-25):** aplikacja może polegać na oknie tolerancji (60 s, konfigurowalne po stronie serwera, `0` wyłącza): ponowienie zgubionego odświeżenia w ciągu 60 s zwraca tego samego następcę i sesja zostaje. Test „server rotated, answer lost” w `mobile/__tests__/services/auth/session-manager.test.ts` został odwrócony w BE-406 (sesja przeżywa), dawny wariant 401 pozostał jako kontrast. Po oknie nadal 401 (koniec sesji).
 - **Sesja 30-dniowa:** przesuwny TTL mobilny (BE-354) zaczyna działać dopiero, gdy rodzina refresh jest powiązana z urządzeniem, czyli od tego ticketu; w MOB-006 sesja ma 7 dni (TTL web).
 
 **Uwaga o artefakcie CI (MOB-005, 2026-12-24):** CI publikuje debug APK jako artefakt `mobile-dev-debug-apk` (retencja 7 dni; dostępny dla każdego, kto ma dostęp do przebiegów Actions w repozytorium). Od tego ticketu build zawiera wartości z `google-services.json` (identyfikatory projektu Firebase); przy podpinaniu FCM utrzymać krótką retencję i ocenić, czy artefakt nadal publikować (np. tylko dla PR z etykietą), a sam plik `google-services.json` dostarczać z sekretu CI, nigdy z repozytorium.
@@ -380,7 +380,7 @@
 - [ ] Aplikacja bez sesji (po odrzuconym refresh, po wylogowaniu) odrzuca lub ignoruje przychodzące zaproszenia Voice i nie pokazuje ekranu połączenia ani nie dzwoni; zdarzenie sukcesu `unregister` nie jest uznawane za dowód wyrejestrowania (test jednostkowy na mocku SDK + ręczny po odrzuconym refresh)
 - [ ] Tenant bez `mobile_app_enabled` (przejęte z MOB-006): ekran wyboru organizacji blokuje logowanie czytelnym komunikatem przed hasłem (`mobileAppEnabled` z BE-407), a 403 `MOBILE_APP_DISABLED` i `MOBILE_ROLE_NOT_ALLOWED` przy `PUT` urządzenia mają osobne komunikaty, bez pętli rejestracji (test jednostkowy na mocku API + ręczny z wyłączoną flagą w demo)
 - [ ] Wylogowanie bez sieci: sesja lokalna wyczyszczona od razu, token odwołania trafia do kolejki w SecureStore i jest ponawiany przy starcie i po powrocie sieci; po sukcesie lub 401/403 wpis znika (test jednostkowy + ręczny w trybie samolotowym)
-- [ ] Odpowiedź odświeżenia zgubiona w sieci (BE-406): ponowienie ze starym tokenem w oknie tolerancji nie wylogowuje; test „server rotated, answer lost” w `session-manager.test.ts` odwrócony i zielony
+- [x] Odpowiedź odświeżenia zgubiona w sieci (BE-406): ponowienie ze starym tokenem w oknie tolerancji nie wylogowuje; test „server rotated, answer lost” w `session-manager.test.ts` odwrócony i zielony (spełnione w BE-406 ✅, 2026-12-25)
 - [ ] Test ręczny po powiązaniu urządzenia: po odświeżeniu sesji wiersz `refresh_token` rodziny powiązanej z urządzeniem ma `expires_at` ok. 30 dni od teraz (zapytanie do bazy local-demo), a sesja webowa nadal 7 dni; po 30 dniach bezczynności (zegar sterowany lub wiersz zestarzony w bazie) odświeżenie daje 401 i ekran „sesja wygasła”
 - [ ] Ręczna próba ze zmienionym kluczem JWT (przeniesiona z MOB-006): pierwsze odświeżenie kończy sesję czytelnie, a serwer nie dzwoni już na to urządzenie (rodzina refresh martwa → urządzenie nieważne, BE-350)
 

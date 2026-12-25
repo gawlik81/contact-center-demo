@@ -41,6 +41,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -98,8 +99,45 @@ class AuthServiceImpl implements AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private MobileDeviceRevoker mobileDeviceRevoker;
 
+    /** BE-406 (review M2): the largest accepted grace window. */
+    static final java.time.Duration MAX_ROTATION_GRACE = java.time.Duration.ofMinutes(10);
+
+    /**
+     * BE-406: how long after a rotation the just-rotated token still returns the SAME successor (the response was
+     * lost). {@code 0} switches the grace off. Field injection with a default, like {@link #mobileDeviceRevoker}, so
+     * the constructor (and every hand-built instance in tests) stays unchanged.
+     */
+    private java.time.Duration rotationGrace = java.time.Duration.ofSeconds(60);
+
+    /**
+     * BE-406: {@code auth.refresh.rotation-grace} (env {@code AUTH_REFRESH_ROTATION_GRACE}): ISO-8601 ({@code PT60S}) or a
+     * bare number of SECONDS ({@code 60}; Spring's own conversion would read a bare number as milliseconds).
+     * Invalid value (garbage, negative, above {@link #MAX_ROTATION_GRACE}): startup fails (a typo must not silently
+     * switch the grace off, and a huge window would keep used tokens alive).
+     */
+    @org.springframework.beans.factory.annotation.Value("${auth.refresh.rotation-grace:PT60S}")
+    void setRotationGraceSpec(String spec) {
+        String v = spec == null ? "" : spec.trim();
+        java.time.Duration parsed;
+        try {
+            parsed = v.matches("\\d+") ? java.time.Duration.ofSeconds(Long.parseLong(v)) : java.time.Duration.parse(v);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("auth.refresh.rotation-grace: invalid value (ISO-8601 or seconds expected)");
+        }
+        if (parsed.isNegative() || parsed.compareTo(MAX_ROTATION_GRACE) > 0) {
+            throw new IllegalStateException("auth.refresh.rotation-grace must be between 0 and "
+                    + MAX_ROTATION_GRACE + " (is " + parsed + ")");
+        }
+        this.rotationGrace = parsed;
+    }
+
+    /** BE-406: clock of the rotation timestamp and the grace window (replaced by a controlled one in tests). */
+    private java.time.Clock clock = java.time.Clock.systemUTC();
+
     /** BE-271: counter of refused {@code /api/auth/refresh} calls, tag {@code reason} from {@link RefreshRejection}. */
     static final String METRIC_REFRESH_REJECTED = "auth.refresh.rejected";
+    /** BE-406: refresh answered from the rotation grace window (the same successor returned instead of a 401). */
+    static final String METRIC_REFRESH_GRACE_HIT = "auth.refresh.grace.hit";
     /** BE-373: refused MFA reset (tag {@code reason}: FOREIGN_TENANT, SUPER_ADMIN_TARGET). */
     static final String METRIC_MFA_RESET_DENIED = "security.mfa.reset.denied";
 
@@ -322,11 +360,22 @@ class AuthServiceImpl implements AuthService {
     public LoginResponse refresh(RefreshRequest request) {
         RefreshToken refreshToken = refreshTokenRepository.findByToken(request.refreshToken())
                 .orElseThrow(() -> {
-                    log.warn("[Auth] Nieznany refresh token: {}", maskToken(request.refreshToken()));
+                    // BE-406 (review S1): no part of the presented value is logged; the UNKNOWN_TOKEN metric counts it
+                    log.warn("[Auth] Nieznany refresh token");
                     return refreshRefused(RefreshRejection.UNKNOWN_TOKEN);
                 });
 
-        if (!refreshToken.isValid()) {
+        if (!refreshToken.isValid(clock.instant())) {
+            // BE-406: a token ROTATED moments ago (answer lost) gets the same successor; one revoked by logout, reset,
+            // disable or a limit has no rotated_at/successor, and a dead successor is not served either
+            if (refreshToken.isRevoked()) {
+                Optional<RefreshToken> successor = findGraceSuccessor(refreshToken);
+                if (successor.isPresent()) {
+                    // BE-387: refresh_token.tenant_id (null = SUPER_ADMIN) is the tenant of the user the token was issued to
+                    tenantGuc.apply(refreshToken.getTenantId());
+                    return graceResponse(refreshToken, successor.get(), loadActiveUserForRefresh(refreshToken));
+                }
+            }
             log.warn("[Auth] Użyto wygasłego lub unieważnionego refresh tokenu. userId={}",
                     refreshToken.getUserId());
             revokeDeviceOfDeadFamily(refreshToken);
@@ -337,6 +386,53 @@ class AuthServiceImpl implements AuthService {
         // Pobierz użytkownika i unieważnij stary token (rotation)
         // BE-387: refresh_token.tenant_id (null = SUPER_ADMIN) is the tenant of the user the token was issued to
         tenantGuc.apply(refreshToken.getTenantId());
+        AppUser user = loadActiveUserForRefresh(refreshToken);
+
+        // BE-354 (review N1): the binding of the family to a mobile device is read (FOR SHARE on the device row) BEFORE
+        // this transaction touches any refresh row: lock order device row -> refresh rows, same as the revocation
+        UUID familyId = refreshToken.getSessionId() != null ? refreshToken.getSessionId() : refreshToken.getId();
+        Instant mobileExpiry = mobileExpiryOrNull(user, familyId);
+
+        // Unieważnij stary refresh token. BE-406: atomowo (UPDATE ... WHERE is_revoked = false bierze blokadę wiersza), więc
+        // z dwóch równoległych rotacji tego samego tokenu wygrywa jedna; przegrana (0 wierszy) dostaje następcę zwycięzcy.
+        // Encji NIE modyfikujemy (dirty-check nadpisałby rotated_at wartością z pamięci).
+        if (refreshTokenRepository.claimForRotation(refreshToken.getId(), clock.instant()) == 0) {
+            Optional<RefreshToken> winnersSuccessor = findGraceSuccessor(refreshToken);
+            if (winnersSuccessor.isPresent()) {
+                return graceResponse(refreshToken, winnersSuccessor.get(), user);
+            }
+            log.warn("[Auth] Refresh token unieważniony równolegle. userId={}", refreshToken.getUserId());
+            revokeDeviceOfDeadFamily(refreshToken);
+            throw refreshRefused(RefreshRejection.REVOKED_TOKEN);
+        }
+
+        // Wystaw nową parę tokenów.
+        // mfaVerified = false – refresh token nie zastępuje weryfikacji TOTP.
+        // Przy włączonym MFA klient musi ponownie zweryfikować kod TOTP przez /api/auth/mfa/verify.
+        // Wcześniejszy kod używał user.isMfaEnabled() co oznaczało, że użytkownik z MFA
+        // otrzymywał token z mfaVerified=true bez podania kodu TOTP – luka bezpieczeństwa.
+        // BE-249: rotacja dziedziczy rodzinę (sid) - to ona identyfikuje urządzenie, nie wartość tokenu
+        UUID sessionId = familyId;
+        // BE-347: the new row INHERITS the TOTP state of the family (DB-124); an MFA user whose family has not passed
+        // TOTP, or a user with a forced password change, gets a pending token and the matching flag in the response
+        // The family is re-read: a verify that committed after this row was read must not be undone by writing
+        // mfa_verified=false into a verified family (a spurious second TOTP prompt).
+        boolean familyMfaVerified = refreshToken.isMfaVerified()
+                || refreshTokenRepository.existsMfaVerifiedBySessionId(user.getId(), sessionId);
+        PendingAuth pending = pendingFor(user, familyMfaVerified);
+        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user),
+                !user.isMfaEnabled() || familyMfaVerified, sessionId, pending);
+        RefreshToken successor = createRefreshTokenEntity(user, sessionId, familyMfaVerified, mobileExpiry);
+        refreshTokenRepository.linkSuccessor(refreshToken.getId(), successor.getId());
+        String newRefreshTokenValue = successor.getToken();
+
+        log.info("[Auth] Token refresh (rotation): userId={}, tenantId={}, pending={}", user.getId(),
+                user.getTenantId(), pending);
+        return loginResponse(pending, newAccessToken, newRefreshTokenValue, jwtService.getAccessTokenTtlSeconds());
+    }
+
+    /** Loads the owner of a refresh token and applies the active-user and tenant-status gates of every refresh. */
+    private AppUser loadActiveUserForRefresh(RefreshToken refreshToken) {
         AppUser user = appUserRepository.findById(refreshToken.getUserId())
                 .orElseThrow(() -> refreshRefused(RefreshRejection.USER_NOT_FOUND));
 
@@ -355,37 +451,41 @@ class AuthServiceImpl implements AuthService {
             countRefreshRejected(RefreshRejection.TENANT_INACTIVE); // response unchanged (BE-256)
             throw new DisabledException("Tenant jest nieaktywny");
         }
+        return user;
+    }
 
-        // BE-354 (review N1): the binding of the family to a mobile device is read (FOR SHARE on the device row) BEFORE
-        // this transaction touches any refresh row: lock order device row -> refresh rows, same as the revocation
-        UUID familyId = refreshToken.getSessionId() != null ? refreshToken.getSessionId() : refreshToken.getId();
-        Instant mobileExpiry = mobileExpiryOrNull(user, familyId);
+    /**
+     * BE-406: the successor of a token rotated within the grace window, provided it is still usable. Empty when the grace
+     * is off, the row was only revoked (logout, reset, disable, session limit: no {@code rotated_at}), the window has
+     * passed, or the successor is itself revoked / expired / of another family (then the old behaviour applies).
+     */
+    private Optional<RefreshToken> findGraceSuccessor(RefreshToken old) {
+        if (rotationGrace == null || rotationGrace.isZero() || rotationGrace.isNegative()) {
+            return Optional.empty();
+        }
+        Instant notBefore = clock.instant().minus(rotationGrace);
+        UUID family = old.getSessionId() != null ? old.getSessionId() : old.getId();
+        return refreshTokenRepository.findSuccessorRotatedSince(old.getId(), notBefore)
+                .filter(s -> s.isValid(clock.instant())
+                        && s.getUserId().equals(old.getUserId()) && family.equals(s.getSessionId()));
+    }
 
-        // Unieważnij stary refresh token
-        refreshToken.setRevoked(true);
-        refreshTokenRepository.save(refreshToken);
-
-        // Wystaw nową parę tokenów.
-        // mfaVerified = false – refresh token nie zastępuje weryfikacji TOTP.
-        // Przy włączonym MFA klient musi ponownie zweryfikować kod TOTP przez /api/auth/mfa/verify.
-        // Wcześniejszy kod używał user.isMfaEnabled() co oznaczało, że użytkownik z MFA
-        // otrzymywał token z mfaVerified=true bez podania kodu TOTP – luka bezpieczeństwa.
-        // BE-249: rotacja dziedziczy rodzinę (sid) - to ona identyfikuje urządzenie, nie wartość tokenu
-        UUID sessionId = familyId;
-        // BE-347: the new row INHERITS the TOTP state of the family (DB-124); an MFA user whose family has not passed
-        // TOTP, or a user with a forced password change, gets a pending token and the matching flag in the response
-        // The family is re-read: a verify that committed after this row was read must not be undone by writing
-        // mfa_verified=false into a verified family (a spurious second TOTP prompt).
-        boolean familyMfaVerified = refreshToken.isMfaVerified()
+    /**
+     * BE-406: answers a replay of a just-rotated token with the SAME successor (its refresh value, no second rotation,
+     * its expiry untouched) and a fresh access token. Pending/MFA state is re-derived from the family exactly like in
+     * the rotation itself. No token values in the log.
+     */
+    private LoginResponse graceResponse(RefreshToken old, RefreshToken successor, AppUser user) {
+        UUID sessionId = successor.getSessionId();
+        boolean familyMfaVerified = old.isMfaVerified() || successor.isMfaVerified()
                 || refreshTokenRepository.existsMfaVerifiedBySessionId(user.getId(), sessionId);
         PendingAuth pending = pendingFor(user, familyMfaVerified);
-        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user),
+        String accessToken = jwtService.issueAccessToken(user, getTenantName(user),
                 !user.isMfaEnabled() || familyMfaVerified, sessionId, pending);
-        String newRefreshTokenValue = createRefreshToken(user, sessionId, familyMfaVerified, mobileExpiry);
-
-        log.info("[Auth] Token refresh (rotation): userId={}, tenantId={}, pending={}", user.getId(),
-                user.getTenantId(), pending);
-        return loginResponse(pending, newAccessToken, newRefreshTokenValue, jwtService.getAccessTokenTtlSeconds());
+        meters.counter(METRIC_REFRESH_GRACE_HIT).increment();
+        log.info("[Auth] Token refresh (rotation grace, the same successor): userId={}, tenantId={}, pending={}",
+                user.getId(), user.getTenantId(), pending);
+        return loginResponse(pending, accessToken, successor.getToken(), jwtService.getAccessTokenTtlSeconds());
     }
 
     // =========================================================================
@@ -986,6 +1086,11 @@ class AuthServiceImpl implements AuthService {
      *                     the transaction is written (lock order, review N1)
      */
     private String createRefreshToken(AppUser user, UUID sessionId, boolean mfaVerified, Instant mobileExpiry) {
+        return createRefreshTokenEntity(user, sessionId, mfaVerified, mobileExpiry).getToken();
+    }
+
+    private RefreshToken createRefreshTokenEntity(AppUser user, UUID sessionId, boolean mfaVerified,
+                                                  Instant mobileExpiry) {
         String tokenValue = jwtService.generateRefreshTokenValue();
         Instant expiresAt = laterOf(jwtService.refreshTokenExpiresAt(), mobileExpiry);
 
@@ -1001,7 +1106,7 @@ class AuthServiceImpl implements AuthService {
 
         refreshTokenRepository.save(refreshToken);
         log.debug("[Auth] Zapisano refresh token dla userId={}, expiresAt={}", user.getId(), expiresAt);
-        return tokenValue;
+        return refreshToken;
     }
 
     /**
@@ -1075,13 +1180,5 @@ class AuthServiceImpl implements AuthService {
                     "Nowe hasło nie spełnia wymagań: musi zawierać min. 1 cyfrę i min. 1 wielką literę"
             );
         }
-    }
-
-    /**
-     * Maskuje token do logowania (pokazuje tylko pierwsze 8 znaków).
-     */
-    private String maskToken(String token) {
-        if (token == null || token.length() < 8) return "***";
-        return token.substring(0, 8) + "...";
     }
 }

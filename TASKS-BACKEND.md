@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407 ✅; nowe ⬜ BE-405, BE-406, BE-408…BE-413, BE-414) | 13 | 0 | 25 | 0 | 38 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406 ✅; nowe ⬜ BE-405, BE-408…BE-413, BE-414) | 14 | 0 | 24 | 0 | 38 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **318** | **2** | **95** | **3** | **418** | |
+| **RAZEM** | | **319** | **2** | **94** | **3** | **418** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14394,7 +14394,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 13/38** (BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy ⬜ BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 14/38** (BE-406 ✅ 2026-12-25 (okno tolerancji 60 s przy rotacji refresh tokenu po zgubionej odpowiedzi, migracja V173, metryka `auth.refresh.grace.hit`); BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy ⬜ BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -14475,7 +14475,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [x] Agent nie może wyrejestrować cudzego urządzenia; inne role i tenant bez flagi dostają 403
 - [x] Identity zawiera wyłącznie znaki alfanumeryczne i `_`
 - [x] Odczyt `agent_mobile_device` na ścieżkach bez `TenantContext` (odświeżanie tokenu w publicznym `/api/auth/refresh`, rotacja refresh, `JwtKeyChangeRevocation`, `RefreshTokenCleanupJob`, leniwe sprzątanie): tenant ustawiany z właściciela tokenu/wiersza (`set_config('app.current_tenant_id', ..., true)` w transakcji); inaczej FORCE RLS zwraca 0 wierszy bez błędu i urządzenie wygląda na nieistniejące (review DB-125, M1). Test integracyjny na prawdziwej bazie, rola bez `BYPASSRLS`: „refresh bez `TenantContext` unieważnia urządzenie martwej rodziny i czyta wiązanie”; przedłużenie TTL: BE-354
-- [x] Sonda żywotności rodziny refresh filtruje `user_id = ? AND (session_id = ? OR token_id = ?)` (rodzina sprzed V152 ma `session_id NULL`); `refresh_token` nie ma indeksu po `session_id` — plan zapytania sprawdzony `EXPLAIN` (dopisać indeks migracją tylko jeśli plan tego wymaga; numer ≥ V173)
+- [x] Sonda żywotności rodziny refresh filtruje `user_id = ? AND (session_id = ? OR token_id = ?)` (rodzina sprzed V152 ma `session_id NULL`); `refresh_token` nie ma indeksu po `session_id` — plan zapytania sprawdzony `EXPLAIN` (dopisać indeks migracją tylko jeśli plan tego wymaga; numer ≥ V174)
 - [x] Zapytania po `auth_session_id` zawierają `revoked_at IS NULL` (tylko wtedy używają częściowego `idx_amd_auth_session`)
 - [x] Reaktywacja po unieważnieniu robi `UPDATE` tego samego wiersza i zachowuje tę samą identity (bez nowego wiersza)
 - [x] `assertSameTenant` przed zapisem dla zgodności `user`/`tenant`, plus test niezgodności
@@ -14633,7 +14633,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** S
 **Zależy od:** BE-350 ✅ (→ DB-125 ✅)
 **Status:** ✅ Ukończone (2026-12-24; założony 2026-12-12; gałąź `feature/epic36-mobile-session-ttl`; bez migracji; pełny `mvn verify -pl app`: Tests run 6831, Failures 0, Errors 0, Skipped 2 (20:05); code review: pierwsze podejście 3,5/5 „zmiany potrzebne” (M1–M3, S1–S4, A1–A3), wszystkie poprawione; re-review 4/5 (N1–N6), poprawione; zob. `CR-BACKEND.md` „Review: BE-354” i „Re-review (BE-354 review fixes)”)
-**Blokuje:** MOB-006 ✅ (BE-405 rozszerza ten ticket o twardy limit sesji; zob. niżej), BE-406 (okno tolerancji przy rotacji refresh; dopisane 2026-12-24)
+**Blokuje:** MOB-006 ✅ (BE-405 rozszerza ten ticket o twardy limit sesji; zob. niżej), BE-406 ✅ (okno tolerancji przy rotacji refresh; dopisane 2026-12-24, zrealizowane 2026-12-25)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
@@ -14673,7 +14673,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 **Uwaga (decyzja właściciela 2026-12-23):** `installationId` nie jest nigdzie widoczny dla supervisora ani admina; dotyczy także odpowiedzi i logów sesji mobilnej; żaden odczyt ani DTO nie ujawnia `installationId` innych użytkowników.
 
-**Zależności po realizacji:** `Zależy od` BE-350 ✅; `Blokuje` MOB-006 ✅ (dalej BE-405 przez rozszerzenie); dopisane 2026-12-24: BE-406.
+**Zależności po realizacji:** `Zależy od` BE-350 ✅; `Blokuje` MOB-006 ✅ (dalej BE-405 przez rozszerzenie); dopisane 2026-12-24: BE-406 ✅ (2026-12-25).
 
 ---
 
@@ -15157,7 +15157,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 ---
 
 **Realizacja (2026-12-22):** wspólny mechanizm `domain.idempotency` (`IdempotencyService`, `IdempotencyKeyRepository`, `IdempotencyKeyPurgeJob`) i tabela **`idempotency_key`** (migracja **V169**, bez osobnego ticketu DB, jak V158-V160; klucz główny `(tenant_id, user_id, operation, idempotency_key)`, `request_hash` SHA-256, `state` `IN_PROGRESS`/`COMPLETED`/`OUTCOME_UNKNOWN`, `response_ref` jsonb z samymi id, `expires_at`; RLS ENABLE+FORCE z `NULLIF(current_setting(...), '')::uuid`, FK do `tenant` i `app_user` z CASCADE). Rezerwacja to `INSERT ... ON CONFLICT` w osobnej transakcji (REQUIRES_NEW) PRZED wysyłką, więc równoległe żądania na dowolnych instancjach nie wyślą dwóch e-maili (bez blokad w pamięci); przegrany czeka do `idempotency.in-progress-wait` (5 s) na wynik pierwszego. `EmailController#sendOutboundEmail` przyjmuje opcjonalny nagłówek `Idempotency-Key` (1-255 znaków ASCII bez spacji, inaczej 422); bez nagłówka ścieżka jest dokładnie dotychczasowa. **Kody odpowiedzi:** powtórka = 200 z tym samym ciałem + `Idempotent-Replayed: true` (wynik odtworzony po `messageId`+`messageAt`); wszystkie odmowy to **409** z polem `code`: `KEY_REUSED_WITH_DIFFERENT_REQUEST` (inna treść), `REQUEST_IN_PROGRESS`, `OUTCOME_UNKNOWN`, `RESULT_UNAVAILABLE`. **Nieznany wynik:** błąd po możliwej wysyłce (np. błąd/timeout SMTP po przekazaniu danych, błąd zapisu po wysyłce) oraz `IN_PROGRESS` starsze niż `idempotency.stale-after` (5 min, instancja padła) zostawiają klucz w `OUTCOME_UNKNOWN`: ponowienie dostaje 409 `OUTCOME_UNKNOWN` i NIE wysyła (409, nie 5xx: to stan zasobu zależny od poprzedniej próby, klient ma sprawdzić wysłane i użyć nowego klucza). Błąd, po którym wiadomość na pewno nie wyszła (`EmailSendFailures#certainlyNotSent`: walidacja/404/403 załącznika, brak konta SMTP, brak możliwości odszyfrowania hasła, odmowa logowania SMTP, brak połączenia), zwalnia klucz. **TTL i sprzątanie:** `idempotency.ttl` 24 h; wygasły klucz jest od razu wolny, nocny `IdempotencyKeyPurgeJob` (03:15 UTC, ShedLock, pętla per aktywny tenant z `TenantContext`) usuwa wiersze. Testy: `IdempotencyServiceIntegrationTest` (13, real DB pod rolą bez BYPASSRLS: kolejno, 4 wątki równolegle, inna treść, inny agent/tenant, zwolnienie klucza, nieznany wynik, stale IN_PROGRESS, wygasły, RLS, purge), `EmailOutboundIdempotencyIntegrationTest` (8, prawdziwy kontroler + `EmailSendServiceImpl` + baza, tylko SMTP podstawiony), `EmailOutboundIdempotencyMvcTest` (4). **Poprawki po code review (2026-12-22):** (1) faza zamiast typu: każdy błąd PO przyjęciu wiadomości przez SMTP (zapis wiersza, `publishSent`) jest opakowany w `EmailPostSendFailureException`, a `EmailSendFailures#certainlyNotSent` zwraca dla niego `false` niezależnie od typu przyczyny (404/422/403 po wysyłce nie zwalniają klucza); test na wszystkich trzech typach. (2) odcisk żądania to kanoniczna, jawna lista pól (`RequestFingerprint`, wersja `email-outbound/1`, długość+bajty, `null` różny od `""`, brak listy = pusta lista, kolejność załączników), niezależna od Jacksona i DTO; test złotego skrótu. (4) odrzucenie wszystkich odbiorców przez serwer (`SendFailedException` bez przyjętych adresów, np. 5xx RCPT) zwalnia klucz; `IdempotencyService` ma kontrolę terminu przy powtórnej rezerwacji. **Kontrakt dla MOB-017:** odtworzona odpowiedź jest czytana z bazy, więc `contactId` może być już ustawiony (pierwsza odpowiedź go nie miała); klucz w `OUTCOME_UNKNOWN` wygasa po TTL 24 h i potem ten sam klucz wyśle ponownie; `idempotency.stale-after` musi być większe niż najdłuższa wysyłka SMTP; V169 świadomie bez `is_deleted`, `updated_at` ustawiany jawnie w kodzie (brak triggera, napędza kontrolę stale).
-**Zamknięcie (2026-12-22):** commity `9fc42b83` (BE-391), `dfaab2d9` (BE-392), `65e87b6c` (poprawki z code review); `mvn verify` 6402 testy, 0 błędów; code review APPROVE, poprawki wprowadzone; migracja V169 (`idempotency_key`); V168 zostaje zarezerwowana pod DB-129 (rezerwacja wycofana 2026-12-23: prod ma `out-of-order: false`, DB-129 dostaje pierwszy wolny numer ≥ V173).
+**Zamknięcie (2026-12-22):** commity `9fc42b83` (BE-391), `dfaab2d9` (BE-392), `65e87b6c` (poprawki z code review); `mvn verify` 6402 testy, 0 błędów; code review APPROVE, poprawki wprowadzone; migracja V169 (`idempotency_key`); V168 zostaje zarezerwowana pod DB-129 (rezerwacja wycofana 2026-12-23: prod ma `out-of-order: false`, DB-129 dostaje pierwszy wolny numer ≥ V174; V173 zajęła BE-406).
 **Otwarte:** wysyłka SMTP nie ma ustawionych timeoutów (`mail.smtp.connectiontimeout/timeout/writetimeout`), więc zawieszone połączenie trzyma żądanie w nieskończoność; poza zakresem BE-391, **założony BE-401** (decyzja właściciela 2026-12-22, Should Have, przed MOB-017).
 
 ### BE-371 – Minimalna wersja aplikacji: `GET /api/public/mobile/config`
@@ -15304,7 +15304,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have (przed MOB-010)
 **Złożoność:** S
 **Zależy od:** BE-354 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-24, z testu MOB-006 i code review; zatwierdzony przez właściciela)
+**Status:** ✅ Ukończone (2026-12-25; założony 2026-12-24, z testu MOB-006 i code review; zatwierdzony przez właściciela; gałąź `fix/epic36-refresh-grace`; code review APPROVE 4,5/5, re-review 5/5; `mvn clean verify`: 6794 testy, 0 błędów)
 **Blokuje:** MOB-010
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4 (przed MOB-010; niezależny od MOB-007…MOB-009)
@@ -15313,19 +15313,29 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** `AuthServiceImpl.refresh` rotuje token przy każdym użyciu: stary wiersz jest unieważniany, a klient dostaje następcę. Gdy odpowiedź zginie (słaba sieć mobilna) albo aplikacja zostanie ubita przed zapisem nowego tokenu, ponowienie ze starym tokenem dostaje 401 `REVOKED_TOKEN` i użytkownik jest wylogowany, choć rodzina refresh i powiązanie urządzenia na serwerze nadal żyją. Rozwiązanie: krótkie, konfigurowalne okno (np. 30–60 s) po rotacji, w którym okazanie właśnie obróconego tokenu zwraca tego samego następcę (idempotentnie, bez drugiej rotacji) zamiast 401. Po oknie zachowanie jak dziś: 401. Ponowne użycie po oknie nie tworzy nowego następcy.
 
 **Kryteria akceptacji:**
-- [ ] W oknie tolerancji (domyślnie 30–60 s, konfigurowalne zmienną środowiskową) okazanie świeżo obróconego tokenu zwraca tego samego następcę (ten sam refresh i równoważny access), bez drugiej rotacji i bez przesuwania TTL ponad pierwotną rotację
-- [ ] Po oknie okazanie starego tokenu daje 401 jak dotychczas i nie tworzy nowego następcy; zachowanie wykrywania ponownego użycia (unieważnienie rodziny) po oknie bez zmian
-- [ ] Bezpieczne współbieżnie: dwa równoległe ponowienia tego samego starego tokenu dostają tego samego następcę (test z dwoma wątkami na prawdziwej bazie)
-- [ ] Następca z okna nie jest wydawany dla rodziny już unieważnionej (wylogowanie, `MOBILE_APP_DISABLED`, reset hasła/MFA, deaktywacja konta lub tenanta) ani po przekroczeniu limitu sesji
-- [ ] Metryka (np. `auth.refresh.grace.hit`) i log bez wartości tokenów (ani pełnych, ani prefiksów)
-- [ ] Testy: „rotacja, odpowiedź zgubiona, ponowienie w oknie → ten sam następca” oraz „po oknie → 401”, plus ścieżka bez `TenantContext` i rola bez `BYPASSRLS`
-- [ ] Test mobilny w `mobile/__tests__/services/auth/session-manager.test.ts` („server rotated, answer lost”) odwrócony po wdrożeniu (sesja zostaje; powiązane kryterium w MOB-010)
+- [x] W oknie tolerancji (domyślnie 30–60 s, konfigurowalne zmienną środowiskową) okazanie świeżo obróconego tokenu zwraca tego samego następcę (ten sam refresh i równoważny access), bez drugiej rotacji i bez przesuwania TTL ponad pierwotną rotację
+- [x] Po oknie okazanie starego tokenu daje 401 jak dotychczas i nie tworzy nowego następcy; zachowanie wykrywania ponownego użycia (unieważnienie rodziny) po oknie bez zmian
+- [x] Bezpieczne współbieżnie: dwa równoległe ponowienia tego samego starego tokenu dostają tego samego następcę (test z dwoma wątkami na prawdziwej bazie)
+- [x] Następca z okna nie jest wydawany dla rodziny już unieważnionej (wylogowanie, `MOBILE_APP_DISABLED`, reset hasła/MFA, deaktywacja konta lub tenanta) ani po przekroczeniu limitu sesji
+- [x] Metryka (np. `auth.refresh.grace.hit`) i log bez wartości tokenów (ani pełnych, ani prefiksów)
+- [x] Testy: „rotacja, odpowiedź zgubiona, ponowienie w oknie → ten sam następca” oraz „po oknie → 401”, plus ścieżka bez `TenantContext` i rola bez `BYPASSRLS`
+- [x] Test mobilny w `mobile/__tests__/services/auth/session-manager.test.ts` („server rotated, answer lost”) odwrócony po wdrożeniu (sesja zostaje; powiązane kryterium w MOB-010)
 
 **Testy:** Integracyjne na prawdziwej bazie, zegar sterowany (jak `MobileSessionTtlIntegrationTest`); jednostkowe logiki okna.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; `DEPLOYMENT.md` (zmienna okna), `documentation/tech/04-backend.md`, OpenAPI bez zmian kontraktu (opisać zachowanie).
 
 **Zależności:** `Zależy od` BE-354 ✅; `Blokuje` MOB-010.
+
+**Wynik (2026-12-25):**
+- **Migracja V173** `refresh_token_rotation_grace`: kolumny `rotated_at` i `replaced_by_id` (FK `ON DELETE SET NULL`) oraz indeks częściowy. Numer V173 wzięła BE-406 decyzją właściciela (review: prod ma `out-of-order: false`, więc V174 zastosowana jako pierwsza uniemożliwiłaby późniejszą V173); DB-131 traci rezerwację V173.
+- **Rotacja:** atomowe zajęcie starego wiersza (`claimForRotation`), następca powiązany w tej samej transakcji; przegrany wyścig rotacji dostaje następcę zwycięzcy.
+- **Okno:** `auth.refresh.rotation-grace` / zmienna `AUTH_REFRESH_ROTATION_GRACE`, domyślnie 60 s (decyzja właściciela 2026-12-25), `0` wyłącza, górny limit 10 minut, wartość niepoprawna przerywa start aplikacji.
+- **W oknie:** ten sam żywy następca (ta sama wartość refresh, świeży access token), bez drugiej rotacji i bez przedłużenia TTL; nigdy dla rodzin unieważnionych przez wylogowanie, reset, `MOBILE_APP_DISABLED`, limit sesji, zmianę klucza JWT ani dezaktywację konta lub tenanta. Po oknie bez zmian (401 + `revokeDeviceOfDeadFamily`).
+- **Obserwowalność:** metryka `auth.refresh.grace.hit` (alert zalecony w `DEPLOYMENT.md`); decyzja właściciela: log „Nieznany refresh token” nie wypisuje już prefiksu tokenu (usunięto `maskToken`).
+- **Ryzyko szczątkowe (udokumentowane):** już użyty token jest wart tę samą parę przez maksymalnie 60 s.
+- **Mobile:** test „server rotated, answer lost” odwrócony (sesja zostaje), dawny wariant 401 zachowany jako kontrast.
+
 
 ---
 
@@ -15403,7 +15413,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W3 (przed MOB-013)
 **Agent:** `backend-dev-expert` + `db-schema-architect` (migracja)
 
-**Opis:** Funkcja `search_customers` (V024) składa `ILIKE p_query || '%'` bez escapowania metaznaków LIKE, więc `q=%%` (2 znaki) pasuje do wszystkich klientów i omija minimum 2 znaków z klienta; podobnie `_`. Naprawa: escapowanie `%`, `_` i `\` (nowa migracja redefiniująca funkcję i/lub escapowanie w Javie) oraz serwerowe minimum długości frazy niezależne od klienta. Numer migracji przydzielany w dniu realizacji (V173 jest zarezerwowana przez DB-131, więc nie V173; `db-schema-architect` przy zmianie funkcji).
+**Opis:** Funkcja `search_customers` (V024) składa `ILIKE p_query || '%'` bez escapowania metaznaków LIKE, więc `q=%%` (2 znaki) pasuje do wszystkich klientów i omija minimum 2 znaków z klienta; podobnie `_`. Naprawa: escapowanie `%`, `_` i `\` (nowa migracja redefiniująca funkcję i/lub escapowanie w Javie) oraz serwerowe minimum długości frazy niezależne od klienta. Numer migracji przydzielany w dniu realizacji (V173 zajęta przez BE-406; DB-131 nie ma już rezerwacji — pierwszy wolny numer w dniu realizacji, ≥ V174; `db-schema-architect` przy zmianie funkcji).
 
 **Kryteria akceptacji:**
 - [ ] Metaznaki `%`, `_` i `\` we frazie są traktowane dosłownie
@@ -15429,7 +15439,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W3 (przed MOB-013)
 **Agent:** `backend-dev-expert`
 
-**Opis:** `GET /api/contacts/customer/{customerId}` sortuje wyłącznie po `started_at DESC`. Przy równych znacznikach czasu stronicowanie offsetem może pomijać lub dublować wiersze między stronami. Dodać unikalny klucz rozstrzygający (`contact_id`) do sortowania i sprawdzić, czy indeks go wspiera; w razie potrzeby nowa migracja z indeksem (numer w dniu realizacji, nie V173, zarezerwowana przez DB-131).
+**Opis:** `GET /api/contacts/customer/{customerId}` sortuje wyłącznie po `started_at DESC`. Przy równych znacznikach czasu stronicowanie offsetem może pomijać lub dublować wiersze między stronami. Dodać unikalny klucz rozstrzygający (`contact_id`) do sortowania i sprawdzić, czy indeks go wspiera; w razie potrzeby nowa migracja z indeksem (numer w dniu realizacji, ≥ V174; V173 zajęta przez BE-406).
 
 **Kryteria akceptacji:**
 - [ ] Sortowanie `started_at DESC, contact_id DESC` (lub równoważny unikalny klucz)
@@ -15506,7 +15516,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W3 (przed MOB-013)
 **Agent:** `backend-dev-expert` + `db-schema-architect` (migracja)
 
-**Opis:** Tworzenie i edycja klienta (`CustomerServiceImpl`) zapisują e-mail tak, jak wpisano, import tylko przycina spacje, a `search_customers` i `CustomerRepository.findByEmail` porównują z rozróżnieniem wielkości liter (`email @> to_jsonb(q)`). Skutek: `Jan.Kowalski@…` nie znajduje `jan.kowalski@…`, a deduplikacja importu po e-mailu rozróżnia wielkość liter. Naprawa: normalizacja do małych liter na każdej ścieżce zapisu (create, update, import, inne), migracja istniejących danych (nowa migracja, numer w dniu realizacji, nie V173, zarezerwowana przez DB-131; `db-schema-architect`), porównania bez rozróżniania wielkości w wyszukiwaniu i deduplikacji. Duplikaty, które po zamianie na małe litery się zlewają, trzeba wykryć i zgłosić (raport), bez cichego scalania.
+**Opis:** Tworzenie i edycja klienta (`CustomerServiceImpl`) zapisują e-mail tak, jak wpisano, import tylko przycina spacje, a `search_customers` i `CustomerRepository.findByEmail` porównują z rozróżnieniem wielkości liter (`email @> to_jsonb(q)`). Skutek: `Jan.Kowalski@…` nie znajduje `jan.kowalski@…`, a deduplikacja importu po e-mailu rozróżnia wielkość liter. Naprawa: normalizacja do małych liter na każdej ścieżce zapisu (create, update, import, inne), migracja istniejących danych (nowa migracja, numer w dniu realizacji, ≥ V174; V173 zajęta przez BE-406; `db-schema-architect`), porównania bez rozróżniania wielkości w wyszukiwaniu i deduplikacji. Duplikaty, które po zamianie na małe litery się zlewają, trzeba wykryć i zgłosić (raport), bez cichego scalania.
 
 **Kryteria akceptacji:**
 - [ ] Każda ścieżka zapisu klienta normalizuje e-mail do małych liter (po przycięciu)

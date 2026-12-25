@@ -35,3 +35,10 @@ jest.mock('expo-secure-store', () => {
     }),
   };
 });
+
+// NetInfo has no native module under Jest: the library's own mock (online, no events). Tests that
+// drive the network replace `addEventListener` (see __tests__/app/status-screen.test.tsx).
+jest.mock('@react-native-community/netinfo', () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock factories cannot import.
+  require('@react-native-community/netinfo/jest/netinfo-mock.js'),
+);

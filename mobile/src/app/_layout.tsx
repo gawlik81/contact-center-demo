@@ -7,9 +7,9 @@ import { useTranslation } from 'react-i18next';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { session, useSession } from '@/features/auth/use-session';
+import { startLiveStatus } from '@/features/status/agent-status';
 import type { SessionState } from '@/services/auth';
-import { APP_NAME } from '@/shared/config/brand';
-import { fonts, useThemeColors } from '@/shared/ui';
+import { headerOptions, useThemeColors } from '@/shared/ui';
 
 /** The one screen each session state may show; any other screen redirects there. */
 function homeOf(state: SessionState): string {
@@ -22,7 +22,8 @@ function homeOf(state: SessionState): string {
     case 'pending':
       return state.step === 'passwordChange' ? 'change-password' : 'verify-code';
     case 'signedIn':
-      return 'index';
+      // The tabs group; its first tab (Status, `(tabs)/index`) opens.
+      return '(tabs)';
   }
 }
 
@@ -36,21 +37,22 @@ export default function RootLayout() {
     void session.restore();
   }, []);
 
+  // The live connection (`/ws-native`) and the agent status follow the session and the app state
+  // by themselves (MOB-007): connected only while signed in and in the foreground.
+  useEffect(() => startLiveStatus(), []);
+
   return (
     <SafeAreaProvider>
       <StatusBar style="auto" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: colors.surfaceRaised },
-          headerTintColor: colors.textStrong,
-          headerTitleStyle: { fontFamily: fonts.ui, fontWeight: '600' },
-          headerShadowVisible: false,
+          ...headerOptions(colors),
           contentStyle: { backgroundColor: colors.surfacePage },
         }}
       >
-        {/* Signed in. */}
+        {/* Signed in: bottom tabs Status, Customers, Account; each tab has its own header. */}
         <Stack.Protected guard={state.kind === 'signedIn'} redirectTo={redirectTo}>
-          <Stack.Screen name="index" options={{ title: APP_NAME }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         </Stack.Protected>
 
         {/* Cold start and a stored session waiting for the server. */}

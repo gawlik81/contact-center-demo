@@ -17,6 +17,44 @@
     "languageHeading": "Language",
     "signOut": "Sign out"
   },
+  "tabs": {
+    "status": "Status",
+    "customers": "Customers",
+    "account": "Account"
+  },
+  "status": {
+    "label": {
+      "AVAILABLE": "Available",
+      "BUSY": "Busy",
+      "BREAK": "On break",
+      "AFTER_CONTACT": "After contact work",
+      "OFFLINE": "Offline"
+    },
+    "current": "Your status",
+    "since": "since {{time}}",
+    "currentA11y": "Your status: {{status}}, since {{time}}, {{duration}}",
+    "durationUnderMinute": "under a minute",
+    "durationMinutes": "{{minutes}} min",
+    "durationHours": "{{hours}} h {{minutes}} min",
+    "changeHeading": "Change status",
+    "systemStatusNote": "The {{status}} status is set by the system (a call or the contact outcome). You can switch to one of the statuses above.",
+    "changing": "Changing status",
+    "changeFailed": "The status could not be changed. Try again.",
+    "changeRefused": "The server did not accept this status change. Try again in a moment.",
+    "changed": "Status changed to: {{status}}",
+    "loading": "Loading your status",
+    "loadFailed": "Your status could not be loaded. Check the connection and try again.",
+    "retry": "Try again",
+    "autoOfflineTitle": "Your status was changed to Offline",
+    "autoOfflineBody": "The connection to the server was lost for too long, so you are not receiving new contacts. When you are ready to work, set your status to Available.",
+    "autoOfflineBodyUnknown": "The Offline status was set while the connection to the server was unstable or from elsewhere (for example the web app), so you are not receiving new contacts. When you are ready to work, set your status to Available.",
+    "autoOfflineAction": "Set status to Available",
+    "foregroundOnly": "The server sees you as present while the app is open. After a short time in the background (without the web app open) it sets your status to Offline."
+  },
+  "customers": {
+    "placeholderTitle": "Customer search will be here",
+    "placeholderText": "Soon you will find a customer and their contact history here. For now, search for customers in the web app."
+  },
   "auth": {
     "email": {
       "title": "Sign in",
@@ -132,5 +170,14 @@
     "sessionExpired": "Your session has expired. Sign in again.",
     "mobileAppDisabled": "The mobile app has been turned off by your administrator.",
     "unexpected": "Something went wrong. Try again."
+  },
+  "ws": {
+    "connected": "Live connection on",
+    "connecting": "Connecting live",
+    "reconnecting": "Reconnecting. Your status may be out of date for a moment.",
+    "offline": "No network. Will connect when it is back.",
+    "forbidden": "The server refused the live connection. Try again; if it keeps happening, contact your administrator.",
+    "sessionExpired": "The live connection could not be renewed. Try again.",
+    "retry": "Reconnect"
   }
 }

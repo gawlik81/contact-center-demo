@@ -17,6 +17,44 @@
     "languageHeading": "Sprache",
     "signOut": "Abmelden"
   },
+  "tabs": {
+    "status": "Status",
+    "customers": "Kunden",
+    "account": "Konto"
+  },
+  "status": {
+    "label": {
+      "AVAILABLE": "Verfügbar",
+      "BUSY": "Beschäftigt",
+      "BREAK": "Pause",
+      "AFTER_CONTACT": "Nachbearbeitungszeit",
+      "OFFLINE": "Offline"
+    },
+    "current": "Ihr Status",
+    "since": "seit {{time}}",
+    "currentA11y": "Ihr Status: {{status}}, seit {{time}}, {{duration}}",
+    "durationUnderMinute": "unter einer Minute",
+    "durationMinutes": "{{minutes}} Min.",
+    "durationHours": "{{hours}} Std. {{minutes}} Min.",
+    "changeHeading": "Status ändern",
+    "systemStatusNote": "Den Status {{status}} setzt das System (ein Anruf oder das Kontaktergebnis). Sie können zu einem der Status oben wechseln.",
+    "changing": "Status wird geändert",
+    "changeFailed": "Der Status konnte nicht geändert werden. Versuchen Sie es erneut.",
+    "changeRefused": "Der Server hat diese Statusänderung nicht angenommen. Versuchen Sie es gleich noch einmal.",
+    "changed": "Status geändert auf: {{status}}",
+    "loading": "Ihr Status wird geladen",
+    "loadFailed": "Ihr Status konnte nicht geladen werden. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
+    "retry": "Erneut versuchen",
+    "autoOfflineTitle": "Ihr Status wurde auf Offline gesetzt",
+    "autoOfflineBody": "Die Verbindung zum Server war zu lange unterbrochen, daher erhalten Sie keine neuen Kontakte. Setzen Sie Ihren Status auf Verfügbar, sobald Sie bereit sind.",
+    "autoOfflineBodyUnknown": "Der Status Offline wurde gesetzt, als die Verbindung zum Server instabil war, oder von anderer Stelle (z. B. in der Web-App), daher erhalten Sie keine neuen Kontakte. Setzen Sie Ihren Status auf Verfügbar, sobald Sie bereit sind.",
+    "autoOfflineAction": "Status auf Verfügbar setzen",
+    "foregroundOnly": "Der Server sieht Sie als anwesend, solange die App geöffnet ist. Nach kurzer Zeit im Hintergrund (ohne geöffnete Web-App) setzt er Ihren Status auf Offline."
+  },
+  "customers": {
+    "placeholderTitle": "Hier suchen Sie bald Kunden",
+    "placeholderText": "Bald finden Sie hier Kunden und ihren Kontaktverlauf. Suchen Sie Kunden bis dahin in der Web-App."
+  },
   "auth": {
     "email": {
       "title": "Anmelden",
@@ -132,5 +170,14 @@
     "sessionExpired": "Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an.",
     "mobileAppDisabled": "Die mobile App wurde von Ihrem Administrator deaktiviert.",
     "unexpected": "Etwas ist schiefgelaufen. Versuchen Sie es erneut."
+  },
+  "ws": {
+    "connected": "Live-Verbindung aktiv",
+    "connecting": "Live-Verbindung wird hergestellt",
+    "reconnecting": "Verbindung wird wiederhergestellt. Ihr Status ist eventuell kurz nicht aktuell.",
+    "offline": "Kein Netzwerk. Die Verbindung wird hergestellt, sobald es wieder da ist.",
+    "forbidden": "Der Server hat die Live-Verbindung abgelehnt. Versuchen Sie es erneut; wenn es wieder passiert, wenden Sie sich an Ihre Administration.",
+    "sessionExpired": "Die Live-Verbindung konnte nicht erneuert werden. Versuchen Sie es erneut.",
+    "retry": "Erneut verbinden"
   }
 }

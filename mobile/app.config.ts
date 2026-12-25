@@ -53,6 +53,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         'android.permission.READ_EXTERNAL_STORAGE',
         'android.permission.WRITE_EXTERNAL_STORAGE',
         'android.permission.SYSTEM_ALERT_WINDOW',
+        // Added by NetInfo's manifest; only its Wi-Fi details need it and the app reads none
+        // (MOB-007: no SSID, no isWifiEnabled). The library checks the grant before each use.
+        'android.permission.ACCESS_WIFI_STATE',
       ],
     },
     plugins: [

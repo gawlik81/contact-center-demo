@@ -21,10 +21,10 @@ import {
 } from '@/shared/ui';
 
 /**
- * Start screen of a signed-in agent (MOB-006): who is signed in and where, the server check and the
- * language. Agent status and live events come with MOB-007.
+ * Account tab of a signed-in agent (MOB-006, a tab since MOB-007): who is signed in and where, the
+ * server check, the language and signing out.
  */
-export default function HomeScreen() {
+export default function AccountScreen() {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const state = useSession();
@@ -36,7 +36,8 @@ export default function HomeScreen() {
   const failed = status.state === 'failed';
 
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
+    // The tab header covers the top inset and the tab bar the bottom one.
+    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.intro}>
           <Text style={[styles.subtitle, { color: colors.textDefault }]}>{t('app.subtitle')}</Text>

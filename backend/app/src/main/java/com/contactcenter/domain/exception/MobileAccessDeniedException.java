@@ -16,7 +16,9 @@ public class MobileAccessDeniedException extends AccessDeniedException {
         /** The device is bound to another session family than the access token: re-register in this session. */
         MOBILE_DEVICE_SESSION_MISMATCH,
         /** The tenant's mobile app is switched off by an administrator: show "disabled", do NOT re-register. */
-        MOBILE_APP_DISABLED
+        MOBILE_APP_DISABLED,
+        /** The caller is not an AGENT of the tenant (BE-407): the mobile app is for agents only, do NOT retry. */
+        MOBILE_ROLE_NOT_ALLOWED
     }
 
     private final Code code;

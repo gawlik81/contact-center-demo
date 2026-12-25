@@ -8,8 +8,13 @@ export interface PublicTenant {
   name: string;
 }
 
+/** Organization in the tenants-by-email response; mobileAppEnabled is not used by the web app. */
+export interface TenantByEmail extends PublicTenant {
+  mobileAppEnabled?: boolean;
+}
+
 export interface TenantsByEmailResponse {
-  tenants: PublicTenant[];
+  tenants: TenantByEmail[];
   superAdminAccount: boolean;
 }
 

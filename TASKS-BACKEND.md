@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354 ✅; nowe ⬜ BE-405, BE-406, BE-407, BE-408…BE-413) | 12 | 0 | 25 | 0 | 37 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407 ✅; nowe ⬜ BE-405, BE-406, BE-408…BE-413, BE-414) | 13 | 0 | 25 | 0 | 38 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **317** | **2** | **95** | **3** | **417** | |
+| **RAZEM** | | **318** | **2** | **95** | **3** | **418** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14394,7 +14394,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 12/37** (nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 13/38** (BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy ⬜ BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -15335,8 +15335,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have (przed MOB-010)
 **Złożoność:** S
 **Zależy od:** BE-350 ✅, BE-351 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-24, z MOB-006; zatwierdzony przez właściciela)
-**Blokuje:** MOB-010 (przejmuje z MOB-006 kryterium „tenant bez flagi dostaje komunikat”)
+**Status:** ✅ Ukończone (2026-12-25; założony 2026-12-24, z MOB-006; zatwierdzony przez właściciela; gałąź `feature/epic36-mobile-403-codes`; code review APPROVE 4,5/5, re-review 5/5; pełny `mvn verify -pl app`: 6778 testów, 0 błędów; frontend lint, format i 2159 testów zielone)
+**Blokuje:** MOB-010 (przejmuje z MOB-006 kryterium „tenant bez flagi dostaje komunikat”), BE-414 (własny limit żądań publicznego `tenants-by-email`)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4 (przed MOB-010; niezależny od MOB-007…MOB-009)
 **Agent:** `backend-dev-expert`
@@ -15344,18 +15344,24 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** `PUT /api/agent/me/mobile-devices/{id}` (`MobileDeviceServiceImpl.requireMobileAppEnabled` i `requireActiveAgent`) rzuca zwykły `AccessDeniedException`, więc `GlobalExceptionHandler` zwraca 403 bez pola `code`; aplikacja nie odróżni „aplikacja wyłączona w tenancie” od „to nie agent”. Do tego aplikacja chce zablokować logowanie jeszcze przed hasłem, jeśli tenant nie ma włączonej aplikacji mobilnej.
 
 **Kryteria akceptacji:**
-- [ ] `requireMobileAppEnabled` rzuca `MobileAccessDeniedException` (jak w `MobileVoiceTokenService`): 403 ProblemDetail z `code` = `MOBILE_APP_DISABLED`
-- [ ] `requireActiveAgent` rzuca `MobileAccessDeniedException` z `code` = `MOBILE_ROLE_NOT_ALLOWED`
-- [ ] Odpowiedź `POST /api/public/tenants-by-email` zawiera `mobileAppEnabled` per organizacja, żeby aplikacja zablokowała logowanie przed hasłem; sprawdzone, że to nie ujawnia więcej niż dotychczas zwraca endpoint (ten sam zestaw organizacji dla danego e-maila, jedna dodatkowa flaga ustawień tenanta) i że nie ułatwia wyliczania kont; jeśli ocena jest negatywna — decyzja właściciela przed wdrożeniem
-- [ ] Istniejące kody 403 z tokenu Voice (BE-352) bez zmian
-- [ ] Testy: 403 z `MOBILE_APP_DISABLED` i `MOBILE_ROLE_NOT_ALLOWED` na `PUT` urządzenia (MVC + serwis), `mobileAppEnabled` w odpowiedzi wyboru organizacji dla tenanta z flagą i bez; kontrakt publicznego endpointu pokryty `PublicPathsSecurityConsistencyMvcTest`
-- [ ] OpenAPI zaktualizowane (kody 403, pole `mobileAppEnabled`)
+- [x] `requireMobileAppEnabled` rzuca `MobileAccessDeniedException` (jak w `MobileVoiceTokenService`): 403 ProblemDetail z `code` = `MOBILE_APP_DISABLED`
+- [x] `requireActiveAgent` rzuca `MobileAccessDeniedException` z `code` = `MOBILE_ROLE_NOT_ALLOWED`
+- [x] Odpowiedź `POST /api/public/tenants-by-email` zawiera `mobileAppEnabled` per organizacja, żeby aplikacja zablokowała logowanie przed hasłem; sprawdzone, że to nie ujawnia więcej niż dotychczas zwraca endpoint (ten sam zestaw organizacji dla danego e-maila, jedna dodatkowa flaga ustawień tenanta) i że nie ułatwia wyliczania kont; jeśli ocena jest negatywna — decyzja właściciela przed wdrożeniem
+- [x] Istniejące kody 403 z tokenu Voice (BE-352) bez zmian
+- [x] Testy: 403 z `MOBILE_APP_DISABLED` i `MOBILE_ROLE_NOT_ALLOWED` na `PUT` urządzenia (MVC + serwis), `mobileAppEnabled` w odpowiedzi wyboru organizacji dla tenanta z flagą i bez; kontrakt publicznego endpointu pokryty `PublicPathsSecurityConsistencyMvcTest`
+- [x] OpenAPI zaktualizowane (kody 403, pole `mobileAppEnabled`)
 
 **Testy:** Jednostkowe serwisu, MVC kontrolera i endpointu publicznego, integracyjne na prawdziwej bazie dla flagi tenanta.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI, `documentation/tech/04-backend.md`; MOB-010 korzysta z nowych kodów.
 
-**Zależności:** `Zależy od` BE-350 ✅, BE-351 ✅; `Blokuje` MOB-010.
+**Zależności:** `Zależy od` BE-350 ✅, BE-351 ✅; `Blokuje` MOB-010, BE-414.
+
+**Wynik (2026-12-25):**
+- **Kody 403:** `requireMobileAppEnabled` rzuca `MobileAccessDeniedException(MOBILE_APP_DISABLED)`, `requireActiveAgent` rzuca `MobileAccessDeniedException` z nowym kodem `MOBILE_ROLE_NOT_ALLOWED` (także przy `DELETE` urządzenia; udokumentowane w OpenAPI na `PUT` i `DELETE`). Kody 403 tokenu Voice (BE-352) bez zmian.
+- **`mobileAppEnabled`:** `POST /api/public/tenants-by-email` zwraca flagę per organizacja (nowy `TenantByEmailDto`); `GET /api/public/tenants` bez zmian.
+- **Ocena bezpieczeństwa (pozytywna):** ten sam zestaw organizacji dla danego e-maila (flaga to tylko dodatkowa wybierana kolumna), nieznany e-mail nadal daje 200 z pustą listą i jedno zapytanie (brak nowego sygnału czasowego), wyliczanie kont nie jest łatwiejsze. Ryzyko szczątkowe: kto zna e-mail aktywnego użytkownika, dowie się, czy jego organizacja włączyła aplikację mobilną (konfiguracja, nie dane konta). Osobny limit żądań tego endpointu: BE-414.
+- **Uwaga dla MOB-010:** adnotacja `@PreAuthorize("hasRole('AGENT')")` na poziomie klasy nadal zwraca zwykłe 403 bez `code` dla tokenu bez roli AGENT, więc aplikacja musi traktować 403 bez `code` jako ogólny „brak dostępu”; `mobileAppEnabled` czytać z `tenants-by-email`, żeby zablokować logowanie przed hasłem.
 
 ---
 
@@ -15512,6 +15518,37 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Testy:** Jednostkowe i integracyjne na prawdziwej bazie: create, update, import, wyszukiwanie, deduplikacja; migracja na danych z duplikatami różniącymi się wielkością liter.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI i `documentation/tech/04-backend.md` zaktualizowane, jeśli zmienia się kontrakt.
+
+---
+
+### BE-414 – Publiczny `tenants-by-email`: własny limit żądań (wyliczanie kont)
+
+**Typ:** Bezpieczeństwo
+**Priorytet:** Must Have (przed MOB-010 — aplikacja mobilna używa tego endpointu przy każdym logowaniu)
+**Złożoność:** S
+**Zależy od:** BE-407 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-25, z review BE-407; zatwierdzony przez właściciela)
+**Blokuje:** MOB-010
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4 (przed MOB-010)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/public/tenants-by-email` nie ma dziś własnego limitu żądań: obowiązuje tylko ogólny `location /api/` w nginx (`api_limit`, 100 żądań/s na IP, burst 200), podczas gdy `/api/auth/` ma `auth_limit` 5 żądań/s. To ułatwia masowe sprawdzanie, które e-maile mają konta, a od BE-407 także, czy organizacja włączyła aplikację mobilną. Ticket dodaje dedykowany limit na dwóch warstwach (nginx i backend), bez zmiany odpowiedzi dla żądań dozwolonych.
+
+**Kryteria akceptacji:**
+- [ ] Dedykowany limit nginx dla `/api/public/tenants-by-email`, porównywalny z `auth_limit`, we wszystkich konfiguracjach nginx (local demo, staging, prod)
+- [ ] Limiter po stronie backendu: per IP oraz per skrót znormalizowanego e-maila (e-mail w kluczach Redis tylko jako skrót), oparty na wzorcu `LoginRateLimiter` (BE-354); po przekroczeniu 429 jako ProblemDetail
+- [ ] Prawdziwy adres klienta przez zaufane proxy (BE-354; `SERVER_TRUSTED_PROXIES`), nie adres nginx
+- [ ] Limiter nie zmienia odpowiedzi dla żądań dozwolonych (ten sam kształt, brak sygnału umożliwiającego wyliczanie; 429 zależy od ruchu, nie od istnienia konta)
+- [ ] Logowanie webowe i mobilne działa bez zmian przy normalnym użyciu (wybór organizacji nie trafia w limit)
+- [ ] Testy: jednostkowe limitera, MVC 429 (ProblemDetail), sprawdzenie konfiguracji nginx, jeśli projekt ma takie testy; `PublicPathsSecurityConsistencyMvcTest` bez regresji
+- [ ] `DEPLOYMENT.md`: nowy limit i zmienne konfiguracyjne
+
+**Testy:** Jednostkowe limitera (prawdziwy Redis, jak `LoginRateLimiterTest`), MVC endpointu publicznego (200 w limicie, 429 po przekroczeniu), konfiguracja nginx.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; `DEPLOYMENT.md` i `documentation/tech/04-backend.md` zaktualizowane.
+
+**Zależności:** `Zależy od` BE-407 ✅; `Blokuje` MOB-010.
 
 ---
 

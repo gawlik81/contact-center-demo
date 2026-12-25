@@ -51,10 +51,6 @@
     "autoOfflineAction": "Set status to Available",
     "foregroundOnly": "The server sees you as present while the app is open. After a short time in the background (without the web app open) it sets your status to Offline."
   },
-  "customers": {
-    "placeholderTitle": "Customer search will be here",
-    "placeholderText": "Soon you will find a customer and their contact history here. For now, search for customers in the web app."
-  },
   "auth": {
     "email": {
       "title": "Sign in",
@@ -146,6 +142,86 @@
     "unexpected": "The server gave an unexpected answer (code {{status}}). Check the server address.",
     "invalid": "The server response could not be read. Check the server address.",
     "retry": "Check again"
+  },
+  "customers": {
+    "title": "Customers",
+    "search": {
+      "label": "Search customers",
+      "placeholder": "Name, phone or e-mail",
+      "hint": "Type at least 2 characters.",
+      "phoneHint": "Enter the full phone number with the country code, e.g. +48 000 000 000, or the full e-mail address.",
+      "loading": "Searching…",
+      "emptyTitle": "No results",
+      "emptyDescription": "No customer found for “{{query}}”. Check the spelling or enter the full phone number with the country code (e.g. +48…) or the full e-mail address.",
+      "errorTitle": "Could not search customers",
+      "retry": "Try again",
+      "limited_one": "Showing {{count}} result. Refine the search to see others.",
+      "limited_other": "Showing the first {{count}} results. Refine the search to see others.",
+      "noName": "Unnamed customer",
+      "lastContact": "Last contact: {{date}}",
+      "noContacts": "No contacts",
+      "idleTitle": "Find a customer",
+      "openHint": "Opens the customer card",
+      "resultCount_one": "{{count}} customer found.",
+      "resultCount_other": "{{count}} customers found."
+    },
+    "card": {
+      "title": "Customer card",
+      "loading": "Loading the customer card…",
+      "notFoundTitle": "Customer not found",
+      "notFoundDescription": "This customer does not exist or you have no access to them.",
+      "errorTitle": "Could not load the customer card",
+      "retry": "Try again",
+      "back": "Back to search",
+      "phones": "Phone",
+      "emails": "E-mail",
+      "externalId": "External ID",
+      "noPhones": "No phone number",
+      "noEmails": "No e-mail address",
+      "refreshFailed": "Could not refresh the card. You see the data loaded earlier."
+    },
+    "history": {
+      "title": "Contact history",
+      "empty": "No contacts with this customer.",
+      "emptyDescription": "Contacts appear here after the first call or message with this customer.",
+      "loadMore": "Show older",
+      "loadingMore": "Loading older contacts…",
+      "end": "That is all contacts.",
+      "errorTitle": "Could not load the contact history",
+      "moreError": "Could not load older contacts.",
+      "retry": "Try again",
+      "agent": "Agent: {{name}}",
+      "noDisposition": "No disposition",
+      "ongoing": "In progress",
+      "duration": "{{minutes}} min {{seconds}} s",
+      "channel": {
+        "PHONE": "Phone",
+        "EMAIL": "E-mail",
+        "CHAT": "Chat",
+        "SOCIAL_FACEBOOK": "Facebook",
+        "SOCIAL_INSTAGRAM": "Instagram",
+        "SOCIAL_WHATSAPP": "WhatsApp",
+        "SOCIAL": "Social media",
+        "OTHER": "Other channel"
+      },
+      "direction": {
+        "INBOUND": "Inbound",
+        "OUTBOUND": "Outbound"
+      },
+      "status": {
+        "IVR": "In IVR",
+        "QUEUED": "Queued",
+        "ASSIGNED": "Assigned",
+        "ACTIVE": "Active",
+        "ON_HOLD": "On hold",
+        "COMPLETED": "Completed",
+        "ABANDONED": "Abandoned",
+        "ERROR": "Error",
+        "NOT_REACHED": "Not reached",
+        "TRANSFERRED": "Transferred",
+        "OTHER": "Other status"
+      }
+    }
   },
   "language": {
     "pl": "Polski",

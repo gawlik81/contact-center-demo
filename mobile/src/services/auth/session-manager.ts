@@ -121,8 +121,9 @@ const PENDING_MARGIN_MS = 15_000;
  *   403 `MFA_REQUIRED` / `PASSWORD_CHANGE_REQUIRED` never triggers a refresh.
  * - Sign-in errors (401 of `/login`, `/change-password`, `/mfa/verify`) are the caller's to show;
  *   they never end a session.
- * - The end of a session switches the state first; Keystore, local data, the Voice / device hook
- *   and `/logout` follow in the background (with their timeouts). A new sign-in waits for them.
+ * - The end of a session switches the state first and starts wiping the in-memory data at once;
+ *   Keystore, the rest of the local data, the Voice / device hook and `/logout` follow in the
+ *   background (with their timeouts). A new sign-in waits for the local part.
  * - No token, password or code is logged.
  */
 export class SessionManager {
@@ -554,11 +555,13 @@ export class SessionManager {
   }
 
   /**
-   * Ends the session: final state first, then the background work. Local part first (Keystore,
-   * local data; a new sign-in waits for it), then the remote part: `signingOut` may call the
-   * server (refresh once, hook, `/logout`), `rejected` (step 6) calls only the rejected hook. The
-   * remote part never touches the Keystore or the state, and skips the device-wide Voice / device
-   * hook once a new session has started (it would hit the new session's registration).
+   * Ends the session: final state first, then the in-memory data of the features (customer data,
+   * drafts: `cleanup.run()` starts in the same tick, so it never waits for the Keystore), then the
+   * background work. Local part first (Keystore and the cleanup tasks; a new sign-in waits for
+   * it), then the remote part: `signingOut` may call the server (refresh once, hook, `/logout`),
+   * `rejected` (step 6) calls only the rejected hook. The remote part never touches the Keystore
+   * or the state, and skips the device-wide Voice / device hook once a new session has started
+   * (it would hit the new session's registration).
    */
   private endSession(
     notice: SignedOutNotice,
@@ -567,12 +570,13 @@ export class SessionManager {
   ): Promise<void> {
     this.dropSession();
     this.setState({ kind: 'signedOut', notice });
+    // Started before any await: a slow or hung Keystore must not keep personal data in memory.
+    const wiped = this.cleanup.run();
     const ended = this.generation;
     const noNewSession = () => this.generation === ended;
     return this.inBackground(
       async () => {
-        await this.clearStore();
-        await this.cleanup.run();
+        await Promise.all([this.clearStore(), wiped]);
       },
       async () => {
         if (kind === 'rejected') {

@@ -1,4 +1,5 @@
 import '@/shared/i18n';
+import '@/bootstrap/session-data';
 
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';

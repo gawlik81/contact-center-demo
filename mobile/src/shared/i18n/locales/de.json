@@ -51,10 +51,6 @@
     "autoOfflineAction": "Status auf Verfügbar setzen",
     "foregroundOnly": "Der Server sieht Sie als anwesend, solange die App geöffnet ist. Nach kurzer Zeit im Hintergrund (ohne geöffnete Web-App) setzt er Ihren Status auf Offline."
   },
-  "customers": {
-    "placeholderTitle": "Hier suchen Sie bald Kunden",
-    "placeholderText": "Bald finden Sie hier Kunden und ihren Kontaktverlauf. Suchen Sie Kunden bis dahin in der Web-App."
-  },
   "auth": {
     "email": {
       "title": "Anmelden",
@@ -146,6 +142,86 @@
     "unexpected": "Unerwartete Antwort des Servers (Code {{status}}). Prüfen Sie die Serveradresse.",
     "invalid": "Die Antwort des Servers ist nicht lesbar. Prüfen Sie die Serveradresse.",
     "retry": "Erneut prüfen"
+  },
+  "customers": {
+    "title": "Kunden",
+    "search": {
+      "label": "Kunden suchen",
+      "placeholder": "Name, Telefon oder E-Mail",
+      "hint": "Mindestens 2 Zeichen eingeben.",
+      "phoneHint": "Telefonnummer vollständig mit Ländervorwahl eingeben, z. B. +48 000 000 000. Auch die E-Mail-Adresse vollständig.",
+      "loading": "Suche läuft…",
+      "emptyTitle": "Keine Ergebnisse",
+      "emptyDescription": "Kein Kunde für „{{query}}“ gefunden. Prüfen Sie die Schreibweise oder geben Sie die vollständige Telefonnummer mit Ländervorwahl (z. B. +48…) oder die vollständige E-Mail-Adresse ein.",
+      "errorTitle": "Kundensuche fehlgeschlagen",
+      "retry": "Erneut versuchen",
+      "limited_one": "{{count}} Ergebnis angezeigt. Verfeinern Sie die Suche, um weitere zu sehen.",
+      "limited_other": "Die ersten {{count}} Ergebnisse werden angezeigt. Verfeinern Sie die Suche, um weitere zu sehen.",
+      "noName": "Kunde ohne Namen",
+      "lastContact": "Letzter Kontakt: {{date}}",
+      "noContacts": "Keine Kontakte",
+      "idleTitle": "Kunden finden",
+      "openHint": "Öffnet die Kundenkarte",
+      "resultCount_one": "{{count}} Kunde gefunden.",
+      "resultCount_other": "{{count}} Kunden gefunden."
+    },
+    "card": {
+      "title": "Kundenkarte",
+      "loading": "Kundenkarte wird geladen…",
+      "notFoundTitle": "Kunde nicht gefunden",
+      "notFoundDescription": "Dieser Kunde existiert nicht oder Sie haben keinen Zugriff.",
+      "errorTitle": "Kundenkarte konnte nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "back": "Zurück zur Suche",
+      "phones": "Telefon",
+      "emails": "E-Mail",
+      "externalId": "Externe ID",
+      "noPhones": "Keine Telefonnummer",
+      "noEmails": "Keine E-Mail-Adresse",
+      "refreshFailed": "Die Karte konnte nicht aktualisiert werden. Sie sehen die zuvor geladenen Daten."
+    },
+    "history": {
+      "title": "Kontaktverlauf",
+      "empty": "Keine Kontakte mit diesem Kunden.",
+      "emptyDescription": "Kontakte erscheinen hier nach dem ersten Anruf oder der ersten Nachricht mit diesem Kunden.",
+      "loadMore": "Ältere anzeigen",
+      "loadingMore": "Ältere Kontakte werden geladen…",
+      "end": "Das sind alle Kontakte.",
+      "errorTitle": "Kontaktverlauf konnte nicht geladen werden",
+      "moreError": "Ältere Kontakte konnten nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "agent": "Agent: {{name}}",
+      "noDisposition": "Ohne Abschlusscode",
+      "ongoing": "Läuft",
+      "duration": "{{minutes}} Min. {{seconds}} s",
+      "channel": {
+        "PHONE": "Telefon",
+        "EMAIL": "E-Mail",
+        "CHAT": "Chat",
+        "SOCIAL_FACEBOOK": "Facebook",
+        "SOCIAL_INSTAGRAM": "Instagram",
+        "SOCIAL_WHATSAPP": "WhatsApp",
+        "SOCIAL": "Soziale Medien",
+        "OTHER": "Anderer Kanal"
+      },
+      "direction": {
+        "INBOUND": "Eingehend",
+        "OUTBOUND": "Ausgehend"
+      },
+      "status": {
+        "IVR": "Im IVR",
+        "QUEUED": "In der Warteschlange",
+        "ASSIGNED": "Zugewiesen",
+        "ACTIVE": "Aktiv",
+        "ON_HOLD": "Gehalten",
+        "COMPLETED": "Abgeschlossen",
+        "ABANDONED": "Abgebrochen",
+        "ERROR": "Fehler",
+        "NOT_REACHED": "Nicht erreicht",
+        "TRANSFERRED": "Weitergeleitet",
+        "OTHER": "Anderer Status"
+      }
+    }
   },
   "language": {
     "pl": "Polski",

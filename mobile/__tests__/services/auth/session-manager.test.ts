@@ -1071,6 +1071,38 @@ describe('end of session: state first, then the background work (CR A2)', () => 
     expect(s.store.value).toBe(next.refreshToken);
   });
 
+  it('a hung Keystore clear does not keep personal data in memory (CR MOB-008 M1)', async () => {
+    const s = setup();
+    await signedIn(s);
+    s.server.on('POST /api/auth/logout', noContent());
+    const wiped = jest.fn();
+    s.cleanup.register(wiped);
+    let clearDone: () => void = () => undefined;
+    const clear = s.store.clear.bind(s.store);
+    s.store.clear = () =>
+      new Promise<void>((resolve) => {
+        clearDone = () => void clear().then(resolve);
+      });
+
+    void s.manager.signOut();
+
+    // Synchronously, before the Keystore answers.
+    expect(s.manager.getState()).toEqual({ kind: 'signedOut', notice: 'signedOut' });
+    expect(wiped).toHaveBeenCalledTimes(1);
+
+    // The local part is still not over: a new sign-in waits for the Keystore.
+    s.server.once(
+      'POST /api/auth/login',
+      ok({ accessToken: accessToken(), refreshToken: refreshToken() }),
+    );
+    const signIn = s.manager.signIn(LOGIN);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(s.server.calls('POST /api/auth/login')).toHaveLength(1);
+    clearDone();
+    await expect(signIn).resolves.toBe('signedIn');
+    expect(wiped).toHaveBeenCalledTimes(1);
+  });
+
   it('the old Voice hook is skipped once a new session started (it would unregister the new one)', async () => {
     jest.useFakeTimers();
     const s = setup();

@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354 ✅; nowe ⬜ BE-405, BE-406, BE-407) | 12 | 0 | 19 | 0 | 31 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354 ✅; nowe ⬜ BE-405, BE-406, BE-407, BE-408…BE-413) | 12 | 0 | 25 | 0 | 37 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **317** | **2** | **89** | **3** | **411** | |
+| **RAZEM** | | **317** | **2** | **95** | **3** | **417** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14394,7 +14394,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 12/31** (nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 12/37** (nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -15356,6 +15356,162 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI, `documentation/tech/04-backend.md`; MOB-010 korzysta z nowych kodów.
 
 **Zależności:** `Zależy od` BE-350 ✅, BE-351 ✅; `Blokuje` MOB-010.
+
+---
+
+### BE-408 – Lista i wyszukiwanie klientów zwracają agentowi zredukowany DTO
+
+**Typ:** Bug (bezpieczeństwo/PII)
+**Priorytet:** Must Have (przed MOB-013)
+**Złożoność:** S
+**Zależy od:** BE-363 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-25, z MOB-008; zatwierdzony przez właściciela)
+**Blokuje:** MOB-013
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W3 (przed MOB-013)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `GET /api/customers` (lista i `?q=`) zwraca roli AGENT pełny `CustomerResponse` (`tenantId`, `gdprConsent`, `customFields`, `source`, `deleted` itd.), mimo że BE-363 ✅ wprowadził zredukowany `AgentCustomerResponse` dla `GET /api/customers/{id}`. Aplikacja mobilna nie zapisuje tych pól, ale dane i tak opuszczają serwer.
+
+**Kryteria akceptacji:**
+- [ ] Dla roli AGENT `GET /api/customers` (lista i wyszukiwanie) zwraca `AgentCustomerResponse` (BE-363), bez `tenantId`, `gdprConsent`, `customFields`, `source`, `deleted` i innych pól administracyjnych
+- [ ] Dla ADMIN i SUPERVISOR odpowiedź bez zmian (pełny `CustomerResponse`)
+- [ ] Aplikacja webowa agenta nie traci pól, których faktycznie używa (sprawdzone na `FE-019` / ekranach klienta agenta)
+- [ ] OpenAPI opisuje obie postacie odpowiedzi zależnie od roli
+
+**Testy:** MockMvc: macierz ról (AGENT, SUPERVISOR, ADMIN) × lista / wyszukiwanie / szczegóły; test, że w JSON dla AGENT nie ma pól administracyjnych.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI i `documentation/tech/04-backend.md` zaktualizowane, jeśli zmienia się kontrakt.
+
+---
+
+### BE-409 – `search_customers`: nieescapowane `%` i `_` w `ILIKE` omijają minimum długości frazy
+
+**Typ:** Bug (bezpieczeństwo)
+**Priorytet:** Must Have (przed MOB-013)
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-25, z MOB-008; zatwierdzony przez właściciela)
+**Blokuje:** MOB-013
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W3 (przed MOB-013)
+**Agent:** `backend-dev-expert` + `db-schema-architect` (migracja)
+
+**Opis:** Funkcja `search_customers` (V024) składa `ILIKE p_query || '%'` bez escapowania metaznaków LIKE, więc `q=%%` (2 znaki) pasuje do wszystkich klientów i omija minimum 2 znaków z klienta; podobnie `_`. Naprawa: escapowanie `%`, `_` i `\` (nowa migracja redefiniująca funkcję i/lub escapowanie w Javie) oraz serwerowe minimum długości frazy niezależne od klienta. Numer migracji przydzielany w dniu realizacji (V173 jest zarezerwowana przez DB-131, więc nie V173; `db-schema-architect` przy zmianie funkcji).
+
+**Kryteria akceptacji:**
+- [ ] Metaznaki `%`, `_` i `\` we frazie są traktowane dosłownie
+- [ ] `q=%%`, `q=__` i podobne nie zwracają wszystkich klientów
+- [ ] Serwer odrzuca (400/422 zgodnie z konwencją `IllegalArgumentContractTest`) frazę krótszą niż minimum, niezależnie od klienta
+- [ ] Nowa migracja nie edytuje V024; zachowana izolacja tenantów (RLS) i dotychczasowe wyniki dla zwykłych fraz
+
+**Testy:** Jednostkowe i integracyjne na prawdziwej bazie: frazy z `%`, `_`, `\`, fraza o długości 1, zwykłe wyszukiwanie bez regresji.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI i `documentation/tech/04-backend.md` zaktualizowane, jeśli zmienia się kontrakt.
+
+---
+
+### BE-410 – Historia kontaktów klienta: brak jednoznacznego klucza sortowania przy stronicowaniu
+
+**Typ:** Bug
+**Priorytet:** Must Have (przed MOB-013)
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-25, z MOB-008; zatwierdzony przez właściciela)
+**Blokuje:** MOB-013
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W3 (przed MOB-013)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `GET /api/contacts/customer/{customerId}` sortuje wyłącznie po `started_at DESC`. Przy równych znacznikach czasu stronicowanie offsetem może pomijać lub dublować wiersze między stronami. Dodać unikalny klucz rozstrzygający (`contact_id`) do sortowania i sprawdzić, czy indeks go wspiera; w razie potrzeby nowa migracja z indeksem (numer w dniu realizacji, nie V173, zarezerwowana przez DB-131).
+
+**Kryteria akceptacji:**
+- [ ] Sortowanie `started_at DESC, contact_id DESC` (lub równoważny unikalny klucz)
+- [ ] Przejście po wszystkich stronach przy wielu kontaktach o identycznym `started_at` zwraca każdy wiersz dokładnie raz
+- [ ] Plan zapytania nadal korzysta z indeksu (sprawdzone `EXPLAIN`); ewentualny nowy indeks w nowej migracji
+
+**Testy:** Integracyjne na prawdziwej bazie: stronicowanie po równych `started_at` (brak luk i duplikatów), kolejność stabilna między wywołaniami.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI i `documentation/tech/04-backend.md` zaktualizowane, jeśli zmienia się kontrakt.
+
+---
+
+### BE-411 – [DECYZJA PRODUKTOWA] Zakres historii kontaktów widoczny dla agenta (w tym `notes` i `recordingUrl`)
+
+**Typ:** Feature (bezpieczeństwo/PII)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-363 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-25, z MOB-008; zatwierdzony przez właściciela, decyzja produktowa otwarta)
+**Blokuje:** MOB-013
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W3 (przed MOB-013)
+**Agent:** `backend-dev-expert`
+
+**Opis:** AGENT widzi pełną historię kontaktów każdego klienta w tenancie, razem z `notes` i `recordingUrl`. Do rozstrzygnięcia przez właściciela: co agent może zobaczyć (tylko własne kontakty / kontakty swoich kolejek / cały tenant) oraz czy `notes` i `recordingUrl` są ukryte lub objęte osobnym uprawnieniem. Po decyzji: zredukowany DTO dla AGENT. Aplikacja mobilna już dziś ignoruje te pola.
+
+**Kryteria akceptacji:**
+- [ ] Decyzja właściciela zapisana w tickecie (zakres kontaktów, `notes`, `recordingUrl`)
+- [ ] Dla AGENT odpowiedź historii kontaktów to zredukowany DTO zgodny z decyzją; ADMIN/SUPERVISOR bez zmian
+- [ ] Zakres nie psuje działania aplikacji webowej agenta (karta klienta, dyspozycje)
+- [ ] Dostęp do nagrań (`RECORDING_ACCESS`) bez regresji w audycie
+
+**Testy:** MockMvc: macierz ról × zakres kontaktów; test braku `notes` / `recordingUrl` w odpowiedzi dla AGENT (zależnie od decyzji).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI i `documentation/tech/04-backend.md` zaktualizowane, jeśli zmienia się kontrakt.
+
+---
+
+### BE-412 – [DECYZJA PRODUKTOWA] Fraza wyszukiwania klienta (dane osobowe) w adresie URL i logach
+
+**Typ:** Feature (bezpieczeństwo/PII)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-25, z MOB-008; zatwierdzony przez właściciela, decyzja produktowa otwarta)
+**Blokuje:** MOB-013
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W3 (przed MOB-013)
+**Agent:** `backend-dev-expert` (frontend: `angular-frontend-expert`, jeśli zmieni się kontrakt)
+
+**Opis:** Fraza wyszukiwania (numer telefonu, e-mail, nazwisko) podróżuje w zapytaniu URL (`?q=`), przez co trafia do logów dostępowych proxy i nginx, a backend loguje `q` na poziomie DEBUG. Opcje do wyboru przez właściciela: wyszukiwanie przez `POST` z treścią albo maskowanie `q` w logach nginx i backendu. Niezależnie od wyboru: usunąć `q` z logów DEBUG. Dotyczy także aplikacji webowej.
+
+**Kryteria akceptacji:**
+- [ ] Decyzja właściciela (POST z treścią vs maskowanie logów) zapisana w tickecie
+- [ ] Backend nie loguje wartości `q` na żadnym poziomie, także DEBUG
+- [ ] Wybrana opcja wdrożona w nginx i backendzie; klienci (web i mobile) dostosowani, jeśli kontrakt się zmienia
+- [ ] Dokumentacja wdrożenia opisuje retencję i maskowanie logów dostępowych
+
+**Testy:** Jednostkowe: logowanie bez wartości `q` (przechwycone logi); MVC kontraktu wyszukiwania; sprawdzenie konfiguracji nginx w demo.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI i `documentation/tech/04-backend.md` zaktualizowane, jeśli zmienia się kontrakt.
+
+---
+
+### BE-413 – E-maile klientów: normalizacja do małych liter i porównania bez rozróżniania wielkości
+
+**Typ:** Bug
+**Priorytet:** Must Have (przed MOB-013)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-25, z MOB-008; zatwierdzony przez właściciela)
+**Blokuje:** MOB-013
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W3 (przed MOB-013)
+**Agent:** `backend-dev-expert` + `db-schema-architect` (migracja)
+
+**Opis:** Tworzenie i edycja klienta (`CustomerServiceImpl`) zapisują e-mail tak, jak wpisano, import tylko przycina spacje, a `search_customers` i `CustomerRepository.findByEmail` porównują z rozróżnieniem wielkości liter (`email @> to_jsonb(q)`). Skutek: `Jan.Kowalski@…` nie znajduje `jan.kowalski@…`, a deduplikacja importu po e-mailu rozróżnia wielkość liter. Naprawa: normalizacja do małych liter na każdej ścieżce zapisu (create, update, import, inne), migracja istniejących danych (nowa migracja, numer w dniu realizacji, nie V173, zarezerwowana przez DB-131; `db-schema-architect`), porównania bez rozróżniania wielkości w wyszukiwaniu i deduplikacji. Duplikaty, które po zamianie na małe litery się zlewają, trzeba wykryć i zgłosić (raport), bez cichego scalania.
+
+**Kryteria akceptacji:**
+- [ ] Każda ścieżka zapisu klienta normalizuje e-mail do małych liter (po przycięciu)
+- [ ] Migracja normalizuje istniejące e-maile; nie edytuje zastosowanych migracji; zachowuje RLS i tenant
+- [ ] Migracja wykrywa duplikaty powstające po normalizacji i je raportuje, bez cichego scalania
+- [ ] `search_customers` i `findByEmail` znajdują klienta niezależnie od wielkości liter w zapytaniu
+- [ ] Deduplikacja importu po e-mailu nie rozróżnia wielkości liter
+
+**Testy:** Jednostkowe i integracyjne na prawdziwej bazie: create, update, import, wyszukiwanie, deduplikacja; migracja na danych z duplikatami różniącymi się wielkością liter.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI i `documentation/tech/04-backend.md` zaktualizowane, jeśli zmienia się kontrakt.
 
 ---
 

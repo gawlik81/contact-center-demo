@@ -90,7 +90,7 @@ public class PublicController {
                 .map(row -> new TenantByEmailDto(
                         UUID.fromString(row[0].toString()),
                         row[1].toString(),
-                        Boolean.TRUE.equals(row[2])
+                        Boolean.TRUE.equals(row[2]) // tenant.mobile_app_enabled is NOT NULL (V171)
                 ))
                 .toList();
         boolean superAdminAccount = userService.isSuperAdminEmail(request.email());

@@ -1,5 +1,7 @@
 package com.contactcenter.api.mobiledevice;
 
+import com.contactcenter.domain.exception.MobileAccessDeniedException;
+import com.contactcenter.domain.exception.MobileAccessDeniedException.Code;
 import com.contactcenter.api.GlobalExceptionHandler;
 import com.contactcenter.domain.mobiledevice.MobileDeviceService;
 import com.contactcenter.domain.mobiledevice.MobileDeviceView;
@@ -127,14 +129,14 @@ class AgentMobileDeviceControllerMvcTest {
     @WithMockUser(roles = "AGENT")
     @DisplayName("PUT: 403 z code MOBILE_APP_DISABLED / MOBILE_ROLE_NOT_ALLOWED (BE-407)")
     void forbiddenCarriesStableCode() throws Exception {
-        when(service.register(any())).thenThrow(new com.contactcenter.domain.exception.MobileAccessDeniedException(
-                com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_APP_DISABLED, "x"));
+        when(service.register(any())).thenThrow(new MobileAccessDeniedException(
+                Code.MOBILE_APP_DISABLED, "x"));
         mockMvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MOBILE_APP_DISABLED"));
 
-        doThrow(new com.contactcenter.domain.exception.MobileAccessDeniedException(
-                com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_ROLE_NOT_ALLOWED, "x"))
+        doThrow(new MobileAccessDeniedException(
+                Code.MOBILE_ROLE_NOT_ALLOWED, "x"))
                 .when(service).register(any());
         mockMvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden())
@@ -150,6 +152,17 @@ class AgentMobileDeviceControllerMvcTest {
 
         doThrow(new AccessDeniedException("disabled")).when(service).unregister(TENANT, USER, INSTALLATION);
         mockMvc.perform(delete(URL)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("DELETE: 403 z code MOBILE_ROLE_NOT_ALLOWED (BE-407)")
+    void unregisterForbiddenCarriesRoleCode() throws Exception {
+        doThrow(new MobileAccessDeniedException(Code.MOBILE_ROLE_NOT_ALLOWED, "x"))
+                .when(service).unregister(TENANT, USER, INSTALLATION);
+        mockMvc.perform(delete(URL))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MOBILE_ROLE_NOT_ALLOWED"));
     }
 
     @Test

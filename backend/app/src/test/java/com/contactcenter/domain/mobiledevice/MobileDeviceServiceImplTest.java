@@ -1,5 +1,7 @@
 package com.contactcenter.domain.mobiledevice;
 
+import com.contactcenter.domain.exception.MobileAccessDeniedException;
+import com.contactcenter.domain.exception.MobileAccessDeniedException.Code;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.mobiledevice.AgentMobileDeviceRepository.RevokeResult;
@@ -132,9 +134,9 @@ class MobileDeviceServiceImplTest {
 
         assertThatThrownBy(() -> service.register(command("ANDROID", SID)))
                 .isInstanceOf(AccessDeniedException.class)
-                .isInstanceOfSatisfying(com.contactcenter.domain.exception.MobileAccessDeniedException.class,
+                .isInstanceOfSatisfying(MobileAccessDeniedException.class,
                         e -> assertThat(e.getCode()).isEqualTo(
-                                com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_APP_DISABLED));
+                                Code.MOBILE_APP_DISABLED));
         verify(repository, never()).insert(any(), any());
         verify(repository, never()).revoke(any(), any(), any(), any(), any(), any(), anyBoolean(), any());
     }
@@ -205,9 +207,9 @@ class MobileDeviceServiceImplTest {
         when(repository.findActiveUserRole(TENANT, USER)).thenReturn(Optional.of("SUPERVISOR"));
         assertThatThrownBy(() -> service.register(command("ANDROID", SID)))
                 .isInstanceOf(AccessDeniedException.class)
-                .isInstanceOfSatisfying(com.contactcenter.domain.exception.MobileAccessDeniedException.class,
+                .isInstanceOfSatisfying(MobileAccessDeniedException.class,
                         e -> assertThat(e.getCode()).isEqualTo(
-                                com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_ROLE_NOT_ALLOWED));
+                                Code.MOBILE_ROLE_NOT_ALLOWED));
     }
 
     @Test

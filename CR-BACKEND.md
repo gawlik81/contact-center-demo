@@ -2,6 +2,49 @@
 
 ---
 
+## Review: BE-407 — kody 403 rejestracji urządzenia mobilnego i `mobileAppEnabled` w `tenants-by-email` — 2026-12-25
+
+Zakres: commit ea2f61d9 (`MobileDeviceServiceImpl`, `MobileAccessDeniedException`, `AgentMobileDeviceController`, `PublicController`, `AppUserRepository`, testy, docs, `public-tenant.service.ts`).
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+- **PublicController.java:~85-95 / AppUserRepository.java:~411** Nowe pole nie zmienia zestawu organizacji (kolumna dodana tylko do SELECT, filtry `is_active`/`is_deleted`/`status='ACTIVE'` bez zmian), nieznany e-mail nadal daje 200 + `[]` i `superAdminAccount=false`, jedno zapytanie jak dotąd (brak nowego sygnału czasowego). Flaga jest ujawniana wyłącznie osobie znającej adres z aktywnym kontem w danym tenancie, więc nie ułatwia wyliczania kont. `GET /api/public/tenants` bez flagi (rekord `TenantDto` bez pola). Ocena: akceptowalne, kryterium „nie ujawnia więcej" spełnione. Rezydualne: ustawienie tenanta jest widoczne bez uwierzytelnienia dla każdego, kto zna e-mail; ryzyko niskie, warto odnotować w ocenie ticketu.
+- **Nie zweryfikowano** (poza diffem): czy `POST /api/public/tenants-by-email` ma limit żądań na IP. W `src/main` nie znalazłem śladu rate-limitu na tej ścieżce (grep po `tenants-by-email` trafia tylko w kontroler). To problem istniejący wcześniej, nie z tego PR; jeśli limit jest w filtrze po prefiksie `/api/public/`, bez uwag.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Publiczny endpoint bez zmian ścieżki, więc `SecurityConfig` i `PublicPathsConfig` nie wymagają zmian; `PublicPathsSecurityConsistencyMvcTest` zielony. Zapytanie natywne czyta `tenant` bez `TenantContext` jak dotychczas (brak zmiany ryzyka RLS).
+
+### 🔧 Improvements & Suggestions
+- **PublicControllerTenantsByEmailMvcTest.java (`publicListHasNoFlag`)** Test sprawdza tylko status 200 przy pustej liście, więc nie dowodzi, że `GET /tenants` nie niesie flagi (przejdzie także po dodaniu pola). Zwróć jeden tenant i dodaj `jsonPath("$[0].mobileAppEnabled").doesNotExist()`.
+- **AgentMobileDeviceControllerMvcTest.java:146-153 (`unregister`)** `DELETE` z `MOBILE_ROLE_NOT_ALLOWED` nie jest pokryty testem MVC ani kontraktowo opisany w OpenAPI (opis 403 jest tylko na `PUT`). Zmiana jest akceptowalna (`unregister` woła `requireActiveAgent`, klient dostaje stabilny kod zamiast gołego 403; `@PreAuthorize("hasRole('AGENT')")` odrzuca inne role wcześniej, bez `code`, więc kod pojawia się tylko dla konta z rolą AGENT w JWT, a w bazie nie-agenta lub nieaktywnego, co jest rzadkie). Dodaj do `unregister()` wariant z `MobileAccessDeniedException` i jedno zdanie w `@Operation` DELETE.
+- **Testy (AgentMobileDeviceControllerMvcTest.java:~126, MobileDeviceServiceImplTest.java:~134,~207)** W pełni kwalifikowane nazwy `com.contactcenter.domain.exception.MobileAccessDeniedException(.Code)` zamiast importów; zamień na importy (czytelność).
+- **PublicController.java:~90** `Boolean.TRUE.equals(row[2])` po cichu mapuje `null` na `false`; kolumna jest NOT NULL (test integracyjny to pokrywa), więc OK, ale komentarz „fail-closed" wyjaśniłby intencję.
+- **public-tenant.service.ts:12** Inline `PublicTenant & { mobileAppEnabled?: boolean }` lepiej wydzielić do nazwanego interfejsu (`PublicTenantByEmail`), gdy front zacznie pole czytać.
+
+### ✅ Positive Observations
+- Mapowanie 403 w `GlobalExceptionHandler.handleMobileAccessDenied` (linia ~209) zwraca ProblemDetail z `code` i stałym, nieinformacyjnym `detail`; nowy kod trafia przez istniejący handler bez zmian. Kody Voice (`MobileVoiceTokenService`, 12 testów) niezmienione.
+- Integracyjny test na prawdziwym PostgreSQL dowodzi niezmienności zestawu organizacji po odwróceniu flagi i niezmienności filtrów (tenant SUSPENDED, użytkownik nieaktywny/usunięty, nieznany e-mail).
+- `DISTINCT` z dodatkową kolumną boolean i `ORDER BY t.name` poprawne (kolumna funkcyjnie zależna od `tenant_id`, brak zdublowanych wierszy).
+- Wyjątek dziedziczy po `AccessDeniedException`, więc dotychczasowi konsumenci i testy `isInstanceOf(AccessDeniedException)` działają.
+
+### Weryfikacja
+Uruchomione: `PublicControllerTenantsByEmailMvcTest`, `TenantsByEmailMobileFlagIntegrationTest`, `AgentMobileDeviceControllerMvcTest`, `MobileDeviceServiceImplTest`, `MobileVoiceTokenServiceTest`, `PublicPathsSecurityConsistencyMvcTest`, `IllegalArgumentContractTest` — 76 testów, 0 błędów. Front: `npx tsc -p tsconfig.app.json --noEmit` zgłasza tylko brak wygenerowanego `environments/version` (istniejące, niezwiązane); zmiana pola opcjonalnego nie wprowadza błędów.
+
+### Summary
+⭐⭐⭐⭐½ (4,5/5) — ZATWIERDZONE, bez blokerów; poprawna, minimalna zmiana z dobrym testem na prawdziwej bazie, do dopracowania tylko słaby test `GET /tenants` i brak testu `DELETE` z kodem.
+
+### Poprawki po review (2026-12-25)
+- `publicListHasNoFlag`: stub zwraca organizację, asercja `$[0].mobileAppEnabled` nie istnieje.
+- `DELETE` urządzenia: test MVC 403 z `MOBILE_ROLE_NOT_ALLOWED` oraz `@ApiResponse` 403 w OpenAPI.
+- Testy importują `MobileAccessDeniedException` i `Code` zamiast nazw kwalifikowanych.
+- `PublicController`: komentarz, że `tenant.mobile_app_enabled` jest NOT NULL (V171).
+- `public-tenant.service.ts`: nazwany interfejs `TenantByEmail` (pole opcjonalne, nieużywane).
+- Punkt o braku osobnego limitu żądań `tenants-by-email` (istniejący) trafia do osobnego ticketu; bez zmian.
+
+---
+
 ## Review: EPIC-21 — Retry i callback w kampaniach wychodzących — 2026-05-08
 
 **Branch:** EPIC-21  

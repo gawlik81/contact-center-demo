@@ -74,8 +74,12 @@ class PublicControllerTenantsByEmailMvcTest {
     @Test
     @DisplayName("GET /tenants nadal bez flagi (brak globalnego ujawnienia ustawien)")
     void publicListHasNoFlag() throws Exception {
-        when(tenantService.getActiveTenants()).thenReturn(List.of());
+        com.contactcenter.domain.tenant.Tenant t = com.contactcenter.domain.tenant.Tenant.builder()
+                .id(ON).name("Alfa").build();
+        when(tenantService.getActiveTenants()).thenReturn(List.of(t));
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/tenants"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Alfa"))
+                .andExpect(jsonPath("$[0].mobileAppEnabled").doesNotExist());
     }
 }

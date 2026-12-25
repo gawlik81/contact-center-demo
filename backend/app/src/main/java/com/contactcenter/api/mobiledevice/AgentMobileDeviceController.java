@@ -72,7 +72,10 @@ public class AgentMobileDeviceController {
     @Operation(summary = "Wyrejestruj własne urządzenie mobilne",
             description = "Unieważnia urządzenie bieżącego agenta o tym installationId i przełącza kanał głosowy na WEB. "
                     + "Idempotentne (204 także gdy urządzenia nie ma); cudzego urządzenia nie da się wyrejestrować.",
-            responses = {@ApiResponse(responseCode = "204", description = "Urządzenie wyrejestrowane lub nie istniało")})
+            responses = {
+                    @ApiResponse(responseCode = "204", description = "Urządzenie wyrejestrowane lub nie istniało"),
+                    @ApiResponse(responseCode = "403", description = "ProblemDetail z polem code: "
+                            + "MOBILE_ROLE_NOT_ALLOWED (konto nie jest aktywnym agentem tenanta)")})
     public ResponseEntity<Void> unregister(@PathVariable UUID installationId) {
         mobileDeviceService.unregister(TenantContext.getTenantId(), TenantContext.getUserId(), installationId);
         return ResponseEntity.noContent().build();

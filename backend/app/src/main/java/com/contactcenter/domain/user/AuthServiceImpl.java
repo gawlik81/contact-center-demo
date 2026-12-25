@@ -99,14 +99,14 @@ class AuthServiceImpl implements AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private MobileDeviceRevoker mobileDeviceRevoker;
 
+    /** BE-406 (review M2): the largest accepted grace window. */
+    static final java.time.Duration MAX_ROTATION_GRACE = java.time.Duration.ofMinutes(10);
+
     /**
      * BE-406: how long after a rotation the just-rotated token still returns the SAME successor (the response was
      * lost). {@code 0} switches the grace off. Field injection with a default, like {@link #mobileDeviceRevoker}, so
      * the constructor (and every hand-built instance in tests) stays unchanged.
      */
-    /** BE-406 (review M2): the largest accepted grace window. */
-    static final java.time.Duration MAX_ROTATION_GRACE = java.time.Duration.ofMinutes(10);
-
     private java.time.Duration rotationGrace = java.time.Duration.ofSeconds(60);
 
     /**

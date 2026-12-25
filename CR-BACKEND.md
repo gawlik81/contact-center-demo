@@ -10412,3 +10412,18 @@ _None identified._ Verified points:
 - T1: deterministyczny test wyścigu (niezatwierdzony claim w osobnym połączeniu, refresh blokuje się, po commicie zwraca następcę zwycięzcy). T2: test z prawdziwym `authService.logout`.
 - Cleanup: dwa testy `RefreshTokenCleanupJobIntegrationTest` dla self-FK `replaced_by_id` (usunięcie pary w jednym przebiegu, SET NULL po usunięciu samego następcy).
 - S2: w `DEPLOYMENT.md` zalecenie alertu na `auth.refresh.grace.hit`.
+
+#### Re-review (BE-406, commit c457a511) - 2026-12-25
+
+Scope: `git diff fea5a908..HEAD`. Tests: `RefreshRotationGraceIntegrationTest` (13), `AuthServiceTest` (60), `RefreshTokenCleanupJobIntegrationTest` (6): all green.
+
+**Verdict: APPROVE, score 5/5 (only cosmetic/optional notes left).**
+
+- **M1 fixed.** Migration is now `V173__refresh_token_rotation_grace.sql` (latest applied V172, so no gap, no checksum issue since V174 never shipped); no `V174` reference remains in code, docs or tests (only historical text in this file). Merge-time note: DB-131 must take a number >= V174 and its TASKS reservation text must be corrected (coordinator says it is in the docs commit); re-check the live migration list on rebase.
+- **S1 fixed.** `log.warn("[Auth] Nieznany refresh token")` with no value; `maskToken` deleted (no other callers). Metric still counts `UNKNOWN_TOKEN`.
+- **M2 fixed.** `setRotationGraceSpec` fails with `IllegalStateException` on garbage, negative and > 10 min (`MAX_ROTATION_GRACE`); the message does not echo the raw spec except the parsed duration. Test covers `-1, PT-5S, -PT1S, 601, PT11M, P1D, abc, 60s, 1.5` plus boundaries `600`, `PT10M`, ` 0 `. Nit: the constant was inserted between the original Javadoc ("how long after a rotation...") and the `rotationGrace` field, so that Javadoc now sits on `MAX_ROTATION_GRACE`; move the constant above the Javadoc.
+- **A1 fixed.** `RefreshToken.isValid(Instant)` used with the injected clock in the refresh entry check and in `findGraceSuccessor`.
+- **T1 holds, not flaky.** The test holds an uncommitted claim on a separate superuser connection, starts the real refresh in a thread, sleeps 1.5 s, asserts it is not done, inserts the successor and links it, commits, then waits up to 20 s. Under load the worst case is that the thread has not reached the lock yet by 1.5 s, in which case the "not done" assertion still passes and after commit the thread reads the committed state (grace path) with the same result: a slow machine cannot produce a false failure, only a weaker proof of the blocking. Optional hardening: poll `pg_stat_activity` (`wait_event_type = 'Lock'`) for the restricted role instead of a fixed sleep, so the blocking is proven rather than assumed. Pool sizes (superuser 3, restricted 8) are sufficient; `pool.shutdownNow()` and try-with-resources release the connection.
+- **T2 done.** Real `authService.logout` ends the grace for both the old token and the successor, without new rows. (Session-limit and reset paths are still only argued, acceptable.)
+- **Cleanup self-FK tests added** (pair deleted together; only successor deleted sets `replaced_by_id` NULL and keeps the predecessor): both pass.
+- **Docs:** DEPLOYMENT.md and application.yml state the 10 min cap and startup failure; alert advice on `auth.refresh.grace.hit` added.

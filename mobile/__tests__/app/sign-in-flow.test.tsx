@@ -12,6 +12,7 @@ import i18n from '@/shared/i18n';
 import { FakeServer, PROBLEMS, noContent, ok, problem } from '../support/fake-server';
 import { secureStoreValues } from '../support/secure-store';
 import { findSignedInHome, openTab } from '../support/tabs';
+import { ME } from '../support/live';
 import { accessToken, refreshToken } from '../support/tokens';
 
 jest.mock('@/services/auth/session', () =>
@@ -36,7 +37,7 @@ beforeEach(async () => {
   await act(() => i18n.changeLanguage('pl'));
   server
     .on('GET /api/public/mobile/config', ok(CONFIG))
-    .on('GET /api/users/me', ok({ firstName: 'Anna', lastName: 'Nowak' }))
+    .on('GET /api/users/me', ok(ME))
     .on('POST /api/auth/logout', noContent());
 });
 

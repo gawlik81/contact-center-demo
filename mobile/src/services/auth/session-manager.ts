@@ -131,6 +131,7 @@ export class SessionManager {
 
   private state: SessionState = { kind: 'restoring' };
   private readonly listeners = new Set<() => void>();
+  private readonly tokenListeners = new Set<() => void>();
   private tokens: Tokens | null = null;
   private refreshFlight: Promise<string> | null = null;
   private restoreFlight: Promise<void> | null = null;
@@ -193,6 +194,17 @@ export class SessionManager {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  };
+
+  /**
+   * Called after every refresh that gave a signed-in session a new access token (the STOMP client
+   * of MOB-007 reconnects with it). Not called for sign-in, a pending result or a session end.
+   */
+  onTokenRefreshed = (listener: () => void): (() => void) => {
+    this.tokenListeners.add(listener);
+    return () => {
+      this.tokenListeners.delete(listener);
     };
   };
 
@@ -502,9 +514,19 @@ export class SessionManager {
       throw new IncompleteSessionError();
     }
     await this.persist(tokens.refresh, generation);
+    const renewed = this.state.kind === 'signedIn';
     this.tokens = tokens;
     if (this.state.kind !== 'signedIn' || !sameUser(this.state.user, user)) {
       this.setState({ kind: 'signedIn', user });
+    }
+    if (renewed) {
+      for (const listener of [...this.tokenListeners]) {
+        try {
+          listener();
+        } catch {
+          // A listener's failure must not fail the refresh of every caller.
+        }
+      }
     }
     return tokens.access;
   }

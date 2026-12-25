@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { session, useSession } from '@/features/auth/use-session';
+import { startLiveStatus } from '@/features/status/agent-status';
 import type { SessionState } from '@/services/auth';
 import { headerOptions, useThemeColors } from '@/shared/ui';
 
@@ -35,6 +36,10 @@ export default function RootLayout() {
   useEffect(() => {
     void session.restore();
   }, []);
+
+  // The live connection (`/ws-native`) and the agent status follow the session and the app state
+  // by themselves (MOB-007): connected only while signed in and in the foreground.
+  useEffect(() => startLiveStatus(), []);
 
   return (
     <SafeAreaProvider>

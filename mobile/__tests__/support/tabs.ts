@@ -19,7 +19,7 @@ export function tabButton(name: TabName) {
 
 /** The signed-in agent has landed: the Status tab (first tab, `/`) is on screen. */
 export async function findSignedInHome(): Promise<void> {
-  await screen.findByTestId('status-placeholder');
+  await screen.findByTestId('status-screen');
 }
 
 /** Presses a bottom tab. */

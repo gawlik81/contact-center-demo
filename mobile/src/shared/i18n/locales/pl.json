@@ -23,8 +23,31 @@
     "account": "Konto"
   },
   "status": {
-    "placeholderTitle": "Zmiana statusu będzie tutaj",
-    "placeholderText": "Wkrótce ustawisz tu status pracy i zobaczysz zdarzenia na żywo. Na razie zmieniaj status w aplikacji web."
+    "label": {
+      "AVAILABLE": "Dostępny",
+      "BUSY": "Zajęty",
+      "BREAK": "Przerwa",
+      "AFTER_CONTACT": "Po kontakcie",
+      "OFFLINE": "Offline"
+    },
+    "current": "Twój status",
+    "since": "od {{time}}",
+    "currentA11y": "Twój status: {{status}}, od {{time}}, {{duration}}",
+    "durationUnderMinute": "poniżej minuty",
+    "durationMinutes": "{{minutes}} min",
+    "durationHours": "{{hours}} godz. {{minutes}} min",
+    "changeHeading": "Zmień status",
+    "changing": "Zmieniam status",
+    "changeFailed": "Nie udało się zmienić statusu. Spróbuj ponownie.",
+    "changed": "Status zmieniony na: {{status}}",
+    "loading": "Wczytuję status",
+    "loadFailed": "Nie udało się pobrać statusu. Sprawdź połączenie i spróbuj ponownie.",
+    "retry": "Spróbuj ponownie",
+    "autoOfflineTitle": "Zmieniono Twój status na Offline",
+    "autoOfflineBody": "Utracono połączenie z serwerem na zbyt długo, więc nie otrzymujesz nowych kontaktów. Gdy będziesz gotowy do pracy, ustaw status Dostępny.",
+    "autoOfflineBodyUnknown": "Status Offline ustawiono, gdy połączenie z serwerem było niestabilne lub z innego miejsca (np. z aplikacji web), więc nie otrzymujesz nowych kontaktów. Gdy będziesz gotowy do pracy, ustaw status Dostępny.",
+    "autoOfflineAction": "Ustaw status Dostępny",
+    "foregroundOnly": "Serwer widzi Cię jako obecnego, gdy aplikacja jest otwarta. Po około półtorej minuty w tle (bez otwartej aplikacji web) ustawi Ci status Offline."
   },
   "customers": {
     "placeholderTitle": "Wyszukiwanie klientów będzie tutaj",
@@ -151,5 +174,13 @@
     "sessionExpired": "Sesja wygasła. Zaloguj się ponownie.",
     "mobileAppDisabled": "Aplikacja mobilna została wyłączona przez administratora.",
     "unexpected": "Coś poszło nie tak. Spróbuj ponownie."
+  },
+  "ws": {
+    "connected": "Połączono na żywo",
+    "connecting": "Łączę na żywo",
+    "reconnecting": "Łączę ponownie. Status może być chwilowo nieaktualny.",
+    "forbidden": "Serwer odrzucił połączenie na żywo. Spróbuj ponownie, a jeśli to się powtarza, skontaktuj się z administratorem.",
+    "sessionExpired": "Nie udało się odnowić połączenia na żywo. Spróbuj ponownie.",
+    "retry": "Połącz ponownie"
   }
 }

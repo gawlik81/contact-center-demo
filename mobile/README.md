@@ -36,8 +36,9 @@ src/app/                   ekrany i nawigacja (expo-router): logowanie, sesja, +
 src/app/(tabs)/            po zalogowaniu: dolne zakładki Status (index, `/`), Klienci (customers/, własny Stack), Konto (account)
 src/features/              logika ekranów (connection; dalej auth, status, calls…)
 src/services/api/          klient HTTP, ProblemDetail, typowane błędy
+src/services/realtime/     STOMP na `/ws-native` (MOB-007): połączenie na żywo, ping obecności, kody błędów
 src/services/voice/        interfejs VoiceClient + mock
-src/shared/{config,i18n,models,ui}/
+src/shared/{config,i18n,models,time,ui}/
 __tests__/                 Jest + React Native Testing Library
 ```
 
@@ -103,7 +104,8 @@ się błędem.
 ## CI (GitHub Actions)
 
 `.github/workflows/ci.yml` (MOB-005). Joby mobilne startują tylko wtedy, gdy push lub PR zmienia `mobile/**`
-(poza plikami `*.md`) albo sam `ci.yml`. Decyduje job `changes`: `git diff` od pierwszego rodzica commitu merge PR
+(poza plikami `*.md`), backendowe goldeny zdarzeń WebSocket
+(`backend/app/src/test/resources/golden/websocket/*.json`, czytane przez `__tests__/contract`) albo sam `ci.yml`. Decyduje job `changes`: `git diff` od pierwszego rodzica commitu merge PR
 (baza, na którą PR jest scalany) albo od poprzedniego stanu gałęzi przy pushu; gdy bazy nie da się ustalić, startuje
 wszystko. Joby Backend i Frontend działają jak wcześniej, bez filtra. Workflow ma uprawnienia tylko `contents: read`,
 a przy PR nowszy przebieg anuluje starszy (pushe do `develop`/`main` zawsze kończą się do końca).
@@ -193,6 +195,26 @@ widzą. Przed MOB-020:
 - Hermes nie ma `Intl.PluralRules`, więc formy liczby mnogiej (pl/uk) daje polyfill `@formatjs/intl-pluralrules`
   (`src/shared/i18n/plural-rules.ts`).
 - `console.*` jest zakazane (ESLint `no-console`), bo tokeny, hasła i kody nie mogą trafić do logcat.
+
+## Status i połączenie na żywo (MOB-007)
+
+- Status agenta czyta `GET /api/users/me` przy zalogowaniu, przy każdym (ponownym) połączeniu na żywo, po powrocie
+  z tła i co 60 s na pierwszym planie. Zmiana idzie przez `PATCH /api/users/me/status` i pokazuje się dopiero po
+  akceptacji serwera (bez stanu optymistycznego, jak w web). Do wyboru jest pięć statusów, jak w przełączniku web.
+  Inaczej niż web aplikacja nigdy sama nie ustawia „Dostępny” przy starcie (przed MOB-010 telefon nie odbiera połączeń).
+- Zdarzenia `AGENT_STATUS_CHANGED` (także z web lub od supervisora) są stosowane na żywo. Starsze od pokazanego
+  (`statusSince`) są pomijane. `OFFLINE` z powodem `PRESENCE_TIMEOUT` pokazuje wyjaśnienie i przycisk „Ustaw status Dostępny”.
+- Połączenie: `@stomp/stompjs` (ten sam co w web, czysty JS) na `ws(s)://<API>/ws-native` z pełnym access tokenem
+  w `CONNECT` (nigdy z niedokończonym logowaniem). Subskrypcja tylko `/topic/user/{id}/events`. `SEND /app/ping`
+  co 30 s, ponowienia z backoffem 1–30 s z jitterem. W tle, po wylogowaniu i po końcu sesji gniazdo jest zamykane,
+  a na pierwszym planie otwierane od nowa. Nowy access token (refresh przez REST) od razu podmienia połączenie.
+  `WS_TOKEN_*` daje jeden refresh przez menedżera sesji. Odmowę odświeżenia obsługuje menedżer (wylogowanie MOB-006).
+- Obecność działa jak w web tylko na pierwszym planie: po ok. 90 s w tle serwer ustawia `OFFLINE`
+  (`PRESENCE_TIMEOUT`), chyba że agent ma otwartą aplikację web. Obecność telefonu bez WebSocketu
+  (`last_seen_at`) dojdzie z BE-358/MOB-010.
+- Origin połączenia RN wyprowadza z adresu API, więc ten adres musi być w `WEBSOCKET_ALLOWED_ORIGINS` backendu.
+- Hermes może nie mieć `TextDecoder`, którego potrzebuje stompjs. Brakujące `TextEncoder`/`TextDecoder` instaluje
+  `src/services/realtime/text-codec.ts` (tylko UTF-8 i nigdy w miejsce natywnych).
 
 ## Znane ryzyka zależności (`npm audit`, 2026-12-24, Expo 58)
 

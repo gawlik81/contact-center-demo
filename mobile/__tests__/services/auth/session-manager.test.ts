@@ -347,6 +347,33 @@ describe('signed-in requests and refresh', () => {
     expect(s.server.calls('POST /api/auth/refresh')).toHaveLength(1);
   });
 
+  it('tells token listeners about a refresh of a signed-in session, not about the sign-in', async () => {
+    const s = setup();
+    const refreshed = jest.fn();
+    const throwing = jest.fn(() => {
+      throw new Error('listener bug');
+    });
+    s.manager.onTokenRefreshed(throwing);
+    const unsubscribe = s.manager.onTokenRefreshed(refreshed);
+    await signedIn(s);
+    expect(refreshed).not.toHaveBeenCalled();
+
+    const rotated = { accessToken: accessToken(), refreshToken: refreshToken() };
+    s.server.once('POST /api/auth/refresh', ok(rotated));
+    // A failing listener does not fail the refresh.
+    await expect(s.manager.refreshSession()).resolves.toBe(rotated.accessToken);
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    expect(throwing).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    s.server.once(
+      'POST /api/auth/refresh',
+      ok({ accessToken: accessToken(), refreshToken: refreshToken() }),
+    );
+    await s.manager.refreshSession();
+    expect(refreshed).toHaveBeenCalledTimes(1);
+  });
+
   it('parallel 401s cause exactly one refresh, and all requests are retried with its token', async () => {
     const s = setup();
     await signedIn(s);

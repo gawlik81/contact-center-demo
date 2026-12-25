@@ -72,8 +72,9 @@ jobs:
         run: npm run build:prod
 
   # ---------------------------------------------------------------------------------------------
-  # Mobile app (mobile/, EPIC-36, MOB-005). Runs only when mobile/** (without *.md) or this
-  # workflow changes; the backend and frontend jobs above are not filtered. Branch protection
+  # Mobile app (mobile/, EPIC-36, MOB-005). Runs only when mobile/** (without *.md), the
+  # WebSocket event goldens the mobile contract tests read (MOB-007) or this workflow change; the
+  # backend and frontend jobs above are not filtered. Branch protection
   # requires "Mobile (gate)", which also passes when the mobile jobs were skipped.
   # ---------------------------------------------------------------------------------------------
   changes:
@@ -100,9 +101,11 @@ jobs:
             echo "mobile=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Markdown under mobile/ (README, notes) does not need the mobile jobs.
+          # Markdown under mobile/ (README, notes) does not need the mobile jobs; the WebSocket
+          # goldens do (mobile/__tests__/contract reads them).
           matched="$(git diff --name-only "$base" "$GITHUB_SHA" \
-            | grep -E '^(mobile/|\.github/workflows/ci\.yml$)' | grep -vE '^mobile/.*\.md$' || true)"
+            | grep -E '^(mobile/|backend/app/src/test/resources/golden/websocket/.*\.json$|\.github/workflows/ci\.yml$)' \
+            | grep -vE '^mobile/.*\.md$' || true)"
           if [ -n "$matched" ]; then
             echo "Mobile changes:"; head -20 <<< "$matched"
             echo "mobile=true" >> "$GITHUB_OUTPUT"

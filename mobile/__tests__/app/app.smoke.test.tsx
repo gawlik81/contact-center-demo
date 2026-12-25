@@ -13,6 +13,7 @@ import { LANGUAGE_KEY } from '@/shared/i18n/language-store';
 import { FakeServer, PROBLEMS, networkDown, ok, problem } from '../support/fake-server';
 import { secureStoreValues } from '../support/secure-store';
 import { TABS, findSignedInHome, openTab, tabButton } from '../support/tabs';
+import { ME } from '../support/live';
 import { accessToken, refreshToken } from '../support/tokens';
 
 // The real route files under src/app.
@@ -67,7 +68,7 @@ function storedSession() {
   secureStoreValues().set(REFRESH_TOKEN_KEY, 'stored-refresh');
   server
     .on('POST /api/auth/refresh', ok({ accessToken: accessToken(), refreshToken: refreshToken() }))
-    .on('GET /api/users/me', ok({ firstName: 'Anna', lastName: 'Nowak' }));
+    .on('GET /api/users/me', ok(ME));
 }
 
 describe('app smoke', () => {
@@ -102,7 +103,8 @@ describe('app smoke', () => {
     // The tab header names the screen; the root stack header stays hidden (one header only).
     expect(screen.getByRole('heading', { name: 'Status' })).toBeOnTheScreen();
     expect(nativeHeaderTitles()).toEqual([]);
-    expect(screen.getByText('Zmiana statusu będzie tutaj')).toBeOnTheScreen();
+    // The status is read on sign-in (MOB-007).
+    expect(await screen.findByTestId('current-status')).toBeOnTheScreen();
     // The bar grows with the label (Material 3: 80 dp at font scale 1, label scale capped at 1.5),
     // so a large system font does not clip the labels.
     const fontScale = Math.min(Dimensions.get('window').fontScale, 1.5);
@@ -187,7 +189,7 @@ describe('app smoke', () => {
         'POST /api/auth/refresh',
         ok({ accessToken: accessToken(), refreshToken: refreshToken() }),
       )
-      .on('GET /api/users/me', ok({ firstName: 'Anna', lastName: 'Nowak' }))
+      .on('GET /api/users/me', ok(ME))
       .on('GET /api/public/mobile/config', ok(CONFIG));
 
     await renderRouter(APP_DIR, { initialUrl: '/' });

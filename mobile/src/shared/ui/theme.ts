@@ -36,6 +36,9 @@ export interface ThemeColors {
   /** Logo, brand palette (sign-in): never for buttons, states or text. */
   logoBrandStem: string;
   brandOrange: string;
+  /** Time / AHT colour; also the "after contact" status (DESIGN.md `time`, `time-soft`). */
+  time: string;
+  timeSoft: string;
 }
 
 const light: ThemeColors = {
@@ -65,6 +68,8 @@ const light: ThemeColors = {
   logoChevron: '#3772BB',
   logoBrandStem: '#0C2A36',
   brandOrange: '#F25C05',
+  time: '#5740A1',
+  timeSoft: '#EEECFF',
 };
 
 const dark: ThemeColors = {
@@ -94,6 +99,8 @@ const dark: ThemeColors = {
   logoChevron: '#64A1EE',
   logoBrandStem: '#FFFFFF',
   brandOrange: '#F25C05',
+  time: '#C3B9FF',
+  timeSoft: '#2E274E',
 };
 
 /** 4 dp steps (DESIGN.md spacing). */

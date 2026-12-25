@@ -18,6 +18,7 @@ import {
   noContent,
   ok,
   problem,
+  rotatingRefresh,
 } from '../../support/fake-server';
 import { hangingResponse } from '../../support/fetch-mock';
 import { accessToken, refreshToken } from '../../support/tokens';
@@ -723,27 +724,54 @@ describe('sign-out', () => {
 });
 
 describe('lost and unreadable refresh answers (CR M1)', () => {
-  it('server rotated, answer lost -> the retry gets 401 and the session ends (current behaviour)', async () => {
-    // Pins TODAY's behaviour: the backend has no rotation grace window, so a retry with the token
-    // the server already rotated is refused. BE-406 (rotation grace window, before MOB-010):
-    // when it lands this test changes to "the retry gets the same successor and the session
-    // stays".
+  it('server rotated, answer lost -> the retry gets the same successor and the session stays (BE-406 grace)', async () => {
+    // The backend answers a replay of the just-rotated token within its grace window with the SAME successor,
+    // so a lost answer no longer signs the agent out.
     const s = setup();
     const tokens = await signedIn(s);
-    let rotated = false;
-    s.server.on('GET /api/a', problem(401)).on('POST /api/auth/refresh', (request) => {
-      if (!rotated) {
-        rotated = true; // the server processed it...
-        return networkDown()(); // ...but the answer never arrived
-      }
-      expect(s.server.json(request)).toEqual({ refreshToken: tokens.refreshToken });
-      return problem(401, PROBLEMS.invalidToken)();
-    });
+    const refresh = rotatingRefresh({ loseAnswerOf: 1 });
+    let authorized = false;
+    s.server
+      .on('GET /api/a', (request) =>
+        authorized || bearerOf(request) !== `Bearer ${tokens.accessToken}`
+          ? ok('a')()
+          : problem(401)(),
+      )
+      .on('POST /api/auth/refresh', (request) => {
+        const answer = refresh.handler(request);
+        if (!(answer instanceof Error)) authorized = true;
+        return answer;
+      });
+
+    await expect(s.manager.client.get('/api/a')).resolves.toBeDefined();
+    await s.manager.settled();
+
+    expect(s.server.calls('POST /api/auth/refresh')).toHaveLength(2);
+    // both calls presented the SAME (old) token: the retry did not use anything else
+    expect(s.server.calls('POST /api/auth/refresh').map((r) => s.server.json(r))).toEqual([
+      { refreshToken: tokens.refreshToken },
+      { refreshToken: tokens.refreshToken },
+    ]);
+    expect(refresh.rotations()).toBe(1);
+    expect(s.manager.getState().kind).not.toBe('signedOut');
+    expect(s.store.value).not.toBeNull();
+    expect(s.store.value).not.toBe(tokens.refreshToken);
+  });
+
+  it('server rotated, answer lost, backend WITHOUT grace -> the retry gets 401 and the session ends', async () => {
+    // What an older backend does (and what a retry after the window does): kept as the contrast of the test above.
+    const s = setup();
+    const tokens = await signedIn(s);
+    const refresh = rotatingRefresh({ graceWindow: false, loseAnswerOf: 1 });
+    s.server.on('GET /api/a', problem(401)).on('POST /api/auth/refresh', refresh.handler);
 
     await expect(s.manager.client.get('/api/a')).rejects.toBeInstanceOf(SessionEndedError);
     await s.manager.settled();
 
     expect(s.server.calls('POST /api/auth/refresh')).toHaveLength(2);
+    expect(s.server.json(s.server.calls('POST /api/auth/refresh')[1]!)).toEqual({
+      refreshToken: tokens.refreshToken,
+    });
     expect(s.manager.getState()).toEqual({ kind: 'signedOut', notice: 'sessionExpired' });
     expect(s.store.value).toBeNull();
   });

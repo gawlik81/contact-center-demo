@@ -73,6 +73,14 @@ public class RefreshToken {
     @Column(name = "is_revoked", nullable = false)
     private boolean revoked;
 
+    /** BE-406 (V174): when this row was rotated into {@link #replacedById}; null = never rotated (e.g. revoked by logout). */
+    @Column(name = "rotated_at")
+    private Instant rotatedAt;
+
+    /** BE-406 (V174): successor issued by the rotation of this row (same successor is returned within the grace window). */
+    @Column(name = "replaced_by_id")
+    private UUID replacedById;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

@@ -89,6 +89,7 @@ class AuthServiceLastLoginTest {
         when(tenantService.findTenantEntity(TENANT_ID))
                 .thenReturn(Optional.of(Tenant.builder().id(TENANT_ID).name("T").build()));
         when(refreshTokenRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        org.mockito.Mockito.lenient().when(refreshTokenRepository.claimForRotation(any(), any())).thenReturn(1); // BE-406
         when(appUserRepository.updateLastLoginAt(any(), any(), any())).thenReturn(1);
     }
 

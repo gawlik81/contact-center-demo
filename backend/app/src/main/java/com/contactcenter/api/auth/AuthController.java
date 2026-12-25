@@ -90,7 +90,11 @@ public class AuthController {
     @Operation(
         summary = "Odświeżenie tokenów (token rotation)",
         description = "Wymienia refresh token na nową parę access/refresh tokenów. " +
-                      "Stary refresh token jest natychmiast unieważniany.",
+                      "Stary refresh token jest natychmiast unieważniany. Okno tolerancji (BE-406, domyślnie 60 s, " +
+                      "auth.refresh.rotation-grace): jeśli odpowiedź zginęła, ponowienie ze świeżo obróconym tokenem w tym " +
+                      "oknie zwraca TEGO SAMEGO następcę (ten sam refresh token, nowy access token), bez drugiej rotacji i " +
+                      "bez przedłużania jego ważności. Po oknie, albo gdy rodzina została unieważniona (wylogowanie, reset " +
+                      "hasła/MFA, dezaktywacja, wyłączenie aplikacji mobilnej), odpowiedź to 401 jak zwykle.",
         responses = {
             @ApiResponse(responseCode = "200", description = "Tokeny odświeżone"),
             @ApiResponse(responseCode = "401", description = "Nieprawidłowy lub wygasły refresh token")

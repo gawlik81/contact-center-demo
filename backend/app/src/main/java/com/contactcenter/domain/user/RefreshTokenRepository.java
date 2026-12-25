@@ -68,6 +68,29 @@ interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID> {
             + "OR (rt.revoked = true AND rt.createdAt < :cutoff)")
     int deleteExpiredAndRevoked(@Param("cutoff") Instant cutoff);
 
+    /**
+     * BE-406: atomically claims a still-active row for rotation (revoked + {@code rotated_at}). The UPDATE takes the row
+     * lock, so of two concurrent rotations of the same token exactly one gets 1; the other waits for the commit of the
+     * first and gets 0 (READ COMMITTED re-evaluates the predicate). No clearAutomatically: the caller's entities stay.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE RefreshToken rt SET rt.revoked = true, rt.rotatedAt = :now WHERE rt.id = :id AND rt.revoked = false")
+    int claimForRotation(@Param("id") UUID id, @Param("now") Instant now);
+
+    /** BE-406: links the claimed row to its successor (flushes the pending INSERT of the successor first). */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE RefreshToken rt SET rt.replacedById = :successorId WHERE rt.id = :id")
+    int linkSuccessor(@Param("id") UUID id, @Param("successorId") UUID successorId);
+
+    /**
+     * BE-406: the successor of a row that was ROTATED (not merely revoked) at or after {@code notBefore}; empty when the
+     * row was never rotated, the window has passed or the successor is gone. A fresh read: not served from the
+     * persistence context. Whether the successor is still usable (not revoked / expired) is checked by the caller.
+     */
+    @Query("SELECT s FROM RefreshToken s WHERE s.id = (SELECT o.replacedById FROM RefreshToken o "
+            + "WHERE o.id = :oldId AND o.rotatedAt >= :notBefore)")
+    Optional<RefreshToken> findSuccessorRotatedSince(@Param("oldId") UUID oldId, @Param("notBefore") Instant notBefore);
+
     /** BE-249: revokes the active tokens of one login session (device logout). */
     @Modifying(clearAutomatically = true)
     @Query("UPDATE RefreshToken rt SET rt.revoked = true WHERE rt.userId = :userId "

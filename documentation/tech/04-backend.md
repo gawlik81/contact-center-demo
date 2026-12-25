@@ -1036,6 +1036,20 @@ Unieważnione urządzenie = kolejna rotacja wraca do TTL web (7 dni). Przy uniew
 
 403 aplikacji mobilnej niesie stabilne pole `code` (`MobileAccessDeniedException`, `GlobalExceptionHandler`): `MOBILE_APP_DISABLED` (tenant bez `mobile_app_enabled`; `PUT /api/agent/me/mobile-devices/{id}` i token Voice), `MOBILE_ROLE_NOT_ALLOWED` (konto nie jest aktywnym agentem tenanta; `PUT` i `DELETE` urządzenia, BE-407), do tego kody tokenu Voice BE-352 (`MOBILE_DEVICE_NOT_ACTIVE`, `MOBILE_DEVICE_SESSION_MISMATCH`) bez zmian.
 
+**Okno tolerancji rotacji (BE-406):** rotacja unieważnia stary wiersz w sposób atomowy
+(`RefreshTokenRepository.claimForRotation`: `UPDATE ... WHERE is_revoked = false` bierze blokadę wiersza, więc z równoległych
+rotacji jednego tokenu wygrywa jedna), zapisuje `rotated_at` i po wystawieniu następcy `replaced_by_id` (V174, FK `ON DELETE SET NULL`).
+Gdy odpowiedź zginie, ponowienie ze starym tokenem w ciągu `auth.refresh.rotation-grace` (env `AUTH_REFRESH_ROTATION_GRACE`,
+domyślnie 60 s, `0` = wyłączone) dostaje TEGO SAMEGO następcę: ten sam refresh token, świeży access token, bez drugiej rotacji i
+bez przesunięcia jego `expires_at`; stan pending/MFA jest wyliczany z rodziny jak przy rotacji, a bramki konta i tenanta działają
+jak zawsze. Okno dotyczy WYŁĄCZNIE wierszy obróconych (`rotated_at` ustawione): wiersz unieważniony wylogowaniem, resetem
+hasła/MFA, dezaktywacją, `MOBILE_APP_DISABLED`, limitem sesji lub zmianą klucza JWT nie ma `rotated_at`, a następca takiej rodziny
+jest sam unieważniony (albo wygasły / już obrócony), więc okna nie ma i obowiązuje stare zachowanie (401 `REVOKED_TOKEN` +
+`revokeDeviceOfDeadFamily`). Po oknie: 401 bez nowego następcy. Przegrany wyścig o rotację (claim = 0) dostaje następcę zwycięzcy.
+Metryka `auth.refresh.grace.hit`; log bez wartości tokenów. Kolejność blokad bez zmian: wiersz urządzenia, potem wiersze refresh.
+`refresh_token` jest tabelą globalną bez RLS (V081), ścieżka publiczna działa bez `TenantContext`. Testy:
+`RefreshRotationGraceIntegrationTest` (prawdziwa baza, rola bez BYPASSRLS, sterowany zegar, dwa wątki).
+
 **Logout:** `POST /api/auth/logout` – unieważnia refresh token w DB + wpisuje access
 token na blacklistę Redis (`TokenBlacklistService`, TTL = pozostały czas życia
 tokenu). `JwtAuthFilter` sprawdza blacklistę przy każdym żądaniu.

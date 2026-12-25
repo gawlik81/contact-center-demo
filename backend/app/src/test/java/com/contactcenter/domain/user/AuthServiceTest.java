@@ -121,6 +121,7 @@ class AuthServiceTest {
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
         when(tenantService.findTenantEntity(TENANT_ID)).thenReturn(Optional.of(buildTenant()));
         when(refreshTokenRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        org.mockito.Mockito.lenient().when(refreshTokenRepository.claimForRotation(any(), any())).thenReturn(1); // BE-406
     }
 
     @AfterEach
@@ -382,8 +383,9 @@ class AuthServiceTest {
             LoginResponse response = authService.refresh(new RefreshRequest(REFRESH_TOKEN));
 
             assertThat(response.accessToken()).isEqualTo(ACCESS_TOKEN);
-            assertThat(existing.isRevoked()).isTrue();
-            verify(refreshTokenRepository).save(existing);
+            // BE-406: the old row is claimed atomically in the DB (the entity is not mutated); the successor is linked
+            verify(refreshTokenRepository).claimForRotation(eq(existing.getId()), any());
+            verify(refreshTokenRepository).linkSuccessor(eq(existing.getId()), any());
         }
 
         @Test
@@ -513,6 +515,140 @@ class AuthServiceTest {
             assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
                     .isInstanceOf(DisabledException.class).hasMessage("Tenant jest nieaktywny");
             assertRefreshRejected("tenant_inactive");
+        }
+    }
+
+    @Nested
+    @DisplayName("refresh() - okno tolerancji rotacji (BE-406)")
+    class RotationGraceTests {
+
+        private RefreshToken rotated;
+        private RefreshToken successor;
+
+        @BeforeEach
+        void rotatedWithSuccessor() {
+            rotated = buildRefreshToken(true);
+            rotated.setRotatedAt(Instant.now());
+            rotated.setReplacedById(UUID.randomUUID());
+            successor = RefreshToken.builder().id(rotated.getReplacedById()).userId(USER_ID).tenantId(TENANT_ID)
+                    .token("successor-value").sessionId(rotated.getId()).expiresAt(Instant.now().plusSeconds(600))
+                    .revoked(false).build();
+            when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(rotated));
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(buildUser(false, false, true)));
+            when(refreshTokenRepository.findSuccessorRotatedSince(eq(rotated.getId()), any()))
+                    .thenReturn(Optional.of(successor));
+        }
+
+        private double hits() {
+            var c = meters.find(AuthServiceImpl.METRIC_REFRESH_GRACE_HIT).counter();
+            return c == null ? 0 : c.count();
+        }
+
+        @Test
+        @DisplayName("w oknie: ten sam następca, bez rotacji i bez zapisu wierszy, metryka +1")
+        void withinWindow_returnsSameSuccessorWithoutRotation() {
+            LoginResponse response = authService.refresh(new RefreshRequest(REFRESH_TOKEN));
+
+            assertThat(response.refreshToken()).isEqualTo("successor-value");
+            assertThat(response.accessToken()).isEqualTo(ACCESS_TOKEN);
+            verify(refreshTokenRepository, never()).claimForRotation(any(), any());
+            verify(refreshTokenRepository, never()).save(any());
+            verify(refreshTokenRepository, never()).linkSuccessor(any(), any());
+            assertThat(hits()).isEqualTo(1.0);
+        }
+
+        @Test
+        @DisplayName("okno liczone od rotated_at: zapytanie dostaje granicę now - okno (domyślnie 60 s)")
+        void windowBoundaryIsNowMinusGrace() {
+            Instant before = Instant.now();
+            authService.refresh(new RefreshRequest(REFRESH_TOKEN));
+
+            var captor = ArgumentCaptor.forClass(Instant.class);
+            verify(refreshTokenRepository).findSuccessorRotatedSince(eq(rotated.getId()), captor.capture());
+            assertThat(captor.getValue()).isBetween(before.minusSeconds(61), Instant.now().minusSeconds(59));
+        }
+
+        @Test
+        @DisplayName("po oknie (zapytanie puste): 401 REVOKED jak dotąd")
+        void afterWindow_isRefused() {
+            when(refreshTokenRepository.findSuccessorRotatedSince(any(), any())).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(InvalidTokenException.class);
+            assertThat(hits()).isZero();
+            verify(refreshTokenRepository, never()).claimForRotation(any(), any());
+        }
+
+        @Test
+        @DisplayName("następca unieważniony / wygasły / z innej rodziny: brak okna")
+        void deadSuccessor_isRefused() {
+            successor.setRevoked(true);
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(InvalidTokenException.class);
+
+            successor.setRevoked(false);
+            successor.setExpiresAt(Instant.now().minusSeconds(1));
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(InvalidTokenException.class);
+
+            successor.setExpiresAt(Instant.now().plusSeconds(600));
+            successor.setSessionId(UUID.randomUUID());
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(InvalidTokenException.class);
+            assertThat(hits()).isZero();
+        }
+
+        @Test
+        @DisplayName("okno 0 wyłącza tolerancję bez pytania bazy; liczba bez jednostki = sekundy")
+        void zeroGrace_disablesAndBareNumberMeansSeconds() {
+            ((AuthServiceImpl) authService).setRotationGraceSpec("0");
+
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(InvalidTokenException.class);
+            verify(refreshTokenRepository, never()).findSuccessorRotatedSince(any(), any());
+
+            ((AuthServiceImpl) authService).setRotationGraceSpec("45");
+            authService.refresh(new RefreshRequest(REFRESH_TOKEN));
+            ((AuthServiceImpl) authService).setRotationGraceSpec("PT2M");
+            authService.refresh(new RefreshRequest(REFRESH_TOKEN));
+            assertThat(hits()).isEqualTo(2.0);
+        }
+
+        @Test
+        @DisplayName("konto MFA bez zweryfikowanej rodziny: odpowiedź z okna ma mfaRequired, access token bez mfaVerified")
+        void mfaFamily_keepsPendingSemantics() {
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(buildUser(true, false, true)));
+
+            LoginResponse response = authService.refresh(new RefreshRequest(REFRESH_TOKEN));
+
+            assertThat(response.mfaRequired()).isTrue();
+            verify(jwtService).issueAccessToken(any(), anyString(), eq(false), any(), eq(com.contactcenter.security.PendingAuth.MFA));
+        }
+
+        @Test
+        @DisplayName("nieaktywny użytkownik: okno nie omija bramki (DisabledException), brak trafienia")
+        void inactiveUser_isNotServed() {
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(buildUser(false, false, false)));
+
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(DisabledException.class);
+            assertThat(hits()).isZero();
+        }
+
+        @Test
+        @DisplayName("przegrana rywalizacja o rotację (claim = 0): następca zwycięzcy zamiast 401")
+        void lostRotationRace_returnsWinnersSuccessor() {
+            RefreshToken live = buildRefreshToken(false);
+            when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(live));
+            when(refreshTokenRepository.claimForRotation(eq(live.getId()), any())).thenReturn(0);
+            successor.setSessionId(live.getId());
+            when(refreshTokenRepository.findSuccessorRotatedSince(eq(live.getId()), any()))
+                    .thenReturn(Optional.of(successor));
+
+            LoginResponse response = authService.refresh(new RefreshRequest(REFRESH_TOKEN));
+
+            assertThat(response.refreshToken()).isEqualTo("successor-value");
+            verify(refreshTokenRepository, never()).save(any());
         }
     }
 

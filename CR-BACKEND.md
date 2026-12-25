@@ -10427,3 +10427,87 @@ Scope: `git diff fea5a908..HEAD`. Tests: `RefreshRotationGraceIntegrationTest` (
 - **T2 done.** Real `authService.logout` ends the grace for both the old token and the successor, without new rows. (Session-limit and reset paths are still only argued, acceptable.)
 - **Cleanup self-FK tests added** (pair deleted together; only successor deleted sets `replaced_by_id` NULL and keeps the predecessor): both pass.
 - **Docs:** DEPLOYMENT.md and application.yml state the 10 min cap and startup failure; alert advice on `auth.refresh.grace.hit` added.
+
+## Review: BE-414 (own rate limit for public tenants-by-email, branch fix/epic36-tenants-by-email-rate-limit, uncommitted on 4384d2b3) - 2026-12-25
+
+Scope: `TenantLookupRateLimiter` (new), `PublicController.findTenantsByEmail`, `application.yml`, `nginx/nginx-local-demo.conf`, two nginx blocks in `DEPLOYMENT.md`, `04-backend.md`, 4 test classes. Targeted run (foreground): `TenantLookupRateLimiterTest` 8, `PublicControllerTenantsByEmailRateLimitMvcTest` 4, `NginxTenantLookupLimitTest` 2 (not skipped), `PublicPathsSecurityConsistencyMvcTest` 35: all green.
+
+**Verdict: APPROVE WITH SMALL FIXES, score 4/5.** No blocker; the counting design is correct and enumeration-safe. Fix S1 and S2 before merge (or file as tickets before MOB-010).
+
+### Acceptance criteria
+- nginx limit in all configs: met (local demo + both DEPLOYMENT.md blocks; no other config with `auth_limit` exists). See S1.
+- backend per IP + per e-mail hash, LoginRateLimiter pattern, 429 ProblemDetail: met.
+- real client IP behind trusted proxy: met (`getRemoteAddr()` after RemoteIpValve; nginx `$proxy_add_x_forwarded_for` appends, so a spoofed XFF is not the rightmost entry; MVC test proves XFF is ignored without the valve).
+- no signal for enumeration: met (see below).
+- web/mobile login unchanged under normal use: met for the backend; see S2 for the 429 UX.
+- tests + DEPLOYMENT.md: met.
+
+### Bugs / Critical Issues
+_None identified._
+
+### Security Concerns
+- **Enumeration safety verified.** The limiter runs before `findActiveTenantsByUserEmail` (PublicController ~L100) and counts every valid-format request, so 200 and 429 are independent of account existence; the test `sameRefusalForExistingAndMissingAccount` compares full refusal bodies. Limiter cost is identical for existing/missing accounts, so it adds no timing signal (the lookup's own timing is pre-existing and out of scope). The 422 for a malformed e-mail occurs before the limiter but depends only on the format, not on the account: acceptable (a malformed address cannot be an account).
+- **Counting order and victim lockout: acceptable trade-off, but state it.** IP is counted first and an IP refusal does not touch the e-mail counter (script + test `ipRefusalDoesNotTouchEmailCounter`), so one address can burn a victim's 10-per-15-min budget at most up to its own per-IP budget (200). Any attacker can still make the lookup step 429 for a chosen e-mail with 10 requests per window per victim. Impact is limited to the org-picker step (web falls back to "no tenants"; mobile blocks before the password). Real credentials/login are not locked. Note in DEPLOYMENT.md that this is a deliberate DoS-of-the-lookup-step trade-off. Refused requests still increment the counters but never extend the TTL (INCR only, EXPIRE when c==1 or TTL<0), so lockout is bounded by one window. Good.
+- **Redis key / log hygiene: OK.** Keys carry only SHA-256 of the trimmed lower-cased e-mail (test asserts no `@`), logs carry IP and a 12-hex hash prefix. A 48-bit prefix is acceptable and identical in spirit to `LoginRateLimiter`. Caveat (Nice N1): an unsalted SHA-256 of a guessable e-mail is dictionary-reversible, and the WARN line puts the prefix next to the client IP, so it is pseudonymous personal data, not anonymous; same as BE-354, so not a regression.
+- **Limit bypass by IPv6 rotation (S3 below).**
+
+### Architecture / Pattern Violations
+_None identified._ The class reuses `LoginRateLimiter.hash` and `RateLimitExceededException`; hash tag `{tenant-lookup}` keeps both keys in one Cluster slot (required for the 2-key Lua call); no repository/TenantContext involvement (public, pre-auth), `PublicPathsSecurityConsistencyMvcTest` unaffected.
+
+### Fail-closed vs fail-open (decision)
+Redis error propagates (no catch) so the lookup returns 500, null script result lets through. Consistent with `LoginRateLimiter`, and when Redis is down login and the token blacklist fail anyway, so the marginal availability loss is small. I would not block on it. But the lookup is an information step with no credential, and a 500 (not 503/429) is indistinguishable for mobile from a real fault. Suggest (N2) mapping `RedisConnectionFailureException` to a 503 with the generic handler, or log + fail-open with a metric; at least document the choice in DEPLOYMENT.md (the env-var comment says "Redis niedostepny = blad").
+
+### Improvements & Suggestions
+- **S1 (Should) nginx `limit_req` answers 503, not 429, and has no Retry-After.** `PublicController` documents 429, but a request refused by nginx (zone `tenant_lookup_limit`) gets nginx's default 503; same for `auth_limit`, so it is consistent, but MOB-010 / the web fallback must treat both 429 and 503 as "too many requests". Add `limit_req_status 429;` in the new location (all three copies) and update `NginxTenantLookupLimitTest`, or record in the ticket that clients must handle 503. Also note nginx 5r/s burst 10 per IP is far stricter than backend 200/IP/15 min: 200 agents behind one NAT starting a shift within ~40 s are throttled by nginx before the backend limit matters; the stated NAT rationale (200/IP) therefore only holds if logins are spread over > 40 s. This matches the owner decision (like `auth_limit`, which the same agents' login POST hits anyway), but mention it in DEPLOYMENT.md.
+  - `nginx/nginx-local-demo.conf:122-134`, `DEPLOYMENT.md` new location blocks.
+- **S2 (Should) 429 is silently swallowed by the web app.** `frontend/.../public-tenant.service.ts` `getTenantsByEmail` maps any error to `{tenants: [], superAdminAccount: false}`, so a rate-limited multi-organization user gets no picker and then a confusing 401 on login. Not a BE-414 defect but it is the only client today; file an FE ticket (show "Zbyt wiele prob, sprobuj za X min" using `retryAfterSeconds`) and carry it into MOB-010 acceptance.
+- **S3 (Should) IPv6 /64 rotation.** Both per-IP counters (Redis key per full address, nginx `$binary_remote_addr` is the whole /128) let one attacker with a /64 use 2^64 addresses and bypass the per-IP limit; per-e-mail only limits repeat probes of the same address, not enumeration of many addresses. Aggregate IPv6 to /64 in the key (and in nginx with a map, or document as a known limit). Likewise be explicit in docs that the limiter raises the cost of enumeration, it does not stop a botnet.
+  - `TenantLookupRateLimiter.java:108`.
+- **S4 (Should, small) generic 429 title.** `GlobalExceptionHandler.java:325` title "Zbyt wiele prob logowania" and log text `[API][RateLimit] Przekroczono limit prob logowania` are wrong for the lookup endpoint (the `detail` is endpoint-neutral already). Change title to "Zbyt wiele zadan" and the log text; check `LoginRateLimiter` / AuthController tests that assert the title.
+- **N1** HMAC (server-side secret) instead of plain SHA-256 for keys/log prefix to make the hash non-reversible; applies to `LoginRateLimiter` too, so a separate ticket.
+- **N2** see fail-closed section.
+- **N3** `PublicController.java:3-6` imports are out of order (`jakarta`/`io.swagger` between `com.contactcenter` ones); the file already imports `io.swagger.v3.oas.annotations.Operation` lower down. Tidy.
+- **N4** `NginxTenantLookupLimitTest` asserts exact column-aligned whitespace (`proxy_pass         http://backend;`), so any reformat of the conf fails it; use a whitespace-tolerant regex. Relative paths `../../` + `assumeTrue` make it silently skip when the working directory differs (it ran here, 2 tests, 0 skipped); consider failing in CI instead of skipping.
+- **N5** `TenantLookupRateLimiter.java:112` the null-result branch logs the IP at ERROR; fine, but add a counter metric so a "never happens" bypass is visible.
+- **N6** Duplicated Lua `hit` logic with `LoginRateLimiter`; acceptable now, extract a shared helper if a third limiter appears.
+
+### Test quality
+Real Redis via `RedisTestContainer`, random IP/e-mail per test (shared container isolation OK), no `Thread.sleep`; window test uses 1 s TTL with Awaitility (not flaky: the first call after expiry only needs TTL to elapse, 5 s cap). Covers: per-e-mail across IPs, per-IP, IP refusal not burning e-mail budget, normalization, key hygiene, TTL healing, config validation, MVC 200 shape / 429 ProblemDetail + Retry-After, spoofed XFF. Gap: no test that a Redis failure propagates (documents the fail-closed choice), no test for `retryAfter` value of an IP refusal vs e-mail refusal (only range 1..900), and no OpenAPI assertion for the 429 (annotation present: `@ApiResponse 429`).
+
+### Docs
+DEPLOYMENT.md env vars (`TENANT_LOOKUP_*`) and `04-backend.md` row are present and accurate; `application.yml` keys match the constructor `@Value` names and defaults. Missing: the nginx 503/burst note (S1) and lockout trade-off (above). The DEPLOYMENT.md comment lines use ASCII without Polish diacritics in nginx comments (fine in config).
+
+### Positive Observations
+- One atomic Lua call for both counters with IP-first short-circuit: closes the race and the victim-budget-burn path in one place; TTL healing for a counter that lost its expiry.
+- Limiter placed before the lookup, so the existence of the account cannot influence the response; test compares refusal bodies for existing vs missing account.
+- Constructor fail-fast on non-positive config; limits env-configurable as agreed with the owner.
+- Exact-match nginx location keeps the rest of `/api/public/` on `api_limit` and copies the proxy headers of `/api/` (checked against the generic location in each of the three configs).
+
+### Summary
+4/5 - correct, enumeration-safe limiter with sound counting order and clean Redis key hygiene; approve after S1 (nginx 503 vs documented 429 / client handling) and S2/S4 (client UX and a misleading generic 429 title), with S3 (IPv6) and the fail-closed documentation as follow-ups.
+
+---
+
+## Re-review: BE-414 — 2026-12-25
+
+Ocena: 4.5/5. Werdykt: zatwierdzone, bez blokerów. Cele testy (TenantLookupRateLimiterTest 10, NginxTenantLookupLimitTest 2, PublicControllerTenantsByEmail*MvcTest 3+4, PublicPathsSecurityConsistencyMvcTest 35) zielone.
+
+### Status wcześniejszych ustaleń
+- **S1 (503 vs 429)**: naprawione. `limit_req_status 429` tylko w `location = /api/public/tenants-by-email` (nginx-local-demo.conf + 2 bloki DEPLOYMENT.md); auth_limit/api_limit bez zmian; test wymusza dokładnie jedno nadpisanie w każdej kopii.
+- **S2**: poza zakresem (FE-209). **N1**: poza zakresem (BE-415). **N6**: pominięte decyzją właściciela.
+- **S3 (IPv6 /64)**: naprawione (TenantLookupRateLimiter.java `ipKey`). Zweryfikowane wykonaniem `InetAddress.getByName`: `::ffff:1.2.3.4` -> Inet4Address (zwija do IPv4), `2001:db8:1:2:3:4:5:6` -> `2001:0db8:0001:0002::/64`, zero-compressed (`::`, `::1`, `::1.2.3.4` = zwykłe IPv6, nie mapped, poprawnie) działają, `evil.com:80` -> UnknownHostException bez DNS, `[::1]` parsowane. Przy ":" w napisie JDK zawsze parsuje literał (brak DNS). Klucz nie koliduje z IPv4 (sufiks `::/64`).
+- **S4 (tytuł)**: naprawione, "Zbyt wiele żądań". Grep: żaden klient (frontend, mobile, testy) nie zależy od starego tytułu; mobile używa własnego i18n.
+- **N2** (fail-closed udokumentowane), **N3** (importy), **N4** (test nginx: bez skip, odporny na białe znaki, usuwa komentarze, wymaga 2 bloków), **N5** (licznik `security.tenant-lookup.script-null` + test): naprawione.
+- DEPLOYMENT.md: kompromis blokady e-maila ofiary i dwie bramki opisane poprawnie (5 r/s = ok. 300/min zgadza się).
+
+### Nowe ustalenia (wszystkie Low, nieblokujące)
+- **TenantLookupRateLimiter.java:`ipKey` (guard `!ip.matches("[0-9.]+")`)** Komentarz "never a DNS lookup" nie jest w pełni prawdziwy: napis złożony wyłącznie z cyfr i kropek, ale nie będący literałem (np. `...`), przechodzi guard i `InetAddress.getByName("...")` wykonuje lookup (potwierdzone: "nazwa nieznana" po próbie resolvera). Niewykorzystywalne w praktyce, bo `getRemoteAddr()` za Tomcat RemoteIpValve zawsze zwraca literał. Naprawa: wymagać literału jawnie (regex IPv4 `\d{1,3}(\.\d{1,3}){3}` albo Guava `InetAddresses.forString`/`isInetAddress`), albo zmienić komentarz.
+- **TenantLookupRateLimiter.java:`ipKey`, adresy z zakresem** `fe80::1%eth0` (nieistniejący interfejs) -> UnknownHostException -> klucz = surowy napis z `%scope` (bez /64); `fe80::1%1` zostaje zwinięte do /64 (scope odrzucone). Dotyczy tylko link-local, nieosiągalne z internetu; opcjonalnie przed parsowaniem obciąć `%...`, żeby zachowanie było deterministyczne i niezależne od interfejsów hosta.
+- **TenantLookupRateLimiterTest.java** Brak przypadków dla adresów z zakresem, zero-compressed w prefiksie (`::1`, `2001:db8::`) i `...`; brak asercji na nowy tytuł ProblemDetail w PublicControllerTenantsByEmailRateLimitMvcTest (zmiana tytułu nie jest chroniona testem). Test `ipv6IsKeyedByPrefix64` używa `Math.random()` w prefiksie: kolizja z innym uruchomieniem w tym samym Redisie jest bardzo mało prawdopodobna, ale `UUID`-owe bity byłyby deterministycznie bezpieczniejsze.
+- **Otwarte, poza zakresem**: nginx liczy IPv6 po pełnym adresie (udokumentowane jako znane ograniczenie, backend łapie niżej).
+
+### Pozytywne
+- Atomowy skrypt Lua z kolejnością IP -> e-mail oraz test, że odmowa IP nie wypala budżetu ofiary; sensowna walidacja konfiguracji przy starcie; test nginx faktycznie failuje przy braku plików.
+
+### Summary
+4.5/5 ⭐ wszystkie ustalenia z zakresu naprawione i zweryfikowane wykonaniem; zostają tylko kosmetyczne Low wokół parsowania IP i pokrycia testami.

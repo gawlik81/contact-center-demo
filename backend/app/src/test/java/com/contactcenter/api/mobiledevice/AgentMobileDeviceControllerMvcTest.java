@@ -125,6 +125,24 @@ class AgentMobileDeviceControllerMvcTest {
 
     @Test
     @WithMockUser(roles = "AGENT")
+    @DisplayName("PUT: 403 z code MOBILE_APP_DISABLED / MOBILE_ROLE_NOT_ALLOWED (BE-407)")
+    void forbiddenCarriesStableCode() throws Exception {
+        when(service.register(any())).thenThrow(new com.contactcenter.domain.exception.MobileAccessDeniedException(
+                com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_APP_DISABLED, "x"));
+        mockMvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MOBILE_APP_DISABLED"));
+
+        doThrow(new com.contactcenter.domain.exception.MobileAccessDeniedException(
+                com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_ROLE_NOT_ALLOWED, "x"))
+                .when(service).register(any());
+        mockMvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MOBILE_ROLE_NOT_ALLOWED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
     @DisplayName("DELETE: 204, także tenant bez flagi -> 403")
     void unregister() throws Exception {
         mockMvc.perform(delete(URL)).andExpect(status().isNoContent());

@@ -406,10 +406,10 @@ interface AppUserRepository extends JpaRepository<AppUser, UUID> {
      * cross-entity JOIN bez relacji @ManyToOne między AppUser a Tenant.
      *
      * @param email adres e-mail użytkownika (case-insensitive)
-     * @return lista wierszy [tenant_id, name] aktywnych tenantów z dopasowaniem
+     * @return lista wierszy [tenant_id, name, mobile_app_enabled] aktywnych tenantów z dopasowaniem
      */
     @Query(value = """
-            SELECT DISTINCT t.tenant_id, t.name
+            SELECT DISTINCT t.tenant_id, t.name, t.mobile_app_enabled
             FROM   app_user u
             JOIN   tenant   t ON t.tenant_id = u.tenant_id
             WHERE  LOWER(u.email) = LOWER(:email)

@@ -9,7 +9,7 @@ export interface PublicTenant {
 }
 
 export interface TenantsByEmailResponse {
-  tenants: PublicTenant[];
+  tenants: (PublicTenant & { mobileAppEnabled?: boolean })[];
   superAdminAccount: boolean;
 }
 

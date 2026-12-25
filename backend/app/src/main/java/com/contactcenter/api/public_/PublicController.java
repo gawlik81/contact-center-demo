@@ -3,6 +3,7 @@ package com.contactcenter.api.public_;
 import com.contactcenter.domain.user.UserService;
 import com.contactcenter.domain.tenant.TenantService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -76,18 +77,20 @@ public class PublicController {
                     Zwraca aktywne organizacje, w których istnieje aktywny użytkownik z podanym e-mailem,
                     oraz flagę superAdminAccount (czy e-mail należy do globalnego konta SUPER_ADMIN).
                     Zawsze zwraca HTTP 200 – pusta lista / superAdminAccount=false oznacza brak dopasowania
-                    (nie ujawniamy istnienia e-maila).
+                    (nie ujawniamy istnienia e-maila). Każda organizacja niesie mobileAppEnabled (BE-407): ustawienie
+                    tenanta, nie konta; aplikacja mobilna blokuje logowanie przed hasłem, gdy jest false.
                     """
     )
     public ResponseEntity<TenantsByEmailResponse> findTenantsByEmail(
             @Valid @RequestBody TenantsByEmailRequest request
     ) {
-        List<TenantDto> tenants = userService
+        List<TenantByEmailDto> tenants = userService
                 .findActiveTenantsByUserEmail(request.email())
                 .stream()
-                .map(row -> new TenantDto(
+                .map(row -> new TenantByEmailDto(
                         UUID.fromString(row[0].toString()),
-                        row[1].toString()
+                        row[1].toString(),
+                        Boolean.TRUE.equals(row[2])
                 ))
                 .toList();
         boolean superAdminAccount = userService.isSuperAdminEmail(request.email());
@@ -101,13 +104,27 @@ public class PublicController {
     public record TenantDto(UUID id, String name) {}
 
     /**
+     * Organizacja w odpowiedzi {@code tenants-by-email}.
+     *
+     * @param mobileAppEnabled czy administrator włączył aplikację mobilną w tej organizacji (BE-407); ustawienie
+     *                         tenanta, nie konta. Celowo tylko tutaj (zestaw organizacji dla e-maila), nie w
+     *                         {@code GET /tenants}, żeby nie ujawniać ustawienia wszystkich tenantów.
+     */
+    public record TenantByEmailDto(
+            UUID id,
+            String name,
+            @Schema(description = "Czy aplikacja mobilna jest włączona w organizacji (aplikacja blokuje logowanie "
+                    + "przed hasłem, gdy false)")
+            boolean mobileAppEnabled) {}
+
+    /**
      * Odpowiedź {@code POST /api/public/tenants-by-email}.
      *
      * @param tenants           aktywne organizacje powiązane z e-mailem (może być pusta)
      * @param superAdminAccount czy e-mail należy do aktywnego globalnego konta SUPER_ADMIN –
      *                          frontend pomija wtedy krok wyboru tenanta w formularzu logowania
      */
-    public record TenantsByEmailResponse(List<TenantDto> tenants, boolean superAdminAccount) {}
+    public record TenantsByEmailResponse(List<TenantByEmailDto> tenants, boolean superAdminAccount) {}
 
     /**
      * Ciało żądania dla {@code POST /api/public/tenants-by-email}.

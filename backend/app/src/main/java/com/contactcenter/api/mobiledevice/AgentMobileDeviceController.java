@@ -49,9 +49,14 @@ public class AgentMobileDeviceController {
                     Rejestruje urządzenie bieżącego agenta i wiąże je z jego sesją logowania (rodzina refresh, claim
                     sid). Jedno aktywne urządzenie na agenta: poprzednie urządzenie agenta oraz wiersze innych agentów
                     z tym samym installationId (współdzielony telefon) są unieważniane. Ponowna rejestracja po
-                    unieważnieniu reaktywuje ten sam wiersz z tą samą identity. 403: rola inna niż AGENT albo tenant bez
-                    włączonej aplikacji mobilnej; 422: nieobsługiwana platforma lub token bez sid.""",
-            responses = {@ApiResponse(responseCode = "200", description = "Urządzenie zarejestrowane")})
+                    unieważnieniu reaktywuje ten sam wiersz z tą samą identity. 403 z polem code: MOBILE_APP_DISABLED
+                    (tenant bez włączonej aplikacji mobilnej) albo MOBILE_ROLE_NOT_ALLOWED (konto nie jest aktywnym
+                    agentem tenanta); 422: nieobsługiwana platforma lub token bez sid.""",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "Urządzenie zarejestrowane"),
+                    @ApiResponse(responseCode = "403", description = "ProblemDetail z polem code: "
+                            + "MOBILE_APP_DISABLED (aplikacja wyłączona w tenancie, nie rejestruj ponownie) albo "
+                            + "MOBILE_ROLE_NOT_ALLOWED (to nie agent)")})
     public ResponseEntity<MobileDeviceResponse> register(@PathVariable UUID installationId,
                                                          @Valid @RequestBody RegisterMobileDeviceRequest request,
                                                          HttpServletRequest httpRequest) {

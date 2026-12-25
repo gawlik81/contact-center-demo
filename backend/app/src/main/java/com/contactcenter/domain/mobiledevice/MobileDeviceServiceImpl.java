@@ -3,11 +3,12 @@ package com.contactcenter.domain.mobiledevice;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
+import com.contactcenter.domain.exception.MobileAccessDeniedException;
+import com.contactcenter.domain.exception.MobileAccessDeniedException.Code;
 import com.contactcenter.domain.websocket.SessionCloseReason;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -412,7 +413,8 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
     /** Native read on purpose, see {@link AgentMobileDeviceRepository#isMobileAppEnabled}. */
     private void requireMobileAppEnabled(UUID tenantId) {
         if (!repository.isMobileAppEnabled(tenantId)) {
-            throw new AccessDeniedException("Aplikacja mobilna nie jest włączona dla tego tenanta");
+            throw new MobileAccessDeniedException(Code.MOBILE_APP_DISABLED,
+                    "Aplikacja mobilna nie jest włączona dla tego tenanta");
         }
     }
 
@@ -421,7 +423,8 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         String role = repository.findActiveUserRole(tenantId, userId)
                 .orElseThrow(() -> new CrossTenantAccessException(userId, tenantId, null));
         if (!AGENT_ROLE.equals(role)) {
-            throw new AccessDeniedException("Urządzenie mobilne mogą rejestrować tylko agenci");
+            throw new MobileAccessDeniedException(Code.MOBILE_ROLE_NOT_ALLOWED,
+                    "Urządzenie mobilne mogą rejestrować tylko agenci");
         }
     }
 }

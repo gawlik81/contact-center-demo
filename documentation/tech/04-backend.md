@@ -596,7 +596,7 @@ komunikatem `routing_rule_collision`).
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/api/public/tenants` | lista aktywnych tenantów (do wyboru na ekranie logowania) |
-| POST | `/api/public/tenants-by-email` | tenanty powiązane z danym adresem email |
+| POST | `/api/public/tenants-by-email` | tenanty powiązane z danym adresem email; każda organizacja niesie `mobileAppEnabled` (BE-407, ustawienie tenanta; ten sam zestaw organizacji co wcześniej, GET `/tenants` bez flagi) |
 
 ---
 
@@ -1033,6 +1033,8 @@ refresh token na nowy access token (+ rotacja refresh tokenu). Każda rotacja wy
 dostaje `auth.mobile-session.refresh-token-ttl` (domyślnie 30 dni): przy rejestracji urządzenia (wiersz z logowania miał
 TTL web) i przy każdej rotacji (`MobileDeviceService.mobileRefreshTtl`, tenant z właściciela tokenu, bez `TenantContext`).
 Unieważnione urządzenie = kolejna rotacja wraca do TTL web (7 dni). Przy unieważnieniu urządzenia (`MobileDeviceServiceImpl.revoke`, ta sama transakcja) rodzina jest od razu obniżana do `LEAST(expires_at, teraz + TTL web)` (REPLACED, UNREGISTERED, SESSION_ENDED, reasony zamykające sesję); przy `MOBILE_APP_DISABLED` wiersze rodziny telefonu są unieważniane (sesja kończy się, rodzina webowa agenta nietknięta). Rodzina rejestrowana w tej chwili i rodzina z jeszcze aktywnym urządzeniem są pomijane. `mobileRefreshTtl` wymaga też włączonej aplikacji mobilnej tenanta i czyta wiązanie `FOR SHARE` na wierszu urządzenia, ZANIM rotacja dotknie wierszy refresh (kolejność blokad: wiersz urządzenia, potem wiersze refresh; równoległe unieważnienie urządzenia czeka na commit rotacji i widzi jej nowy wiersz).
+
+403 aplikacji mobilnej niesie stabilne pole `code` (`MobileAccessDeniedException`, `GlobalExceptionHandler`): `MOBILE_APP_DISABLED` (tenant bez `mobile_app_enabled`; `PUT /api/agent/me/mobile-devices/{id}` i token Voice), `MOBILE_ROLE_NOT_ALLOWED` (konto nie jest aktywnym agentem tenanta; `PUT` i `DELETE` urządzenia, BE-407), do tego kody tokenu Voice BE-352 (`MOBILE_DEVICE_NOT_ACTIVE`, `MOBILE_DEVICE_SESSION_MISMATCH`) bez zmian.
 
 **Logout:** `POST /api/auth/logout` – unieważnia refresh token w DB + wpisuje access
 token na blacklistę Redis (`TokenBlacklistService`, TTL = pozostały czas życia

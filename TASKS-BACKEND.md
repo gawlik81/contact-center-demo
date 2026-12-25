@@ -14801,6 +14801,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 **Przekazane z BE-350 ✅ (2026-12-23):** ścieżki sweepera bez `TenantContext` przekazują `tenantId` jawnie do `MobileDeviceService` (`findLiveDevices`, `touchLastSeen`); nie polegać na `TenantContext`.
 
+**Przekazane z MOB-007 ✅ (2026-12-25):** (1) odświeżanie `last_seen_at` przy każdym powrocie aplikacji na pierwszy plan oraz obecność bez WebSocketu: dziś (test na telefonie) agent przechodzi na `OFFLINE` ok. 2,5 min po zejściu aplikacji w tło, o ile nie ma otwartego webu, bo obecność trzyma tylko sesja WS i `/app/ping`; (2) ustalenie z lokalnego demo: aplikacja dev łączy się z backendem przez `adb reverse`, więc `Origin` handshake WebSocket to `http://localhost:<port>`; `http://localhost:8080` NIE jest na `WEBSOCKET_ALLOWED_ORIGINS` demo (handshake 403), a test na telefonie przeszedł z `CC_API_BASE_URL=http://localhost:3000` i `adb reverse tcp:3000 tcp:80` (ten origin jest już dozwolony, odpowiedź 101). Kryterium o originie API zostaje: origin API musi być na liście w każdym środowisku.
+
 **Przekazane z BE-353 ✅ (2026-12-23):** obecność i routing opierać na `MobileDeviceService.findActiveDevice` (żywotność), nigdy na samej kolumnie `voice_endpoint`. Znane ograniczenie: `RefreshTokenCleanupJob`, wygaśnięcie TTL i zmiana klucza JWT nic nie zapisują, więc kolumna może być nieaktualna do najbliższego `findActiveDevice`/GET.
 
 **Testy:** Jednostkowe i integracyjne sweepera i routingu ze sterowanym zegarem.

@@ -9,6 +9,7 @@
 **2026-12-24:** MOB-004 ✅ (szkielet `mobile/`: Expo 58.1.5 / React Native 0.88.2, warianty dev/staging/prod, i18n, klient API, `VoiceClient` z mockiem; start sprawdzony na telefonie przez USB przeciw lokalnemu demo, Samsung Galaxy S24). Decyzje właściciela: kryterium uruchomienia na telefonie z lokalnym demo zamiast emulatora przeciw staging (emulator → MOB-005), Expo 58 zamiast 57, nazwa „KMN Agent”, czcionka Geist od MOB-006. Odblokowane: MOB-005, MOB-006, MOB-021, MOB-024. Dopiski z code review w MOB-005, MOB-006, MOB-010; opis stosu i bramka SDK: `EPIC-36-PLAN.md` §6.1 i §19.8.  
 **2026-12-24:** MOB-005 ✅ (CI dla `mobile/`: filtr ścieżek, lint/typy/testy, debug APK arm64+x86_64, start na emulatorze, bramka `Mobile (gate)`; ręczny workflow `mobile-release` z podpisem z sekretów albo plikiem oznaczonym jako testowy); pierwszy przebieg CI na PR #163 w całości zielony (APK 99 MB z arm64-v8a i x86_64 zbudowany w ok. 9 min, start na emulatorze API 35 w ok. 2 min, bramka `Mobile (gate)` zielona). Zostaje jedno sprawdzenie po merge: pierwsze ręczne uruchomienie `mobile-release` (kryterium build release, próba w MOB-020). Decyzje właściciela: prawdziwy klucz upload dopiero w MOB-020 (na razie build testowy), start emulatora przy każdym PR zmieniającym `mobile/**`, bez filtra ścieżek na jobach Backend i Frontend. Nowy ticket MOB-028 (podbicie akcji GitHub i dependabot). Dopiski w MOB-010 i MOB-020.  
 **2026-12-24:** MOB-006 ✅ (logowanie, wybór organizacji, MFA, wymuszona zmiana hasła i bezpieczna sesja w `mobile/`; test na telefonie przez USB przeciw lokalnemu demo, Samsung Galaxy S24; NIE sprawdzone na telefonie: kod MFA, wymuszona zmiana hasła i wybór z dwiema organizacjami — pokryte tylko testami Jest, bo lokalne demo nie ma takich danych i właściciel wybrał zakres podstawowy). Kryterium „tenant bez flagi `mobile_app_enabled` dostaje komunikat” NIE jest spełnione i przechodzi do MOB-010 (wymaga BE-407). Z przeglądu nowe tickety backendowe BE-406 (okno tolerancji przy rotacji refresh) i BE-407 (kody 403 przy rejestracji urządzenia + `mobileAppEnabled` przy wyborze organizacji), oba przed MOB-010; MOB-010 przejmuje też kolejkę ponowień `/logout` i test 30-dniowej sesji. Odblokowane: MOB-007, MOB-008. Decyzje właściciela: bez FLAG_SECURE / MDM / biometrii, MFA nieobowiązkowe na mobile, logo w MOB-006, wylogowanie offline w v1 przyjęte (lokalne czyszczenie + jedna próba `/logout`).  
+**2026-12-25:** MOB-007 ✅ (status agenta i zdarzenia na żywo: STOMP `/ws-native`, dolna nawigacja Status / Klienci / Konto, NetInfo; test na telefonie Samsung Galaxy S24 z webowym dashboardem supervisora; code review APPROVE 4,5/5; Jest 413 testów). Z testu: do czasu BE-358 serwer przełącza agenta na `OFFLINE` krótko po zejściu aplikacji w tło (BE-358 przejmuje odświeżanie `last_seen_at` i obecność bez WS oraz sprawdzenie origin handshake WS). Decyzje właściciela: bez automatycznego „Dostępny” do MOB-010, ręcznie tylko Dostępny / Przerwa / Offline, NetInfo już teraz. Zależność od MOB-007 spełniona dla MOB-009, MOB-010, MOB-023 i MOB-025 (MOB-010 czeka jeszcze na BE-406 i BE-407).  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -25,7 +26,7 @@
 | W0 | MOB-001, MOB-002, MOB-003 (✅ 2026-12-24; warunkowo od 2026-12-23), MOB-026 (✅ 2026-12-24) |
 | W1 | — |
 | W2 | — |
-| W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007, MOB-008, MOB-009, MOB-028 (Could Have, po MOB-005) |
+| W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008, MOB-009, MOB-028 (Could Have, po MOB-005) |
 | W4 | BE-406, BE-407 (backend, przed MOB-010), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
@@ -248,7 +249,7 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-006 ✅ (2026-12-24), BE-358
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Status:** ✅ Zrobione (2026-12-25; założony 2026-12-12; gałąź `feature/epic36-mobile-status`; code review APPROVE 4,5/5 po re-review; test na telefonie). Kod gotowy bez BE-358: do czasu jego wdrożenia serwer przełącza agenta na `OFFLINE` krótko po zejściu aplikacji w tło (zob. „Przekazane do BE-358”)
 **Blokuje:** MOB-009, MOB-010, MOB-023, MOB-025
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
@@ -257,11 +258,20 @@
 **Opis:** Zmiana `AVAILABLE/BREAK/BUSY/AFTER_CONTACT`, subskrypcja `/topic/user/{id}/events` (jedyna potrzebna; `/topic/tenant/{id}/agents` i `/supervisor` są odrzucane dla roli AGENT, BE-235), `/app/ping` na pierwszym planie, reconnect, odświeżenie stanu i `last_seen_at` przy powrocie na pierwszy plan. CONNECT dopiero z pełnym tokenem (token `pending` → ramka ERROR `AUTH_INCOMPLETE`); odrzucony token po zmianie sesji → ścieżka z MOB-006. Pola czasu w zdarzeniach są ISO-8601 (BE-280).
 
 **Kryteria akceptacji:**
-- [ ] Status widoczny dla supervisora jak z web
-- [ ] Po powrocie z tła stan zgadza się z serwerem
-- [ ] Kontrakt zdarzeń testowany na tych samych golden JSON co web
+- [x] Status widoczny dla supervisora jak z web (test na telefonie 2026-12-25, Samsung Galaxy S24, z webowym dashboardem supervisora: zmiany `AVAILABLE` i `BREAK` widoczne od razu; obecność utrzymana 2–3 min przy otwartej aplikacji dzięki `/app/ping`)
+- [x] Po powrocie z tła stan zgadza się z serwerem (po ok. 2,5 min w tle serwer ustawił `OFFLINE` — zgodnie z oczekiwaniem przed BE-358; aplikacja po powrocie pokazała `OFFLINE`, komunikat o automatycznym przełączeniu i przycisk „Ustaw status Dostępny”, który przywrócił `AVAILABLE`)
+- [x] Kontrakt zdarzeń testowany na tych samych golden JSON co web (Jest czyta wszystkie `backend/app/src/test/resources/golden/websocket/*.json`; filtr `changes` w CI uruchamia joby mobilne przy zmianie tych plików)
 
 **Testy:** Jest: klient WS i golden fixtures.
+
+**Wynik (2026-12-25):**
+- Dolna nawigacja: Status / Klienci / Konto (`expo-router` w wariancie `js-tabs`, bez zależności natywnej).
+- STOMP: `@stomp/stompjs` ~7.5 (czysty JS; polyfill `TextEncoder`/`TextDecoder` dla Hermesa). Subskrypcja tylko `/topic/user/{id}/events`, CONNECT z pełnym tokenem, `/app/ping` na pierwszym planie, odświeżenie stanu i `last_seen_at` przy powrocie na pierwszy plan.
+- Stan sieci: `@react-native-community/netinfo` 12.0.1 (moduł natywny; stan offline, ponowne połączenie ok. 3 s po powrocie sieci — sprawdzone w trybie samolotowym). Uprawnienie `ACCESS_WIFI_STATE` zablokowane w manifeście (aplikacja go nie potrzebuje).
+- Weryfikacja: Jest 413 testów na gałęzi.
+- **Decyzje właściciela 2026-12-25:** bez automatycznego „Dostępny” przy wejściu do aplikacji do czasu MOB-010; ręcznie tylko `AVAILABLE` / `BREAK` / `OFFLINE` (`BUSY` i `AFTER_CONTACT` ustawia system, w aplikacji tylko do odczytu); NetInfo dodane już teraz.
+- **Przekazane do BE-358:** odświeżanie `last_seen_at` przy każdym powrocie na pierwszy plan oraz obecność bez WebSocketu (dziś agent przechodzi na `OFFLINE` krótko po zejściu aplikacji w tło, o ile nie jest otwarty web); ustalenie z lokalnego demo — origin handshake WS (zob. BE-358 i `mobile/README.md`).
+- **Przekazane do MOB-010:** zob. blok „Przejęte z MOB-007” w MOB-010.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -334,6 +344,11 @@
 **Uwaga (BE-353 ✅, 2026-12-23):** zdarzenie `VOICE_ENDPOINT_CHANGED` traktować jako podpowiedź i po nim (oraz po powrocie na pierwszy plan i po ponownym połączeniu) pobrać `GET /api/agent/me/voice-endpoint`; źródłem prawdy jest odpowiedź GET, nie payload zdarzenia. Rejestracja urządzenia na serwerze resetuje nieaktualne `MOBILE` do `WEB` (decyzja właściciela), więc po rejestracji agent świadomie naciska „Odbieraj na tym urządzeniu” (`PUT`).
 
 **Uwaga (BE-352 ✅, 2026-12-24):** `POST /api/telephony/voice-token/mobile` (`{installationId, platform: "ANDROID"}`, token Voice 3600 s, tylko `incoming`) zwraca przy 403 jeden z kodów w polu `code` (decyzja właściciela O2): `MOBILE_DEVICE_NOT_ACTIVE` i `MOBILE_DEVICE_SESSION_MISMATCH` → zarejestrować urządzenie ponownie (`PUT`) w bieżącej sesji i ponowić; `MOBILE_APP_DISABLED` → pokazać „Aplikacja wyłączona przez administratora”, bez pętli rejestracji. 422 (brak sesji w tokenie dostępu albo `platform` inna niż `ANDROID`) → traktować jak błąd sesji (odświeżyć token dostępu i ponowić raz, potem wylogować lokalnie). 409 `PUSH_NOT_CONFIGURED` / `PUSH_*` i 404 `TWILIO_APIKEY_MISSING` → instrukcja dla agenta; 502 `PUSH_PROVISIONING_FAILED` → ponowić z backoffem, bez ponownej rejestracji. Token nie jest odwoływalny (O1), więc o dzwonieniu decyduje stan urządzenia w bazie, nie ważność tokenu.
+
+**Przejęte z MOB-007 (2026-12-25):**
+- Wrócić do automatycznego „Dostępny” przy wejściu do aplikacji, gdy telefon zacznie odbierać połączenia (w MOB-007 decyzja właściciela: bez automatu; ręcznie `AVAILABLE` / `BREAK` / `OFFLINE`).
+- `VOICE_ENDPOINT_CHANGED` → `GET /api/agent/me/voice-endpoint` (źródło prawdy to odpowiedź GET); klient STOMP z MOB-007 już dostarcza zdarzenia z `/topic/user/{id}/events`.
+- Heartbeat w tle podczas rozmowy należy do MOB-025 (nie do MOB-010 ani MOB-007).
 
 **Przejęte z MOB-006 i nowe wymagania sesji (2026-12-24):**
 - **Tenant bez flagi `mobile_app_enabled`** (kryterium przeniesione z MOB-006, zależy od BE-407): ekran wyboru organizacji blokuje logowanie komunikatem przed hasłem (na podstawie `mobileAppEnabled` z odpowiedzi wyboru organizacji), a `PUT` urządzenia z 403 `MOBILE_APP_DISABLED` / `MOBILE_ROLE_NOT_ALLOWED` daje czytelny komunikat bez pętli rejestracji. Po MOB-006 aplikacja wylogowuje się z komunikatem po każdym 403 `MOBILE_APP_DISABLED`.

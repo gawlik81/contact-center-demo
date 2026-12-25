@@ -92,6 +92,12 @@ adb -s <serial> reverse tcp:8080 tcp:80      # lub tcp:8080 tcp:8080 (backend be
 adb -s <serial> shell am start -n com.kmncontactcenter.agent.dev/.MainActivity
 ```
 
+**Pułapka: `Origin` WebSocket.** Przez `adb reverse` handshake STOMP (`/ws-native`) niesie `Origin: http://localhost:<port>`,
+a `http://localhost:8080` nie jest na `WEBSOCKET_ALLOWED_ORIGINS` lokalnego demo (handshake kończy się 403, status
+agenta się nie połączy). Działa zestaw: build z `CC_API_BASE_URL=http://localhost:3000` i
+`adb -s <serial> reverse tcp:3000 tcp:80` (origin już dozwolony, handshake 101). Alternatywa: dopisać
+`http://localhost:8080` do `WEBSOCKET_ALLOWED_ORIGINS` demo.
+
 Na HyperOS instalacja przez USB wymaga w opcjach programisty „Instaluj przez USB” i „Debugowanie USB (ustawienia
 zabezpieczeń)”. Praca nad JS bez przebudowy: `npm start` + `adb -s <serial> reverse tcp:8081 tcp:8081`.
 

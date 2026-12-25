@@ -157,4 +157,42 @@ describe('useCustomerHistory', () => {
       expect.objectContaining({ channel: 'OTHER', status: 'OTHER' }),
     ]);
   });
+
+  it('reload shows the first page again in place of everything loaded', async () => {
+    const s = await setup();
+    const [a, b, c] = [contactBody(), contactBody(), contactBody()];
+    const fresh = contactBody();
+    s.server
+      .once(HISTORY, ok(historyBody([a!, b!], 0, SIZE, 3)))
+      .once(HISTORY, ok(historyBody([c!], 1, SIZE, 3)))
+      .once(HISTORY, ok(historyBody([fresh, a!], 0, SIZE, 4)));
+
+    const { result } = await s.render();
+    await act(async () => undefined);
+    await act(async () => result.current.loadMore());
+    await act(async () => result.current.reload());
+
+    expect(ids(result.current.items)).toEqual([fresh.contactId, a!.contactId]);
+    expect(result.current).toMatchObject({ hasMore: true, refreshing: false, totalElements: 4 });
+    expect(s.pagesAsked()).toEqual(['0', '1', '0']);
+    await act(async () => result.current.loadMore());
+    expect(s.pagesAsked()).toEqual(['0', '1', '0', '1']);
+  });
+
+  it('a failed reload keeps the list and reports it apart from the paging errors', async () => {
+    const s = await setup();
+    const a = contactBody();
+    s.server.once(HISTORY, ok(historyBody([a], 0, SIZE, 1))).on(HISTORY, problem(503));
+
+    const { result } = await s.render();
+    await act(async () => undefined);
+    await act(async () => result.current.reload());
+
+    expect(ids(result.current.items)).toEqual([a.contactId]);
+    expect(result.current).toMatchObject({
+      refreshing: false,
+      refreshError: { key: 'errors.server' },
+      error: null,
+    });
+  });
 });

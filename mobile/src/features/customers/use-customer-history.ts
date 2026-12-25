@@ -27,6 +27,10 @@ export interface CustomerHistoryState {
   loadingMore: boolean;
   /** Failure of the first page (`status: 'error'`) or of the next one (`status: 'ready'`). */
   error: ErrorMessage | null;
+  /** `reload()` is on its way; the loaded contacts stay on screen until it answers. */
+  refreshing: boolean;
+  /** The last `reload()` failed: the contacts shown are the ones loaded before. */
+  refreshError: ErrorMessage | null;
 }
 
 const CLEARED: CustomerHistoryState = {
@@ -36,6 +40,8 @@ const CLEARED: CustomerHistoryState = {
   hasMore: false,
   loadingMore: false,
   error: null,
+  refreshing: false,
+  refreshError: null,
 };
 
 const LOADING: CustomerHistoryState = { ...CLEARED, status: 'loading' };
@@ -64,8 +70,26 @@ export class CustomerHistoryController extends CustomerController<CustomerHistor
 
   loadMore = (): void => {
     const state = this.getSnapshot();
-    if (state.status !== 'ready' || !state.hasMore || state.loadingMore) return;
+    if (state.status !== 'ready' || !state.hasMore || state.loadingMore || state.refreshing) {
+      return;
+    }
     this.setState({ ...state, loadingMore: true, error: null });
+    this.load();
+  };
+
+  /**
+   * Pull-to-refresh: asks for the first page again and, when it arrives, shows it in place of
+   * everything loaded (new contacts on top, paging starts over). A failure keeps the list.
+   */
+  reload = (): void => {
+    const state = this.getSnapshot();
+    if (state.status !== 'ready') {
+      this.retry();
+      return;
+    }
+    if (state.refreshing || !isCustomerId(this.customerId)) return;
+    // A next page on its way is dropped: the list starts over.
+    this.setState({ ...state, refreshing: true, refreshError: null, loadingMore: false });
     this.load();
   };
 
@@ -89,18 +113,21 @@ export class CustomerHistoryController extends CustomerController<CustomerHistor
 
   protected resume(): void {
     const state = this.getSnapshot();
-    if ((state.status === 'loading' || state.loadingMore) && !this.busy) this.load();
+    const waiting = state.status === 'loading' || state.loadingMore || state.refreshing;
+    if (waiting && !this.busy) this.load();
   }
 
   private load(): void {
     if (!this.attached) return;
-    const page = this.nextPage;
+    const replace = this.getSnapshot().refreshing;
+    const page = replace ? 0 : this.nextPage;
     this.run(
       (signal) =>
         getContactHistory(this.client, this.customerId, page, { size: this.pageSize, signal }),
       (result) => {
         const state = this.getSnapshot();
-        const seen = new Set(state.items.map((item) => item.contactId));
+        const kept = replace ? [] : state.items;
+        const seen = new Set(kept.map((item) => item.contactId));
         const fresh = result.items.filter((item) => {
           if (seen.has(item.contactId)) return false;
           seen.add(item.contactId);
@@ -109,20 +136,20 @@ export class CustomerHistoryController extends CustomerController<CustomerHistor
         this.nextPage = page + 1;
         this.setState({
           status: 'ready',
-          items: fresh.length > 0 ? [...state.items, ...fresh] : state.items,
+          items: fresh.length > 0 || replace ? [...kept, ...fresh] : state.items,
           totalElements: result.totalElements,
           hasMore: !result.last,
           loadingMore: false,
           error: null,
+          refreshing: false,
+          refreshError: null,
         });
       },
       (error) => {
         const state = this.getSnapshot();
-        this.setState(
-          state.status === 'loading'
-            ? { ...CLEARED, status: 'error', error }
-            : { ...state, loadingMore: false, error },
-        );
+        if (state.status === 'loading') this.setState({ ...CLEARED, status: 'error', error });
+        else if (replace) this.setState({ ...state, refreshing: false, refreshError: error });
+        else this.setState({ ...state, loadingMore: false, error });
       },
     );
   }
@@ -148,5 +175,10 @@ export function useCustomerHistory(
     controller.getSnapshot,
   );
   useEffect(() => controller.attach(), [controller]);
-  return { ...state, loadMore: controller.loadMore, retry: controller.retry };
+  return {
+    ...state,
+    loadMore: controller.loadMore,
+    retry: controller.retry,
+    reload: controller.reload,
+  };
 }

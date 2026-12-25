@@ -19,6 +19,7 @@ export default function CustomersLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ title: t('tabs.customers') }} />
+      <Stack.Screen name="[id]" options={{ title: t('customers.card.title') }} />
     </Stack>
   );
 }

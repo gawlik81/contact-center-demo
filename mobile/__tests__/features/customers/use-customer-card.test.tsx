@@ -44,6 +44,8 @@ describe('useCustomerCard', () => {
         emails: ['jan.kowalski@example.test'],
         lastContactAt: '2026-11-04T10:20:32.999999999Z',
       },
+      refreshing: false,
+      refreshError: null,
     });
   });
 
@@ -165,5 +167,38 @@ describe('useCustomerCard', () => {
 
     expect(controller.getSnapshot()).toEqual({ status: 'idle' });
     expect(s.server.calls(CARD)).toHaveLength(1);
+  });
+
+  it('reload keeps the card on screen and replaces it when the answer comes', async () => {
+    const s = await setup();
+    const second = deferred<Response>();
+    s.server
+      .once(CARD, ok(customerBody()))
+      .once(CARD, () => second.promise)
+      .on(CARD, networkDown());
+
+    const { result } = await s.render();
+    await act(async () => undefined);
+    await act(async () => result.current.reload());
+    expect(result.current.state).toMatchObject({
+      status: 'ready',
+      refreshing: true,
+      customer: { lastName: 'Kowalski' },
+    });
+
+    await act(async () => second.resolve(ok(customerBody({ lastName: 'Kowalska' }))()));
+    expect(result.current.state).toMatchObject({
+      status: 'ready',
+      refreshing: false,
+      customer: { lastName: 'Kowalska' },
+    });
+
+    await act(async () => result.current.reload());
+    expect(result.current.state).toMatchObject({
+      status: 'ready',
+      refreshing: false,
+      refreshError: { key: 'errors.network' },
+      customer: { lastName: 'Kowalska' },
+    });
   });
 });

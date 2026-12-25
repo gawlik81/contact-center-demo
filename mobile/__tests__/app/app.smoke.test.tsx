@@ -137,7 +137,7 @@ describe('app smoke', () => {
     await findSignedInHome();
     await openTab('customers');
 
-    expect(await screen.findByTestId('customers-placeholder')).toBeOnTheScreen();
+    expect(await screen.findByTestId('customer-search-idle')).toBeOnTheScreen();
     expect(tabButton('customers')).toBeSelected();
     expect(nativeHeaderTitles()).toEqual(['Klienci']);
   });
@@ -149,7 +149,7 @@ describe('app smoke', () => {
     await findSignedInHome();
     await act(() => router.navigate('/customers'));
 
-    expect(await screen.findByTestId('customers-placeholder')).toBeOnTheScreen();
+    expect(await screen.findByTestId('customer-search-idle')).toBeOnTheScreen();
     expect(tabButton('customers')).toBeSelected();
   });
 

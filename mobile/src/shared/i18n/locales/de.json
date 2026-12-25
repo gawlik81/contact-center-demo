@@ -51,10 +51,6 @@
     "autoOfflineAction": "Status auf Verfügbar setzen",
     "foregroundOnly": "Der Server sieht Sie als anwesend, solange die App geöffnet ist. Nach kurzer Zeit im Hintergrund (ohne geöffnete Web-App) setzt er Ihren Status auf Offline."
   },
-  "customers": {
-    "placeholderTitle": "Hier suchen Sie bald Kunden",
-    "placeholderText": "Bald finden Sie hier Kunden und ihren Kontaktverlauf. Suchen Sie Kunden bis dahin in der Web-App."
-  },
   "auth": {
     "email": {
       "title": "Anmelden",
@@ -163,7 +159,11 @@
       "limited_other": "Die ersten {{count}} Ergebnisse werden angezeigt. Verfeinern Sie die Suche, um weitere zu sehen.",
       "noName": "Kunde ohne Namen",
       "lastContact": "Letzter Kontakt: {{date}}",
-      "noContacts": "Keine Kontakte"
+      "noContacts": "Keine Kontakte",
+      "idleTitle": "Kunden finden",
+      "openHint": "Öffnet die Kundenkarte",
+      "resultCount_one": "{{count}} Kunde gefunden.",
+      "resultCount_other": "{{count}} Kunden gefunden."
     },
     "card": {
       "title": "Kundenkarte",
@@ -177,11 +177,13 @@
       "emails": "E-Mail",
       "externalId": "Externe ID",
       "noPhones": "Keine Telefonnummer",
-      "noEmails": "Keine E-Mail-Adresse"
+      "noEmails": "Keine E-Mail-Adresse",
+      "refreshFailed": "Die Karte konnte nicht aktualisiert werden. Sie sehen die zuvor geladenen Daten."
     },
     "history": {
       "title": "Kontaktverlauf",
       "empty": "Keine Kontakte mit diesem Kunden.",
+      "emptyDescription": "Kontakte erscheinen hier nach dem ersten Anruf oder der ersten Nachricht mit diesem Kunden.",
       "loadMore": "Ältere anzeigen",
       "loadingMore": "Ältere Kontakte werden geladen…",
       "end": "Das sind alle Kontakte.",

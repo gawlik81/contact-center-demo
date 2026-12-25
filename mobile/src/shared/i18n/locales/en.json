@@ -51,10 +51,6 @@
     "autoOfflineAction": "Set status to Available",
     "foregroundOnly": "The server sees you as present while the app is open. After a short time in the background (without the web app open) it sets your status to Offline."
   },
-  "customers": {
-    "placeholderTitle": "Customer search will be here",
-    "placeholderText": "Soon you will find a customer and their contact history here. For now, search for customers in the web app."
-  },
   "auth": {
     "email": {
       "title": "Sign in",
@@ -163,7 +159,11 @@
       "limited_other": "Showing the first {{count}} results. Refine the search to see others.",
       "noName": "Unnamed customer",
       "lastContact": "Last contact: {{date}}",
-      "noContacts": "No contacts"
+      "noContacts": "No contacts",
+      "idleTitle": "Find a customer",
+      "openHint": "Opens the customer card",
+      "resultCount_one": "{{count}} customer found.",
+      "resultCount_other": "{{count}} customers found."
     },
     "card": {
       "title": "Customer card",
@@ -177,11 +177,13 @@
       "emails": "E-mail",
       "externalId": "External ID",
       "noPhones": "No phone number",
-      "noEmails": "No e-mail address"
+      "noEmails": "No e-mail address",
+      "refreshFailed": "Could not refresh the card. You see the data loaded earlier."
     },
     "history": {
       "title": "Contact history",
       "empty": "No contacts with this customer.",
+      "emptyDescription": "Contacts appear here after the first call or message with this customer.",
       "loadMore": "Show older",
       "loadingMore": "Loading older contacts…",
       "end": "That is all contacts.",

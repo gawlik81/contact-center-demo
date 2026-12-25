@@ -2,7 +2,6 @@ export * from './agent-status.model';
 export * from './auth.model';
 export * from './callback.model';
 export * from './contact.model';
-export * from './customer.model';
 export * from './language.model';
 export * from './mobile-device.model';
 export * from './paged-response.model';

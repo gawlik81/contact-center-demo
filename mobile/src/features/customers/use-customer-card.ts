@@ -12,7 +12,14 @@ export type CustomerCardState =
   | { status: 'idle' }
   /** `preview`: the customer as an earlier search listed it, to show before the answer. */
   | { status: 'loading'; preview: Customer | null }
-  | { status: 'ready'; customer: Customer }
+  | {
+      status: 'ready';
+      customer: Customer;
+      /** `reload()` is on its way; the card stays on screen. */
+      refreshing: boolean;
+      /** The last `reload()` failed: the card shown is the one loaded before. */
+      refreshError: ErrorMessage | null;
+    }
   /**
    * 404 (no such customer, another tenant's or anonymized), 403, 400 or an id that is not a
    * UUID: the agent cannot see this customer. Not retried.
@@ -50,12 +57,26 @@ export class CustomerCardController extends CustomerController<CustomerCardState
     this.load();
   };
 
+  /** Pull-to-refresh: loads the card again, keeping the one on screen until the answer. */
+  reload = (): void => {
+    const state = this.getSnapshot();
+    if (state.status !== 'ready') {
+      this.retry();
+      return;
+    }
+    if (state.refreshing) return;
+    this.setState({ ...state, refreshing: true, refreshError: null });
+    this.load();
+  };
+
   protected clearedState(): CustomerCardState {
     return { status: 'idle' };
   }
 
   protected resume(): void {
-    if (this.getSnapshot().status === 'loading' && !this.busy) this.load();
+    const state = this.getSnapshot();
+    const waiting = state.status === 'loading' || (state.status === 'ready' && state.refreshing);
+    if (waiting && !this.busy) this.load();
   }
 
   private load(): void {
@@ -64,9 +85,17 @@ export class CustomerCardController extends CustomerController<CustomerCardState
       // "Not found" is a state of its own, not an error with a retry.
       (signal) => getCustomer(this.client, this.customerId, signal).catch(notFoundAsNull),
       (customer) =>
-        this.setState(customer ? { status: 'ready', customer } : { status: 'notFound' }),
+        this.setState(
+          customer
+            ? { status: 'ready', customer, refreshing: false, refreshError: null }
+            : { status: 'notFound' },
+        ),
       (error) => {
         const state = this.getSnapshot();
+        if (state.status === 'ready') {
+          this.setState({ ...state, refreshing: false, refreshError: error });
+          return;
+        }
         this.setState({
           status: 'error',
           error,
@@ -102,5 +131,5 @@ export function useCustomerCard(
     controller.getSnapshot,
   );
   useEffect(() => controller.attach(), [controller]);
-  return { state, retry: controller.retry };
+  return { state, retry: controller.retry, reload: controller.reload };
 }

@@ -11,6 +11,7 @@
 **2026-12-24:** MOB-006 ✅ (logowanie, wybór organizacji, MFA, wymuszona zmiana hasła i bezpieczna sesja w `mobile/`; test na telefonie przez USB przeciw lokalnemu demo, Samsung Galaxy S24; NIE sprawdzone na telefonie: kod MFA, wymuszona zmiana hasła i wybór z dwiema organizacjami — pokryte tylko testami Jest, bo lokalne demo nie ma takich danych i właściciel wybrał zakres podstawowy). Kryterium „tenant bez flagi `mobile_app_enabled` dostaje komunikat” NIE jest spełnione i przechodzi do MOB-010 (wymaga BE-407). Z przeglądu nowe tickety backendowe BE-406 (okno tolerancji przy rotacji refresh) i BE-407 (kody 403 przy rejestracji urządzenia + `mobileAppEnabled` przy wyborze organizacji), oba przed MOB-010; MOB-010 przejmuje też kolejkę ponowień `/logout` i test 30-dniowej sesji. Odblokowane: MOB-007, MOB-008. Decyzje właściciela: bez FLAG_SECURE / MDM / biometrii, MFA nieobowiązkowe na mobile, logo w MOB-006, wylogowanie offline w v1 przyjęte (lokalne czyszczenie + jedna próba `/logout`).  
 **2026-12-25:** MOB-007 ✅ (status agenta i zdarzenia na żywo: STOMP `/ws-native`, dolna nawigacja Status / Klienci / Konto, NetInfo; test na telefonie Samsung Galaxy S24 z webowym dashboardem supervisora; code review APPROVE 4,5/5; Jest 413 testów). Z testu: do czasu BE-358 serwer przełącza agenta na `OFFLINE` krótko po zejściu aplikacji w tło (BE-358 przejmuje odświeżanie `last_seen_at` i obecność bez WS oraz sprawdzenie origin handshake WS). Decyzje właściciela: bez automatycznego „Dostępny” do MOB-010, ręcznie tylko Dostępny / Przerwa / Offline, NetInfo już teraz. Zależność od MOB-007 spełniona dla MOB-009, MOB-010, MOB-023 i MOB-025 (MOB-010 czeka jeszcze na BE-406 i BE-407).  
 **2026-12-25:** MOB-008 ✅ (wyszukiwanie klienta i karta klienta z historią kontaktów: debounce 300 ms, historia stronicowana po 20, dane tylko w pamięci i czyszczone przy końcu sesji; test na telefonie Samsung Galaxy S24, klient z 456 kontaktami; code review APPROVE 4,5/5 po re-review; Jest 502 testy na połączonej gałęzi z MOB-007). Z przeglądu sześć nowych ticketów backendowych BE-408…BE-413 (zatwierdzone przez właściciela), wszystkie przed MOB-013; zależność MOB-013 i MOB-017 od MOB-008 spełniona. Otwarte na później (Low): odczyt statusu wyszukiwania przez TalkBack (N1).  
+**2026-12-26:** MOB-009 ✅ (dyspozycja po rozmowie i odtworzenie zaległej po restarcie: lista zaległych z `GET /api/agent/me/active-contacts` odświeżana po logowaniu, przywróceniu sesji, ponownym połączeniu STOMP, powrocie na pierwszy plan i ok. 1,5 s po `CALL_HANGUP` / zmianie statusu na „Po rozmowie”; formularz `/acw/[id]` z dyspozycją, notatką i opcjonalnym oddzwonieniem z natywnym pickerem Androida, nowa zależność natywna `@react-native-community/datetimepicker` 9.2.1; zapis: sprawdzenie `GET /api/contacts/{id}/related`, `POST /callback` tylko gdy brak oddzwonienia, potem `PATCH /disposition`; commit eb5bdeeb na develop 99197d56, niewypchnięty; code review 4/5, po poprawkach re-review 4,5/5 APPROVE; Jest 565 testów w 36 zestawach, ESLint, typecheck i Prettier czyste; test na telefonie Samsung Galaxy S24). Decyzje właściciela 2026-12-25/26: Przerwa po zapisie przechodzi do MOB-010 (teraz „Przerwa” tylko z „Po rozmowie”); natywny picker Androida; `/related` sprawdzane przed każdym `POST /callback`, anulowane i nieudane pomijane; różnice względem web (notatka oddzwonienia, schowek) bez zmian; test błędu sieci przy zapisie na telefonie pominięty (pokrywają go testy jednostkowe). NIE sprawdzone na telefonie: przejście „Po rozmowie” → „Przerwa” (agent był już Offline, bo wylogowanie sesji ustawiło OFFLINE przed zapisem; pokryte testami na prawdziwym `AgentStatusStore`, do potwierdzenia przy teście MOB-010), TalkBack, skala czcionki 1,3, wylogowanie z otwartym pickerem (testy). Zależność MOB-018 od MOB-009 spełniona.  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -27,13 +28,13 @@
 | W0 | MOB-001, MOB-002, MOB-003 (✅ 2026-12-24; warunkowo od 2026-12-23), MOB-026 (✅ 2026-12-24) |
 | W1 | — |
 | W2 | — |
-| W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008 (✅ 2026-12-25), MOB-009, MOB-028 (Could Have, po MOB-005) |
+| W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008 (✅ 2026-12-25), MOB-009 (✅ 2026-12-26), MOB-028 (Could Have, po MOB-005) |
 | W4 | BE-406 ✅, BE-407 ✅, BE-414 ✅ (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 9/28** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005, MOB-006 ✅ 2026-12-24; MOB-007, MOB-008 ✅ 2026-12-25); pozostałe 19 ⬜ (w tym nowe MOB-027, MOB-028)
+**Ukończone 10/28** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005, MOB-006 ✅ 2026-12-24; MOB-007, MOB-008 ✅ 2026-12-25; MOB-009 ✅ 2026-12-26); pozostałe 18 ⬜ (w tym nowe MOB-027, MOB-028)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -315,8 +316,8 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-007
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Zależy od:** MOB-007 ✅ (2026-12-25)
+**Status:** ✅ Zrobione (2026-12-26; założony 2026-12-12; gałąź `feature/epic36-mobile-disposition`, commit eb5bdeeb; code review 4/5, re-review 4,5/5 APPROVE; test na telefonie Samsung Galaxy S24)
 **Blokuje:** MOB-018
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
@@ -325,9 +326,10 @@
 **Opis:** `available-dispositions`, `PATCH .../disposition` z notatką i opcjonalnym callbackiem; po starcie `active-contacts` / `assigned-contact`; po zapisie `AVAILABLE` jak web.
 
 **Kryteria akceptacji:**
-- [ ] Te same kody co w web
-- [ ] Po ubiciu aplikacji zaległy ACW pojawia się po starcie
-- [ ] Błąd zapisu nie gubi wpisanej notatki
+- [x] Te same kody co w web (telefon: kody z `available-dispositions` jak w web, z zapasowym zestawem systemowym)
+- [x] Po ubiciu aplikacji zaległy ACW pojawia się po starcie (telefon: zaległy wynik widoczny po starcie, licznik (1) na zakładce Status)
+- [x] Błąd zapisu nie gubi wpisanej notatki (pokryte testami jednostkowymi; test błędu sieci na telefonie świadomie pominięty decyzją właściciela)
+- [ ] Po zapisie status „Przerwa” (zamiast `AVAILABLE` z opisu) tylko z „Po rozmowie” — pokryte testami na prawdziwym `AgentStatusStore`; przejścia nie obserwowano na telefonie (agent był Offline), do potwierdzenia przy teście MOB-010, który przełącza status po zapisie na `AVAILABLE` jak web (stała `POST_DISPOSITION_STATUS`)
 
 **Testy:** Jest + RNTL.
 
@@ -590,7 +592,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-009, MOB-013, BE-371 ✅
+**Zależy od:** MOB-009 ✅ (2026-12-26), MOB-013, BE-371 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-019
 **Epic:** EPIC-36 Mobilna aplikacja agenta

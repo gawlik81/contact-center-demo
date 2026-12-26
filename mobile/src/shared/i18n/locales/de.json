@@ -20,7 +20,9 @@
   "tabs": {
     "status": "Status",
     "customers": "Kunden",
-    "account": "Konto"
+    "account": "Konto",
+    "statusPending_one": "Status, {{count}} Kontaktergebnis zu speichern",
+    "statusPending_other": "Status, {{count}} Kontaktergebnisse zu speichern"
   },
   "status": {
     "label": {
@@ -221,6 +223,103 @@
         "TRANSFERRED": "Weitergeleitet",
         "OTHER": "Anderer Status"
       }
+    }
+  },
+  "acw": {
+    "title": "Kontaktergebnis",
+    "unknownCaller": "Unbekannter Anrufer",
+    "ended": "Anruf beendet um {{time}}",
+    "acwTime": "Nach dem Anruf: {{duration}}",
+    "queue": "Warteschlange: {{queue}}",
+    "direction": {
+      "INBOUND": "Eingehender Anruf",
+      "OUTBOUND": "Ausgehender Anruf"
+    },
+    "pending": {
+      "heading": "Kontaktergebnis zu speichern",
+      "open": "Ergebnis speichern",
+      "openHint": "Öffnet das Formular für das Kontaktergebnis",
+      "goneHeading": "Nicht gespeichertes Ergebnis",
+      "goneOpen": "Ansehen",
+      "goneDescription": "Dieser Kontakt wartet nicht mehr auf ein Ergebnis, enthält aber eine nicht gespeicherte Notiz.",
+      "loadFailed": "Es konnte nicht geprüft werden, ob Sie Kontaktergebnisse speichern müssen.",
+      "retry": "Erneut versuchen"
+    },
+    "code": {
+      "heading": "Disposition",
+      "required": "Wählen Sie vor dem Speichern eine Disposition.",
+      "loading": "Dispositionen werden geladen…",
+      "fallback": "Systemdispositionen werden angezeigt (eigene konnten nicht geladen werden)."
+    },
+    "notes": {
+      "label": "Notiz (optional)",
+      "placeholder": "Notiz zum Kontakt hinzufügen",
+      "count": "{{count}} / {{max}} Zeichen",
+      "anonymized": "Die Kundendaten wurden anonymisiert (DSGVO). Die Notiz kann nicht gespeichert werden. Entfernen Sie sie, um die Bearbeitung des Kontakts abzuschließen.",
+      "clear": "Notiz entfernen"
+    },
+    "callback": {
+      "heading": "Rückruf (optional)",
+      "description": "Der Rückruf wird Ihnen zugewiesen.",
+      "add": "Rückruf planen",
+      "remove": "Keinen Rückruf planen",
+      "phone": "Telefonnummer",
+      "phoneRequired": "Geben Sie eine Telefonnummer ein.",
+      "phoneInvalid": "Geben Sie eine gültige Nummer ein: 7 bis 20 Zeichen (Ziffern, Leerzeichen, Bindestriche, Klammern), optional mit + am Anfang.",
+      "date": "Datum",
+      "time": "Uhrzeit",
+      "dateHint": "Öffnet den Kalender",
+      "timeHint": "Öffnet die Uhrzeitauswahl",
+      "timePast": "Wählen Sie einen Termin mindestens 5 Minuten ab jetzt.",
+      "scheduled": "Ein Rückruf aus diesem Gespräch ist für {{date}} geplant. Ein zweiter wird nicht angelegt.",
+      "forbidden": "Sie dürfen aus diesem Anruf keinen Rückruf planen. Entfernen Sie den Rückruf oder versuchen Sie es erneut."
+    },
+    "save": {
+      "button": "Ergebnis speichern",
+      "statusNote": "Nach dem Speichern wird Ihr Status auf {{status}} gesetzt.",
+      "fixFields": "Füllen Sie die markierten Felder aus.",
+      "failed": "Das Ergebnis wurde nicht gespeichert. Ihre Eingaben bleiben im Formular.",
+      "callbackFailed": "Der Rückruf wurde nicht geplant, daher wurde das Ergebnis nicht gespeichert. Ihre Eingaben bleiben im Formular.",
+      "conflict": "Disposition nicht gespeichert: Der Kontakt wurde in der Zwischenzeit geändert, gehört aber weiterhin Ihnen. Ihre Notiz bleibt im Formular, speichern Sie erneut.",
+      "statusNoteKeep": "Nach dem Speichern bleibt Ihr Status unverändert ({{status}}).",
+      "callbackCheckFailed": "Es konnte nicht geprüft werden, ob ein Rückruf aus diesem Gespräch bereits existiert, daher wurde nichts gesendet. Ihre Eingaben bleiben im Formular.",
+      "callbackUnknown": "Es ist unklar, ob der Rückruf geplant wurde, daher wurde das Ergebnis nicht gespeichert. Beim erneuten Speichern wird das zuerst geprüft, damit kein zweiter Rückruf entsteht. Ihre Eingaben bleiben im Formular."
+    },
+    "gone": {
+      "title": "Dieser Kontakt wartet nicht mehr auf ein Ergebnis",
+      "body": "Das Ergebnis wurde an anderer Stelle gespeichert (z. B. in der Web-App), eine andere Person hat den Kontakt übernommen oder die Zeit zum Ausfüllen ist abgelaufen.",
+      "notesHeading": "Ihre nicht gespeicherte Notiz",
+      "notesHint": "Sie können sie markieren und kopieren, bevor Sie diesen Bildschirm schließen.",
+      "callbackKept": "Der für {{date}} geplante Rückruf bleibt bestehen.",
+      "close": "Schließen"
+    },
+    "saved": {
+      "title": "Ergebnis gespeichert",
+      "changing": "Status wird geprüft…",
+      "set": "Ihr Status ist {{status}}. Sie können ihn auf dem Tab „Status“ ändern.",
+      "failed": "Der Status {{status}} konnte nicht gesetzt werden. Ändern Sie den Status selbst.",
+      "callback": "Rückruf geplant für {{date}}.",
+      "callbackEarlier": "Ein Rückruf aus diesem Gespräch war bereits früher geplant, für {{date}}. Der jetzt eingegebene Termin und die Nummer wurden nicht verwendet.",
+      "goToStatus": "Zum Status",
+      "unchanged": "Status unverändert: {{status}}. Sie können ihn auf dem Tab „Status“ ändern.",
+      "unchangedUnknown": "Status unverändert. Sie können ihn auf dem Tab „Status“ prüfen."
+    },
+    "missing": {
+      "loading": "Kontakt wird geladen…",
+      "title": "Kein Ergebnis zu speichern",
+      "description": "Dieser Kontakt wartet nicht auf ein Ergebnis, oder die Sitzung wurde erneuert.",
+      "back": "Zurück zum Status",
+      "failedTitle": "Kontakt konnte nicht geladen werden",
+      "failedDescription": "Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+      "retry": "Erneut versuchen"
+    },
+    "fallbackCodes": {
+      "SALE": "Verkauf",
+      "NO_INTEREST": "Kein Interesse",
+      "CALLBACK": "Rückruf",
+      "WRONG_NUMBER": "Falsche Nummer",
+      "TECH_ISSUE": "Technisches Problem",
+      "OTHER": "Andere"
     }
   },
   "language": {

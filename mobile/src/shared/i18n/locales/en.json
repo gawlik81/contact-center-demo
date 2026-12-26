@@ -20,7 +20,9 @@
   "tabs": {
     "status": "Status",
     "customers": "Customers",
-    "account": "Account"
+    "account": "Account",
+    "statusPending_one": "Status, {{count}} contact result to save",
+    "statusPending_other": "Status, {{count}} contact results to save"
   },
   "status": {
     "label": {
@@ -221,6 +223,103 @@
         "TRANSFERRED": "Transferred",
         "OTHER": "Other status"
       }
+    }
+  },
+  "acw": {
+    "title": "Contact result",
+    "unknownCaller": "Unknown caller",
+    "ended": "Call ended at {{time}}",
+    "acwTime": "After the call: {{duration}}",
+    "queue": "Queue: {{queue}}",
+    "direction": {
+      "INBOUND": "Inbound call",
+      "OUTBOUND": "Outbound call"
+    },
+    "pending": {
+      "heading": "Contact result to save",
+      "open": "Save result",
+      "openHint": "Opens the contact result form",
+      "goneHeading": "Unsaved result",
+      "goneOpen": "View",
+      "goneDescription": "This contact no longer waits for a result, but it has a note you have not saved.",
+      "loadFailed": "Could not check whether you have contact results to save.",
+      "retry": "Try again"
+    },
+    "code": {
+      "heading": "Disposition",
+      "required": "Select a disposition before saving.",
+      "loading": "Loading dispositions…",
+      "fallback": "Showing system dispositions (custom ones could not be loaded)."
+    },
+    "notes": {
+      "label": "Note (optional)",
+      "placeholder": "Add a note to the contact",
+      "count": "{{count}} / {{max}} characters",
+      "anonymized": "The customer's data has been anonymised (GDPR). The note cannot be saved. Remove it to finish handling this contact.",
+      "clear": "Remove note"
+    },
+    "callback": {
+      "heading": "Callback (optional)",
+      "description": "The callback will be assigned to you.",
+      "add": "Schedule callback",
+      "remove": "Do not schedule a callback",
+      "phone": "Phone number",
+      "phoneRequired": "Enter a phone number.",
+      "phoneInvalid": "Enter a valid number: 7 to 20 characters (digits, spaces, hyphens, brackets), optionally starting with +.",
+      "date": "Date",
+      "time": "Time",
+      "dateHint": "Opens the calendar",
+      "timeHint": "Opens the time picker",
+      "timePast": "Choose a time at least 5 minutes from now.",
+      "scheduled": "A callback from this call is scheduled for {{date}}. A second one will not be created.",
+      "forbidden": "You are not allowed to schedule a callback from this call. Remove the callback or try again."
+    },
+    "save": {
+      "button": "Save result",
+      "statusNote": "After saving, your status will be set to {{status}}.",
+      "fixFields": "Complete the marked fields.",
+      "failed": "The result was not saved. What you entered is still in the form.",
+      "callbackFailed": "The callback was not scheduled, so the result was not saved. What you entered is still in the form.",
+      "conflict": "Disposition not saved: the contact was changed in the meantime, but it is still yours. Your note is still in the form, save again.",
+      "statusNoteKeep": "After saving, your status stays as it is ({{status}}).",
+      "callbackCheckFailed": "Could not check whether a callback from this call already exists, so nothing was sent. What you entered is still in the form.",
+      "callbackUnknown": "It is not known whether the callback was scheduled, so the result was not saved. When you save again, this is checked first so that no second callback is created. What you entered is still in the form."
+    },
+    "gone": {
+      "title": "This contact no longer waits for a result",
+      "body": "The result was saved elsewhere (for example in the web app), someone else took over the contact, or the time to complete it has passed.",
+      "notesHeading": "Your unsaved note",
+      "notesHint": "You can select and copy it before you close this screen.",
+      "callbackKept": "The callback scheduled for {{date}} stays.",
+      "close": "Close"
+    },
+    "saved": {
+      "title": "Result saved",
+      "changing": "Checking your status…",
+      "set": "Your status is {{status}}. You can change it on the Status tab.",
+      "failed": "Your status could not be set to {{status}}. Change it yourself.",
+      "callback": "Callback scheduled for {{date}}.",
+      "callbackEarlier": "A callback from this call had already been scheduled earlier, for {{date}}. The time and number you entered now were not used.",
+      "goToStatus": "Go to status",
+      "unchanged": "Status unchanged: {{status}}. You can change it on the Status tab.",
+      "unchangedUnknown": "Status unchanged. You can check it on the Status tab."
+    },
+    "missing": {
+      "loading": "Loading the contact…",
+      "title": "No result to save",
+      "description": "This contact does not wait for a result, or the session was renewed.",
+      "back": "Back to status",
+      "failedTitle": "Could not load the contact",
+      "failedDescription": "Check your internet connection and try again.",
+      "retry": "Try again"
+    },
+    "fallbackCodes": {
+      "SALE": "Sale",
+      "NO_INTEREST": "No interest",
+      "CALLBACK": "Callback",
+      "WRONG_NUMBER": "Wrong number",
+      "TECH_ISSUE": "Technical issue",
+      "OTHER": "Other"
     }
   },
   "language": {

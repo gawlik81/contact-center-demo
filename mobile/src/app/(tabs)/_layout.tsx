@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAcw } from '@/features/disposition/use-acw';
 import {
   NavIcon,
   headerOptions,
@@ -38,6 +39,9 @@ export default function TabsLayout() {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
+  // After-contact work waiting (MOB-009): a count on the Status tab, visible from every tab. A
+  // contact that went away (only an unsaved note to read) waits for nothing, so it is not counted.
+  const pendingAcw = useAcw().entries.filter((e) => !e.gone).length;
   const labelLineHeight = Math.ceil(LABEL_LINE_HEIGHT * Math.min(fontScale, MAX_LABEL_SCALE));
   const barHeight =
     BAR_PADDING_TOP +
@@ -89,7 +93,19 @@ export default function TabsLayout() {
         ),
       }}
     >
-      <Tabs.Screen name="index" options={tab('status', t('tabs.status'))} />
+      <Tabs.Screen
+        name="index"
+        options={{
+          ...tab('status', t('tabs.status')),
+          ...(pendingAcw > 0
+            ? {
+                tabBarBadge: pendingAcw,
+                tabBarBadgeStyle: { backgroundColor: colors.time, color: colors.onAccent },
+                tabBarAccessibilityLabel: t('tabs.statusPending', { count: pendingAcw }),
+              }
+            : {}),
+        }}
+      />
       {/* The customers tab has its own Stack (search -> customer card), with its own header. */}
       <Tabs.Screen
         name="customers"

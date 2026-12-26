@@ -42,3 +42,11 @@ jest.mock('@react-native-community/netinfo', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock factories cannot import.
   require('@react-native-community/netinfo/jest/netinfo-mock.js'),
 );
+
+// The native date and time dialogs (MOB-009) have no native module under Jest. Tests answer them
+// through `DateTimePickerAndroid.open` (props.onValueChange / props.onDismiss).
+jest.mock('@react-native-community/datetimepicker', () => ({
+  __esModule: true,
+  default: () => null,
+  DateTimePickerAndroid: { open: jest.fn(), dismiss: jest.fn(async () => true) },
+}));

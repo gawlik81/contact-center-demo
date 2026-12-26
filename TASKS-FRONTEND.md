@@ -61,9 +61,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia (softphone) | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Logowanie web: limit żądań (nowy FE-209 ⬜ 2026-12-25) | 0 | 0 | 1 | 0 | 1 | — |
+| Bez epiku | Logowanie web: limit żądań (FE-209 ✅ 2026-12-25) | 1 | 0 | 0 | 0 | 1 | ✅ Zakończony |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **183** | **1** | **28** | **1** | **213** |
+| **Razem** | | **184** | **1** | **27** | **1** | **213** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -171,7 +171,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 **Bez epiku – Logowanie web: limit żądań**
 
-- FE-209 – Logowanie web: obsługa 429 z `tenants-by-email` przy wyborze organizacji (Should Have, S) — ⬜ (Do zrobienia; zależy od BE-414 ✅)
+- FE-209 – Logowanie web: obsługa 429 z `tenants-by-email` przy wyborze organizacji (Should Have, S) — ✅ (Zrobione 2026-12-25; zależy od BE-414 ✅)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -9363,7 +9363,7 @@ Zakres:
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-414 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-25, z review BE-414, uwaga S2; zatwierdzony przez właściciela)
+**Status:** ✅ Zrobione (2026-12-25; założony 2026-12-25, z review BE-414, uwaga S2; zatwierdzony przez właściciela; gałąź `fix/login-tenant-lookup-429`): `PublicTenantService.getTenantsByEmail` kończy się typowanym błędem `TenantLookupError`: `'rate-limited'` (429 z nginx albo backendu; czas oczekiwania z cyfr nagłówka `Retry-After`, potem z pola `retryAfterSeconds` w ciele, inaczej brak; wartości powyżej 86400 s ignorowane) i `'unavailable'` (status 0, 5xx oraz odpowiedź 2xx niebędąca JSON-em, np. HTML 200 z proxy); 422 i pozostałe 4xx bez zmian (pusta lista i ten sam globalny toast przez wyeksportowane `notifyHttpError`); dla 429 i 5xx brak globalnego toastu. Logowanie: baner inline, komunikat z czasem oczekiwania (poniżej 60 s w sekundach, od 60 s w minutach w górę, ogólny tekst, gdy czasu brak), bez próby logowania; przy 5xx/braku sieci „Nie udało się pobrać organizacji.” i przycisk „Ponów” (decyzja właściciela 2026-12-25); komunikat niezależny od e-maila (brak sygnału do wyliczania kont); baner czyszczony, a trwające zapytanie anulowane przy edycji e-maila; ochrona przed podwójnym wysłaniem; `role="alert"` tylko na tekście komunikatu, „Ponów” poza regionem live z `aria-describedby`; fokus wraca na pole e-mail tylko wtedy, gdy nie został przeniesiony gdzie indziej; cel dotyku ≥ 24 px; i18n pl/en/de/uk (klucze `auth.login.retry`, `auth.errors.tenantLookupFailed`, `tenantLookupRateLimited`, `tenantLookupRateLimitedSeconds`, `tenantLookupRateLimitedMinutes`). `impeccable`: `harden` + `clarify` (usunięty zdublowany tekst „Spróbuj ponownie” obok przycisku „Ponów”). Testy: nowy `public-tenant.service.spec.ts` i `login.component.spec.ts`; frontend: lint 0 błędów, format OK, 143 pliki / 2183 testy zielone, build OK; backend bez zmian (`mvn verify` niepotrzebny). Code review `CR-FRONTEND.md` „Review: FE-209 — 2026-12-25” 4/5 → poprawki → „Re-review” 4,5/5 APPROVE, uwagi niskie N7–N11 naprawione, N4 pominięta (`errorMessage` współdzielone z krokami MFA i poświadczeń). Pozostałość (bez nowego ticketu): po udanym wyszukiwaniu fokus nie przechodzi na pierwsze pole kroku poświadczeń — istniejące zachowanie zwykłego przepływu, poza zakresem.
 **Blokuje:** brak; powiązane: BE-414 ✅, MOB-010 (to samo zachowanie w aplikacji mobilnej)
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify` dla komunikatu)
@@ -9371,11 +9371,11 @@ Zakres:
 **Opis:** `getTenantsByEmail` w `frontend/src/app/features/auth/services/public-tenant.service.ts` zamienia każdy błąd na pustą listę organizacji. Od BE-414 `POST /api/public/tenants-by-email` zwraca 429 (z nginx albo z backendu), więc użytkownik z kilkoma organizacjami, który trafił w limit, nie widzi wyboru organizacji, a potem dostaje mylące 401 przy logowaniu.
 
 **Kryteria akceptacji:**
-- [ ] 429 (z nginx i z backendu) pokazuje czytelny komunikat z czasem oczekiwania z nagłówka `Retry-After` lub pola `retryAfterSeconds` (z rozsądnym zachowaniem, gdy czasu brak) i nie przechodzi dalej do logowania
-- [ ] Pozostałe błędy: zachowanie dotychczasowe albo ogólny komunikat błędu (decyzja przy implementacji), ale bez cichej pustej listy dla 5xx
-- [ ] Brak sygnału umożliwiającego wyliczanie kont: komunikat identyczny niezależnie od e-maila
-- [ ] Komunikat w czterech językach (`pl`, `en`, `de`, `uk`), `role="alert"`, dostępność z klawiatury
-- [ ] Testy Vitest: 429 (z `Retry-After` i bez) oraz 5xx; skill `impeccable:impeccable` użyty dla UI komunikatu
+- [x] 429 (z nginx i z backendu) pokazuje czytelny komunikat z czasem oczekiwania z nagłówka `Retry-After` lub pola `retryAfterSeconds` (z rozsądnym zachowaniem, gdy czasu brak) i nie przechodzi dalej do logowania
+- [x] Pozostałe błędy: zachowanie dotychczasowe albo ogólny komunikat błędu (decyzja przy implementacji), ale bez cichej pustej listy dla 5xx
+- [x] Brak sygnału umożliwiającego wyliczanie kont: komunikat identyczny niezależnie od e-maila
+- [x] Komunikat w czterech językach (`pl`, `en`, `de`, `uk`), `role="alert"`, dostępność z klawiatury
+- [x] Testy Vitest: 429 (z `Retry-After` i bez) oraz 5xx; skill `impeccable:impeccable` użyty dla UI komunikatu
 
 **Testy:** Vitest (`PublicTenantService`, komponent logowania); `npm run lint`, `npm run format:check`, `npm run build`.
 

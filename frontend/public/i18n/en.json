@@ -134,7 +134,8 @@
       "orgLabel": "Organization",
       "orgPlaceholder": "-- select organization --",
       "back": "← Back",
-      "backToLogin": "← Back to sign in"
+      "backToLogin": "← Back to sign in",
+      "retry": "Retry"
     },
     "changePassword": {
       "title": "Change password",
@@ -170,6 +171,10 @@
       "mfaFailed": "Verification failed. Please try again.",
       "mfaTooManyAttempts": "Too many incorrect codes. Wait a moment and try again.",
       "mfaTooManyAttemptsWait": "Too many incorrect codes. Try again in {{ minutes }} min.",
+      "tenantLookupFailed": "Could not load organizations.",
+      "tenantLookupRateLimited": "Too many attempts. Try again in a moment.",
+      "tenantLookupRateLimitedSeconds": "Too many attempts. Try again in {{ seconds }} s.",
+      "tenantLookupRateLimitedMinutes": "Too many attempts. Try again in {{ minutes }} min.",
       "mfaSessionLost": "The sign-in expired. Please sign in again.",
       "currentPasswordWrong": "Current password is incorrect.",
       "passwordPolicyViolation": "New password does not meet security requirements."

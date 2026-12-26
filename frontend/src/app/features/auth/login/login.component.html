@@ -9,9 +9,20 @@
 
     <!-- Error banner (shared for all steps) -->
     @if (errorMessage()) {
-      <div class="error-banner" role="alert" aria-live="assertive">
+      <div class="error-banner">
         <span class="error-icon" aria-hidden="true">!</span>
-        {{ errorMessage() }}
+        <!-- Only the message is the live region; the retry button sits beside it, not inside. -->
+        <span id="login-error-text" class="error-text" role="alert" aria-live="assertive">{{ errorMessage() }}</span>
+        @if (canRetryLookup() && step() === 'email') {
+          <button
+            type="button"
+            class="btn btn-ghost error-retry"
+            aria-describedby="login-error-text"
+            (click)="retryLookup()"
+          >
+            {{ 'auth.login.retry' | transloco }}
+          </button>
+        }
       </div>
     }
 
@@ -24,6 +35,7 @@
           <div class="form-field">
             <label for="email-step" class="form-label">{{ 'auth.login.emailLabel' | transloco }}</label>
             <input
+              #emailInput
               id="email-step"
               type="email"
               formControlName="email"
@@ -31,7 +43,9 @@
               [attr.placeholder]="'auth.login.emailPlaceholder' | transloco"
               [class.input-invalid]="emailStepInvalid()"
               aria-required="true"
-              [attr.aria-describedby]="emailStepInvalid() ? 'email-step-error' : null"
+              [attr.aria-describedby]="
+                emailStepInvalid() ? 'email-step-error' : errorMessage() ? 'login-error-text' : null
+              "
             />
             @if (emailStepInvalid()) {
               <span id="email-step-error" class="field-error" role="alert">

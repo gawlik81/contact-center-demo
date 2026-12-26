@@ -5082,3 +5082,74 @@ Nowe, drobne (Low):
 
 ### Summary (re-review)
 ⭐⭐⭐⭐½ (4,5/5) — poprawki zamykają M1 i M2 oraz wszystkie Low z zachowaniem niezmienników sesji MOB-006 i R36-05, z testami; zostaje do sprawdzenia na telefonie ogłaszanie stanów wyszukiwania w TalkBack (N1) oraz Hermes/`Date.parse` z ułamkami sekund (L8).
+
+---
+
+## Review: FE-209 — 2026-12-25
+
+Zakres: `public-tenant.service.ts` (+ nowy spec), `login.component.{ts,html,scss}` (+ spec), `i18n/{pl,en,de,uk}.json` (niezatwierdzone zmiany w worktree `fe209`, baza develop 290a1ee9).
+
+**Werdykt: ZATWIERDZONE Z POPRAWKAMI. Ocena: 4/5.** Brak uwag Must. Wszystkie kryteria akceptacji spełnione; poniżej uwagi Should (luka w klasyfikacji błędów i fokus) oraz Nice.
+
+Wyniki: `npm test -- --include='src/app/features/auth/**/*.spec.ts'` 3 pliki, 40/40 zielone; `eslint src/app/features/auth` czysto; `prettier --check` (auth + i18n) czysto. (Uwaga: `npx vitest run` bez buildera Angulara pada masowo, trzeba `npm test`.)
+
+### Bugs / Critical Issues
+_Brak Must._
+
+### Should
+- **S1 — `public-tenant.service.ts` `catchError` (gałąź "other").** Odpowiedź ze statusem < 400, której nie da się sparsować jako JSON, też trafia do `catchError`: Angular daje wtedy `HttpErrorResponse` ze statusem 200 (np. proxy/WAF/SPA-fallback zwracający HTML 200 zamiast JSON). Taki błąd omija obie gałęzie (`429`, `0 || >= 500`), `notifyHttpError` nic nie robi dla statusu 200 i serwis zwraca cichą pustą listę, czyli dokładnie bug, który ticket miał usunąć (użytkownik z kilkoma organizacjami bez wyboru, potem 401). Poprawka: `if (err.status === 0 || err.status >= 500 || err.status < 400)` -> `unavailable`; dodać test (flush z błędem parsowania / `status: 200` z `HttpErrorResponse`).
+- **S2 — fokus po błędzie i po "Ponów" (`login.component.html:11-21`, `ts:190-193`).** `onSubmitEmail` zaczyna od `errorMessage.set(null)`, więc przycisk "Ponów" (który właśnie miał fokus) znika z DOM; to samo dla "Dalej" (`[disabled]="loading()"` na elemencie z fokusem). Użytkownik klawiatury i czytnika ekranu ląduje na `<body>` i po błędzie musi tabować od początku strony. Kryterium "dostępność z klawiatury" jest spełnione formalnie (przycisk jest `<button type="button">`, osiągalny Tab-em), ale nie ma zarządzania fokusem. Poprawka: po błędzie przenosić fokus na pole e-mail (analogicznie do istniejącego `mfaCodeInput().nativeElement.focus()`) albo na "Ponów" dla 5xx; w teście sprawdzić `document.activeElement`.
+- **S3 — brak strażnika podwójnego submitu w `onSubmitEmail` (`ts:187`).** Ochroną jest tylko `disabled` na przyciskach; samo wywołanie metody (np. szybki Enter przed detectChanges, klik "Ponów" i "Dalej" w jednym ticku) nie sprawdza `loading()`, a subskrypcja nie jest anulowana (brak `switchMap`/`takeUntilDestroyed`). Dwa równoległe żądania zużywają limit 5 r/s / 10 na e-mail oraz mogą się wyprzedzić, a wolniejsza odpowiedź (np. 429) nadpisze stan po wcześniejszym sukcesie (`step` już `credentials`, banner błędu pojawia się na kroku 2). Poprawka: `if (this.loading()) return;` na początku oraz test z dwoma wywołaniami; opcjonalnie `takeUntilDestroyed`.
+- **S4 — baner nie jest czyszczony przy edycji e-maila.** Po 429 ("za 11 min") zmiana adresu nie zdejmuje komunikatu, który dotyczy limitu (per IP/per e-mail), więc zostaje wiarygodny; to akceptowalne, ale przy 5xx baner z "Ponów" zostaje obok zmienionego pola. Retry używa bieżącej wartości pola (`emailValue`), więc działa poprawnie, zatem to tylko spójność. Zalecenie: albo czyścić `errorMessage`/`canRetryLookup` na `valueChanges` pola, albo świadomie zostawić i dopisać test dokumentujący decyzję.
+
+### Nice
+- **N1 — `public-tenant.service.ts` `retryAfterSeconds()`.** Brak górnego limitu: `Retry-After: 86400` daje "1440 min". Rozważyć cap (np. >= 60 min -> tekst ogólny) albo komunikat w godzinach. `Retry-After: 0` poprawnie schodzi do pola z ciała, a HTTP-date jest ignorowana (przetestowane; nginx i tak nie wysyła nagłówka, więc ścieżka jest teoretyczna, ale bezpieczna).
+- **N2 — test HTML-owego 429 (`public-tenant.service.spec.ts`).** Test flushuje surowy string; w rzeczywistości Angular (responseType json) zwraca `error = { error: SyntaxError, text }`. Kod radzi sobie z tym (`'retryAfterSeconds' in body` fałsz -> `null`), ale test nie odwzorowuje realnego kształtu; dodać wariant z takim obiektem (lub `HttpErrorResponse` konstruowanym ręcznie).
+- **N3 — dostępna nazwa i rozmiar "Ponów" (`html:15`, `scss:134-141`).** Nazwa "Ponów" bez kontekstu jest mało opisowa dla czytnika; można dodać `aria-describedby` na `.error-text` (nie `aria-label`, żeby nie łamać label-in-name). `min-height: 0; padding-block: 0` zmniejsza obszar kliknięcia do wysokości linii (< 24 px, WCAG 2.5.8); dać `min-height: 24px` lub padding.
+- **N4 — dwa sygnały (`errorMessage` + `canRetryLookup`) opisują jeden stan.** Można zamodelować jako jeden `computed`/union, żeby nie dało się zostawić `canRetryLookup=true` przy innym błędzie (obecnie każdy start submitu go zeruje, więc poprawne). `errorMessage` jest tłumaczone w chwili ustawienia (zmiana języka nie odświeża banera) - zachowanie istniejące w całym komponencie, nie regresja.
+- **N5 — proces.** Raport implementera przyznaje, że `harden.md`/`clarify.md` skilla impeccable nie zostały przeczytane, a kryterium ticketu wymaga ich użycia dla komunikatu UI. Treść komunikatów i tak jest dobra; do uzupełnienia, jeśli właściciel pilnuje tego kryterium.
+- **N6 — checkboxy w `TASKS-FRONTEND.md` (FE-209) i `PROGRESS.md`** niezaktualizowane (zwykle robione w osobnym kroku docs).
+
+### Weryfikacja punktów z zadania
+- **Klasyfikacja:** status 0 i 5xx -> `unavailable`; 429 bez ciała/HTML-owy -> `rate-limited` z `null` (generyczny tekst); `Retry-After` jako HTTP-date lub `0` ignorowany, potem pole `retryAfterSeconds`; błąd nie-`HttpErrorResponse` (np. timeout) -> `unavailable`. Luka: status < 400 z błędem parsowania (S1).
+- **422/inne 4xx bez zmian:** `notifyHttpError` jest wyciągniętą z interceptora (bez zmiany logiki) funkcją tą samą co dawniej; toast leci dokładnie raz (interceptor pomija przez `SKIP_ERROR_TOAST`, serwis woła raz). 401 dalej bez toastu, 403/404 jak wcześniej (404 tylko dla `/api/`). Zwracana wartość to ta sama pusta lista. Brak duplikatów dla 429/5xx/0: interceptor pominięty, serwis nie woła `notifyHttpError`. Żaden inny interceptor (auth/error) nie obsługuje 429.
+- **Enumeracja:** komunikaty zależą wyłącznie od klasy błędu i `Retry-After`, nigdy od e-maila; test "identical for different e-mails" pokrywa oba rodzaje. Wyjątek bez zmian: toast 422 z komunikatem serwera (dotyczy formatu e-maila).
+- **role=alert / powtórzenia:** baner jest usuwany przy starcie submitu i tworzony po odpowiedzi (inny tick), więc powtórny identyczny błąd jest ponownie ogłaszany; przycisk wewnątrz alertu jest czytany razem z treścią (akceptowalne). Zob. S2 co do fokusu.
+- **i18n:** 4 języki, klucze identyczne. Pluralizacja: pl/uk/de/en używają niezmiennych skrótów ("s", "min", "с", "хв", "Sek."), więc jeden szablon jest gramatycznie poprawny dla każdej liczby (świadomie bez pełnych słów, które wymagałyby form mnogich pl/uk). Poprawne polskie znaki i ukraiński tekst.
+- **Sygnały / standalone / prefiksy:** zgodne z CLAUDE.md; brak NgModules; Prettier OK.
+
+### Positive Observations
+- Typowany `TenantLookupError` z `kind` zamiast sprawdzania statusów w komponencie; komponent nie zna HTTP.
+- Zachowanie 422/4xx zachowane przez ponowne użycie wyeksportowanej `notifyHttpError`, bez kopiowania logiki toastów.
+- Parsowanie `Retry-After` defensywne (tylko cyfry, `Number.isFinite`, `Math.ceil`), spec obejmuje 8 przypadków serwisu włącznie z asercją `SKIP_ERROR_TOAST` na żądaniu.
+- Użytkownik nie jest już przepuszczany do logowania z pustą listą po awarii; "Dalej" pozostaje aktywne (brak licznika), co upraszcza stan.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — poprawna, przetestowana klasyfikacja błędów i zachowany kontrakt 422/4xx; do domknięcia: cicha pusta lista dla odpowiedzi < 400 z błędem parsowania (S1), brak zarządzania fokusem po błędzie (S2) i brak strażnika podwójnego submitu (S3).
+
+## Re-review: FE-209 — 2026-12-25
+
+Zakres: login.component.{ts,html,scss,spec.ts}, public-tenant.service.ts (+spec), i18n x4. `npm test` (auth/**): 48/48 zielone; `npm run lint`: 0 errors (10 warnings, istniejące, poza zakresem).
+
+### Status wcześniejszych ustaleń
+- **S1** (2xx bez JSON -> pusta lista): ZAMKNIĘTE. `public-tenant.service.ts` — `status < 400` -> `TenantLookupError('unavailable')`; test jest.
+- **S2** (fokus): ZAMKNIĘTE. `focusEmailInput()` w ścieżce błędu i w `retryLookup()` (przed `onSubmitEmail`, więc fokus nie spada na <body> po zniknięciu przycisku). `aria-describedby` na inpucie wskazuje `login-error-text` tylko gdy `errorMessage()` jest prawdziwe, a baner (z tym id) renderuje się dokładnie przy tym samym warunku, poza blokiem kroku — brak wiszącego id. Pole błędu walidacji ma pierwszeństwo przed tekstem banera (sensowne).
+- **S3** (podwójny submit/anulowanie): ZAMKNIĘTE. Guard `loading()`, subskrypcja trzymana i anulowana przy edycji e-maila i destroy; subskrypcja `valueChanges` sprzątana przez `takeUntilDestroyed`. Edycja e-maila w trakcie udanego zapytania odrzuca wynik — akceptowalne (wynik dotyczył starego e-maila, stan i tak byłby nieaktualny; zapytanie nadal liczy się do limitu, co jest ok). Strażnik `step() !== 'email'` chroni przed anulowaniem w krokach credentials/MFA; nic nie robi `patchValue` na e-mailu poza krokiem e-mail.
+- **S4** (baner po edycji): ZAMKNIĘTE (`valueChanges` czyści baner i `canRetryLookup`).
+- **N1** ZAMKNIĘTE (>86400 s ignorowane). **N2** ZAMKNIĘTE. **N3** ZAMKNIĘTE (aria-describedby, min-height 1.5rem = 24 px). **N4** pominięte świadomie — akceptuję. **N5** ZAMKNIĘTE (copy bez powtórzenia). **N6** poza zakresem.
+
+### Regresje MFA / credentials
+Brak. `errorMessage` współdzielony, ale przycisk Ponów wymaga `canRetryLookup() && step()==='email'`; `backToEmail` zeruje oba sygnały; `backToCredentials` zeruje tylko errorMessage (canRetryLookup i tak false poza krokiem e-mail). Listener `valueChanges` nie dotyka kroków 2/3.
+
+### Nowe ustalenia (wszystkie Low / nit, nieblokujące)
+- **N7 login.component.ts:~258 (`error` handler)** `focusEmailInput()` jest wywoływane bezwarunkowo po odpowiedzi — jeśli użytkownik w trakcie oczekiwania (loading) przeniósł fokus gdzie indziej (np. przełącznik języka), fokus zostanie mu odebrany. Edycja e-maila jest już obsłużona (anulowanie), więc to tylko przypadek „kliknął gdzie indziej”. Opcjonalnie: przenosić fokus tylko gdy `document.activeElement` to <body> lub przycisk submit / Ponów.
+- **N8 login.component.html:14-27** Przycisk Ponów jest wewnątrz `role="alert"` + `aria-live="assertive"`: przy zmianie komunikatu czytniki odczytają także etykietę przycisku. Zwykle akceptowalne; ewentualnie wyodrębnić przycisk poza live region.
+- **N9 login.component.html:~24** `[disabled]="loading()"` na Ponów jest martwy — przy `loading()===true` baner jest już wyczyszczony (`errorMessage.set(null)` w `onSubmitEmail`), więc przycisk nigdy nie jest widoczny w stanie disabled. Nieszkodliwe, można usunąć.
+- **N10 login.component.ts:`cancelLookup`** w `onDestroy` ustawia sygnał `loading` po zniszczeniu — nieszkodliwe; wystarczyłoby `unsubscribe()`.
+- **N11 testy** Brak fake timers i zależności od zegara; asercje `document.activeElement` działają, bo TestBed podpina fixture do dokumentu — stabilne (48/48). Brak testu: edycja e-maila w trakcie udanego zapytania (decyzja projektowa wyżej) — warto dodać jedną asercję dokumentującą to zachowanie.
+
+### Pozytywne
+Czysta klasyfikacja błędów w serwisie (`TenantLookupError`), brak danych pochodnych od e-maila w komunikacie (brak enumeracji kont), pokrycie testami cancel/late-429/destroy/focus.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — wszystkie S1–S4 i N1–N5 domknięte poprawnie, brak regresji w krokach MFA/credentials; zostają wyłącznie drobne nity (N7–N11). Werdykt: APPROVE.

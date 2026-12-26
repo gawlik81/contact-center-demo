@@ -20,6 +20,7 @@
     "@expo-google-fonts/geist": "~0.4.2",
     "@expo-google-fonts/geist-mono": "~0.4.3",
     "@formatjs/intl-pluralrules": "~8.0.0",
+    "@react-native-community/datetimepicker": "9.2.1",
     "@react-native-community/netinfo": "12.0.1",
     "@stomp/stompjs": "~7.5.0",
     "expo": "58.1.5",

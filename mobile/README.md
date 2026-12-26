@@ -10,6 +10,12 @@ Plan: `EPIC-36-PLAN.md` (§6, §19), zadania: `TASKS-MOBILE.md`. Własny `packag
 | `@react-native-community/netinfo` | 12.0.1 (`npx expo install`, wersja dla Expo 58)          | MOB-007: powrót sieci = połączenie na żywo i odczyt statusu od razu; bez sieci aplikacja czeka spokojnie zamiast ponawiać. **Moduł natywny: zmiana wymaga nowego buildu APK** (sam bundle JS nie wystarczy). Używany tylko stan sieci z systemu (`isConnected`): bez sond osiągalności do zewnętrznego adresu (`reachabilityShouldRun: false`) i bez SSID Wi‑Fi. Manifest paczki dodaje `ACCESS_NETWORK_STATE` (zostaje) i `ACCESS_WIFI_STATE`. To drugie usuwa `blockedPermissions` w `app.config.ts`: aplikacja nie czyta szczegółów Wi‑Fi, a biblioteka sprawdza uprawnienie przed każdym użyciem |
 | `@twilio/voice-react-native-sdk`  | jeszcze nie ma (MOB-010: 1.9.x, dokładna wersja, ADR-16) | do tego czasu `MockVoiceClient`. Spike W0 testował dzwonienie na Expo 57: po podpięciu SDK w MOB-010 powtórzyć na Expo 58 podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na S24 i Redmi                                                                                                                                                                                                                                                                                                                                                                               |
 
+**Wybór daty i godziny:** `@react-native-community/datetimepicker` 9.2.1 (`npx expo install`, wersja dla Expo 58),
+MOB-009: termin oddzwonienia w natywnych oknach daty i godziny Androida (decyzja właściciela 2026-12-25), tylko API
+imperatywne `DateTimePickerAndroid`. **Moduł natywny: zmiana wymaga nowego buildu APK.** Bez config pluginu (plugin
+paczki ustawia tylko opcjonalne kolory motywu Androida) i bez zależności od Reanimated / Gesture Handler. W Jest moduł
+zastępuje mock w `jest.setup.ts`.
+
 **Moduły natywne wyłączone z autolinkingu** (`package.json` → `expo.autolinking.exclude`): `react-native-reanimated`,
 `react-native-worklets`, `react-native-gesture-handler`. Instalują się tylko jako peery `react-native-drawer-layout`
 (zależność expo-router dla układu Drawer). Aplikacja używa natywnego `Stack` (react-native-screens), który ich nie
@@ -35,7 +41,7 @@ scripts/build-apk.sh       prebuild + Gradle (JDK 17, limity zasobów)
 scripts/ci-emulator-smoke.sh  kontrola startu APK na emulatorze (CI)
 src/app/                   ekrany i nawigacja (expo-router): logowanie, sesja, +not-found
 src/app/(tabs)/            po zalogowaniu: dolne zakładki Status (index, `/`), Klienci (customers/, własny Stack), Konto (account)
-src/features/              logika ekranów (connection; dalej auth, status, calls…)
+src/features/              logika ekranów (account, auth, connection, customers, disposition, status)
 src/services/api/          klient HTTP, ProblemDetail, typowane błędy
 src/services/realtime/     STOMP na `/ws-native` (MOB-007): połączenie na żywo, ping obecności, kody błędów
 src/services/voice/        interfejs VoiceClient + mock
@@ -227,6 +233,34 @@ widzą. Przed MOB-020:
 - Origin połączenia RN wyprowadza z adresu API, więc ten adres musi być w `WEBSOCKET_ALLOWED_ORIGINS` backendu.
 - Hermes może nie mieć `TextDecoder`, którego potrzebuje stompjs. Brakujące `TextEncoder`/`TextDecoder` instaluje
   `src/services/realtime/text-codec.ts` (tylko UTF-8 i nigdy w miejsce natywnych).
+
+## Wynik kontaktu (MOB-009)
+
+- Rozmowy czekające na wynik (ACW) to wpisy `GET /api/agent/me/active-contacts` w fazie `WRAP_UP` (kanał PHONE),
+  jak w web. Lista jest czytana przy zalogowaniu i przywróceniu sesji (także po ubiciu aplikacji), przy każdym
+  (ponownym) połączeniu na żywo, po powrocie z tła oraz chwilę po zdarzeniach `CALL_HANGUP` i `AGENT_STATUS_CHANGED`
+  (`AFTER_CONTACT`) na istniejącym temacie `/topic/user/{id}/events` (bez nowych subskrypcji).
+- Zakładka Status pokazuje każdą taką rozmowę jako pierwszy blok, a sama zakładka ma licznik. Formularz to ekran
+  `/acw/[id]` nad zakładkami: dyspozycje kontaktu z `GET /api/contacts/{id}/available-dispositions` (zestaw kampanii,
+  potem kolejki, potem systemowy; przy błędzie systemowe kody z komunikatem), notatka do 1000 znaków i opcjonalne
+  oddzwonienie. Zapis: najpierw oddzwonienie (gdy włączone), potem `PATCH /api/contacts/{id}/disposition`.
+  `POST /api/contacts/{id}/callback` nie jest idempotentny, więc przed każdym POST (także ponowieniem i po ubiciu
+  aplikacji) aplikacja czyta `GET /api/contacts/{id}/related`: istniejące oddzwonienie z tej rozmowy (CALLBACK /
+  CHILD, nieanulowane) jest uznawane za zaplanowane. Gdy ten odczyt się nie uda, nic nie jest wysyłane (decyzja
+  właściciela 2026-12-26). Gdy pierwszy odczyt listy się nie uda, Status i ekran `/acw/[id]` pokazują błąd z
+  „Spróbuj ponownie”.
+- Oddzwonienie jak w web: numer z rozmowy (`^\+?[\d\s\-()]{7,20}$`), domyślnie za 10 min zaokrąglone w górę do 5 min,
+  najwcześniej za 5 min, bez górnej granicy; czas lokalny telefonu wysyłany jako UTC (ISO).
+- Wpisany formularz żyje w pamięci (`src/features/disposition/acw-store.ts`), więc wyjście z ekranu, błąd sieci,
+  409 `CONTACT_ANONYMIZED` (notatkę trzeba usunąć), inny 409 czy refresh sesji go nie gubią. Rozmowa, która zniknęła
+  (np. wynik zapisany w web), zostaje pokazana z wpisaną notatką do odczytu. Koniec sesji (`sessionCleanup`) czyści
+  wszystko (R36-05); notatki, numery i nazwiska nie są logowane ani zapisywane na dysku.
+- Po zapisie aplikacja ustawia status **Przerwa** (`POST_DISPOSITION_STATUS`, decyzja właściciela 2026-12-25), a nie
+  Dostępny jak web, bo przed MOB-010 telefon nie odbiera połączeń, i tylko wtedy, gdy agent nadal ma status „Po
+  kontakcie” (`STATUS_BEFORE_POST_DISPOSITION`, decyzja 2026-12-26; Offline, Zajęty i status wybrany ręcznie zostają).
+  Zmiana statusu w toku jest najpierw doczekiwana. Formularz i ekran po zapisie mówią, co się stało, i prowadzą do
+  Statusu. W MOB-010 zmienić stałą na `AVAILABLE`. Aplikacja nie ustawia sama „Po kontakcie” przy przywróceniu (web
+  to robi).
 
 ## Znane ryzyka zależności (`npm audit`, 2026-12-24, Expo 58)
 

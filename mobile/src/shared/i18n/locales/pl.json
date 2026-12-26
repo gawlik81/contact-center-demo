@@ -20,7 +20,11 @@
   "tabs": {
     "status": "Status",
     "customers": "Klienci",
-    "account": "Konto"
+    "account": "Konto",
+    "statusPending_one": "Status, {{count}} wynik kontaktu do zapisania",
+    "statusPending_few": "Status, {{count}} wyniki kontaktu do zapisania",
+    "statusPending_many": "Status, {{count}} wyników kontaktu do zapisania",
+    "statusPending_other": "Status, {{count}} wyniku kontaktu do zapisania"
   },
   "status": {
     "label": {
@@ -231,6 +235,103 @@
         "TRANSFERRED": "Przekazany",
         "OTHER": "Inny status"
       }
+    }
+  },
+  "acw": {
+    "title": "Wynik kontaktu",
+    "unknownCaller": "Nieznany rozmówca",
+    "ended": "Rozmowa zakończona o {{time}}",
+    "acwTime": "Po rozmowie: {{duration}}",
+    "queue": "Kolejka: {{queue}}",
+    "direction": {
+      "INBOUND": "Połączenie przychodzące",
+      "OUTBOUND": "Połączenie wychodzące"
+    },
+    "pending": {
+      "heading": "Wynik kontaktu do zapisania",
+      "open": "Zapisz wynik",
+      "openHint": "Otwiera formularz wyniku kontaktu",
+      "goneHeading": "Niezapisany wynik",
+      "goneOpen": "Zobacz",
+      "goneDescription": "Ten kontakt nie czeka już na wynik, ale masz w nim niezapisaną notatkę.",
+      "loadFailed": "Nie udało się sprawdzić, czy masz wyniki kontaktów do zapisania.",
+      "retry": "Spróbuj ponownie"
+    },
+    "code": {
+      "heading": "Dyspozycja",
+      "required": "Wybierz dyspozycję przed zapisem.",
+      "loading": "Wczytuję dyspozycje…",
+      "fallback": "Wyświetlono dyspozycje systemowe (nie udało się pobrać własnych)."
+    },
+    "notes": {
+      "label": "Notatka (opcjonalna)",
+      "placeholder": "Dodaj notatkę do kontaktu",
+      "count": "{{count}} / {{max}} znaków",
+      "anonymized": "Dane klienta zostały zanonimizowane (RODO). Notatki nie można zapisać. Usuń ją, aby zakończyć obsługę kontaktu.",
+      "clear": "Usuń notatkę"
+    },
+    "callback": {
+      "heading": "Oddzwonienie (opcjonalne)",
+      "description": "Oddzwonienie zostanie przypisane do Ciebie.",
+      "add": "Zaplanuj oddzwonienie",
+      "remove": "Nie planuj oddzwonienia",
+      "phone": "Numer telefonu",
+      "phoneRequired": "Podaj numer telefonu.",
+      "phoneInvalid": "Podaj poprawny numer: od 7 do 20 znaków (cyfry, spacje, myślniki, nawiasy), na początku może być +.",
+      "date": "Data",
+      "time": "Godzina",
+      "dateHint": "Otwiera kalendarz",
+      "timeHint": "Otwiera wybór godziny",
+      "timePast": "Wybierz termin co najmniej 5 minut od teraz.",
+      "scheduled": "Oddzwonienie z tej rozmowy jest zaplanowane na {{date}}. Nie utworzymy drugiego.",
+      "forbidden": "Brak uprawnień do zaplanowania oddzwonienia z tej rozmowy. Usuń oddzwonienie albo spróbuj ponownie."
+    },
+    "save": {
+      "button": "Zapisz wynik",
+      "statusNote": "Po zapisie ustawimy Ci status {{status}}.",
+      "fixFields": "Uzupełnij zaznaczone pola.",
+      "failed": "Nie zapisano wyniku. Wpisane dane zostały w formularzu.",
+      "callbackFailed": "Nie zaplanowano oddzwonienia, więc wynik nie został zapisany. Wpisane dane zostały w formularzu.",
+      "conflict": "Nie zapisano dyspozycji: kontakt został w międzyczasie zmieniony, ale nadal jest Twój. Notatka została w formularzu, zapisz ponownie.",
+      "statusNoteKeep": "Po zapisie status zostanie bez zmian ({{status}}).",
+      "callbackCheckFailed": "Nie udało się sprawdzić, czy oddzwonienie z tej rozmowy już istnieje, więc niczego nie wysłano. Wpisane dane zostały w formularzu.",
+      "callbackUnknown": "Nie wiadomo, czy oddzwonienie zostało zaplanowane, więc wynik nie został zapisany. Przy ponownym zapisie najpierw to sprawdzimy, żeby nie powstało drugie. Wpisane dane zostały w formularzu."
+    },
+    "gone": {
+      "title": "Ten kontakt nie czeka już na wynik",
+      "body": "Wynik zapisano w innym miejscu (np. w aplikacji web), kontakt przejęła inna osoba albo minął czas na jego uzupełnienie.",
+      "notesHeading": "Twoja niezapisana notatka",
+      "notesHint": "Możesz ją zaznaczyć i skopiować, zanim zamkniesz ten ekran.",
+      "callbackKept": "Oddzwonienie zaplanowane na {{date}} zostaje.",
+      "close": "Zamknij"
+    },
+    "saved": {
+      "title": "Wynik zapisany",
+      "changing": "Sprawdzam status…",
+      "set": "Twój status to {{status}}. Zmienisz go na zakładce Status.",
+      "failed": "Nie udało się ustawić statusu {{status}}. Zmień status ręcznie.",
+      "callback": "Oddzwonienie zaplanowane na {{date}}.",
+      "callbackEarlier": "Oddzwonienie z tej rozmowy było już zaplanowane wcześniej, na {{date}}. Termin i numer wpisane teraz nie zostały użyte.",
+      "goToStatus": "Przejdź do statusu",
+      "unchanged": "Status bez zmian: {{status}}. Zmienisz go na zakładce Status.",
+      "unchangedUnknown": "Status bez zmian. Sprawdzisz go na zakładce Status."
+    },
+    "missing": {
+      "loading": "Wczytuję kontakt…",
+      "title": "Brak wyniku do zapisania",
+      "description": "Ten kontakt nie czeka na wynik albo sesja została odnowiona.",
+      "back": "Wróć do statusu",
+      "failedTitle": "Nie udało się wczytać kontaktu",
+      "failedDescription": "Sprawdź połączenie z internetem i spróbuj ponownie.",
+      "retry": "Spróbuj ponownie"
+    },
+    "fallbackCodes": {
+      "SALE": "Sprzedaż",
+      "NO_INTEREST": "Brak zainteresowania",
+      "CALLBACK": "Oddzwonienie",
+      "WRONG_NUMBER": "Błędny numer",
+      "TECH_ISSUE": "Zgłoszenie techniczne",
+      "OTHER": "Inne"
     }
   },
   "language": {

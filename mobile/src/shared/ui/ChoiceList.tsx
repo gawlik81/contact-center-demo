@@ -6,6 +6,8 @@ import { radius, space, type, useThemeColors } from './theme';
 export interface Choice {
   id: string;
   label: string;
+  /** Colour of a small dot before the label (e.g. a disposition's tone); never the only cue. */
+  marker?: string;
 }
 
 export interface ChoiceListProps {
@@ -15,13 +17,22 @@ export interface ChoiceListProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   disabled?: boolean;
+  /** Marks the group invalid (a required choice is missing after a submit). */
+  invalid?: boolean;
+  /**
+   * Read by TalkBack as the hint of every row while `invalid` (RN has no invalid state for a
+   * radio group, so the frame colour would be the only cue): e.g. "Choose a code before saving".
+   */
+  invalidHint?: string;
+  /** Of the group; each row gets `<testID>-<id>`. */
   testID?: string;
 }
 
 /**
  * Single choice from a short list (Material list with radio buttons): full-width 56 dp rows, the
  * whole row is the target. Names wrap instead of being cut, so long organization names stay
- * readable. A handful of rows at most (organizations of one e-mail), so no virtualized list.
+ * readable. A handful of rows at most (organizations of one e-mail, the dispositions of a
+ * contact), so no virtualized list.
  */
 export function ChoiceList({
   label,
@@ -29,6 +40,8 @@ export function ChoiceList({
   selectedId,
   onSelect,
   disabled = false,
+  invalid = false,
+  invalidHint,
   testID,
 }: ChoiceListProps) {
   const colors = useThemeColors();
@@ -37,9 +50,14 @@ export function ChoiceList({
       testID={testID}
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
       style={[
         styles.list,
-        { borderColor: colors.borderSubtle, backgroundColor: colors.surfaceRaised },
+        {
+          borderColor: invalid ? colors.danger : colors.borderSubtle,
+          borderWidth: invalid ? 2 : StyleSheet.hairlineWidth,
+          backgroundColor: colors.surfaceRaised,
+        },
       ]}
     >
       {choices.map((choice, index) => (
@@ -50,6 +68,8 @@ export function ChoiceList({
           first={index === 0}
           disabled={disabled}
           onSelect={onSelect}
+          hint={invalid ? invalidHint : undefined}
+          testID={testID ? `${testID}-${choice.id}` : undefined}
         />
       ))}
     </View>
@@ -62,20 +82,26 @@ const ChoiceRow = memo(function ChoiceRow({
   first,
   disabled,
   onSelect,
+  hint,
+  testID,
 }: {
   choice: Choice;
   selected: boolean;
   first: boolean;
   disabled: boolean;
   onSelect: (id: string) => void;
+  hint: string | undefined;
+  testID: string | undefined;
 }) {
   const colors = useThemeColors();
   return (
     <Pressable
+      testID={testID}
       onPress={() => onSelect(choice.id)}
       disabled={disabled}
       accessibilityRole="radio"
       accessibilityLabel={choice.label}
+      accessibilityHint={hint}
       accessibilityState={{ checked: selected, disabled }}
       android_ripple={{ color: colors.accentSoft }}
       style={[
@@ -90,22 +116,31 @@ const ChoiceRow = memo(function ChoiceRow({
       >
         {selected ? <View style={[styles.dot, { backgroundColor: colors.accent }]} /> : null}
       </View>
-      <Text
-        style={[
-          styles.text,
-          { color: selected ? colors.onAccentSoft : colors.textStrong },
-          selected && styles.selectedText,
-        ]}
-      >
-        {choice.label}
-      </Text>
+      {/* The marker sits closer to its label than the radio does (own, smaller gap). */}
+      <View style={styles.labelRow}>
+        {choice.marker ? (
+          <View
+            testID={testID ? `${testID}-marker` : undefined}
+            importantForAccessibility="no"
+            style={[styles.marker, { backgroundColor: choice.marker }]}
+          />
+        ) : null}
+        <Text
+          style={[
+            styles.text,
+            { color: selected ? colors.onAccentSoft : colors.textStrong },
+            selected && styles.selectedText,
+          ]}
+        >
+          {choice.label}
+        </Text>
+      </View>
     </Pressable>
   );
 });
 
 const styles = StyleSheet.create({
   list: {
-    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radius.md,
     overflow: 'hidden',
   },
@@ -126,6 +161,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dot: {
+    width: 10,
+    height: 10,
+    borderRadius: radius.full,
+  },
+  labelRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+  },
+  marker: {
     width: 10,
     height: 10,
     borderRadius: radius.full,

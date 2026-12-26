@@ -1,5 +1,5 @@
 import { useIsFocused } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -11,11 +11,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PendingAcwList } from '@/features/disposition/PendingAcwList';
 import { SELECTABLE_STATUSES, isSystemStatus } from '@/features/status/agent-status-store';
 import { StatusPicker } from '@/features/status/StatusPicker';
 import { formatDuration, formatSince, statusTone } from '@/features/status/status-format';
 import { agentStatus, useAgentStatus, useRealtimeState } from '@/features/status/use-agent-status';
 import { realtime } from '@/services/realtime/realtime';
+import { useClock } from '@/shared/time/use-clock';
 import type { RealtimeState } from '@/services/realtime';
 import type { AgentStatus } from '@/shared/models';
 import { Button, Notice, Section, radius, space, type, useThemeColors } from '@/shared/ui';
@@ -34,7 +36,7 @@ export default function StatusScreen() {
   const colors = useThemeColors();
   const snapshot = useAgentStatus();
   const connection = useRealtimeState();
-  const now = useClock(useIsFocused());
+  const now = useClock(useIsFocused(), CLOCK_TICK_MS);
   const { status, statusSince, changing } = snapshot;
   const autoOffline = snapshot.autoOffline && status === 'OFFLINE';
   const changeError = t(snapshot.changeRefused ? 'status.changeRefused' : 'status.changeFailed');
@@ -46,6 +48,8 @@ export default function StatusScreen() {
     // The tab header covers the top inset and the tab bar the bottom one.
     <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
       <ScrollView testID="status-screen" contentContainerStyle={styles.content}>
+        {/* After-contact work waiting for its result (MOB-009) comes first. */}
+        <PendingAcwList now={now} />
         {autoOffline ? (
           <View testID="auto-offline" style={styles.group}>
             <Notice tone="warning" announcement={t('status.autoOfflineTitle')}>
@@ -233,22 +237,6 @@ function useStatusAnnouncement(status: AgentStatus | null, autoOffline: boolean)
       t('status.changed', { status: t(`status.label.${status}`) }),
     );
   }, [status, autoOffline, t]);
-}
-
-/** Device time, ticking while the screen is focused (the time in status). */
-function useClock(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    // Back on this tab: catch up at once (the clock did not tick while the tab was hidden).
-    const catchUp = setTimeout(() => setNow(Date.now()), 0);
-    const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
-    return () => {
-      clearTimeout(catchUp);
-      clearInterval(timer);
-    };
-  }, [active]);
-  return now;
 }
 
 const styles = StyleSheet.create({

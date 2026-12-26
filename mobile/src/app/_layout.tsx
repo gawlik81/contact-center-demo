@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { session, useSession } from '@/features/auth/use-session';
+import { acw } from '@/features/disposition/acw';
 import { startLiveStatus } from '@/features/status/agent-status';
 import type { SessionState } from '@/services/auth';
 import { headerOptions, useThemeColors } from '@/shared/ui';
@@ -42,6 +43,13 @@ export default function RootLayout() {
   // by themselves (MOB-007): connected only while signed in and in the foreground.
   useEffect(() => startLiveStatus(), []);
 
+  // Pending after-contact work (MOB-009) follows the session: read when it starts (also after the
+  // app was killed), on every reconnect and on return to the foreground.
+  useEffect(() => {
+    acw.start();
+    return () => acw.stop();
+  }, []);
+
   return (
     <SafeAreaProvider>
       <StatusBar style="auto" />
@@ -51,9 +59,11 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: colors.surfacePage },
         }}
       >
-        {/* Signed in: bottom tabs Status, Customers, Account; each tab has its own header. */}
+        {/* Signed in: bottom tabs Status, Customers, Account; each tab has its own header. The
+            after-contact form (MOB-009) opens over the tabs with a back arrow. */}
         <Stack.Protected guard={state.kind === 'signedIn'} redirectTo={redirectTo}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="acw/[id]" options={{ title: t('acw.title') }} />
         </Stack.Protected>
 
         {/* Cold start and a stored session waiting for the server. */}

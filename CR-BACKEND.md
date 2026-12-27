@@ -10511,3 +10511,91 @@ Ocena: 4.5/5. Werdykt: zatwierdzone, bez blokerów. Cele testy (TenantLookupRate
 
 ### Summary
 4.5/5 ⭐ wszystkie ustalenia z zakresu naprawione i zweryfikowane wykonaniem; zostają tylko kosmetyczne Low wokół parsowania IP i pokrycia testami.
+
+---
+
+## Review: BE-355 (AgentVoiceAddressResolver, branch feature/epic36-voice-address-resolver, uncommitted on 7eb25b99) - 2026-12-27
+
+Ocena: 3.5/5. Werdykt: gotowe po poprawkach M1-M3. Testy AgentVoiceAddressResolverTest + TwilioAdapterNoDialTargetTest zielone (uruchomione celowanie). Decyzja właściciela (MOBILE bez żywego urządzenia = brak celu, bez fallbacku na WEB) jest zaimplementowana poprawnie w samym resolverze; problem leży w tym, co adapter robi z pustym wynikiem.
+
+### Must-fix
+- **M1. TwilioTelephonyAdapter.java:998-1010 (dialAgentIntoConference) + answerCall:870-980: komentarz "sesja i kontakt zostają ASSIGNED" jest nieprawdziwy.** `dialAgentIntoConference` jest wołane wyłącznie z `answerCall` (klik agenta w HTTP, wątek żądania) oraz z webhooka OUTBOUND in-progress. `answerCall` zapisuje sesję jako ACTIVE (`saveSession(updated)`) PRZED dialem, po powrocie publikuje `publishAnswered`, a `AgentCallController.answerCall` połyka `TelephonyException` i i tak robi `contactService.assignAgent` (kontakt ACTIVE, agent BUSY). Skutek przy braku celu: klient zostaje w konferencji z muzyką oczekiwania, agent widzi "odebrane", nikt nie dzwoni, `ContactAssignmentMonitor` nie interweniuje (`findStaleAssignedContacts` bierze tylko status ASSIGNED, MAX_RETRIES=3 x 10 s + próg 15 s to ok. 45 s i dotyczy wyłącznie ASSIGNED). Naprawa: rozstrzygnąć adres PRZED zmianą stanu, w `answerCall` (przed `saveSession(ACTIVE)`) i przerwać, a w `AgentCallController.answerCall` nie wolno połykać tego przypadku (osobny wyjątek lub wynik, kod 409/422 dla UI), tak by `assignAgent` się nie wykonał; dla OUTBOUND (webhook) analogicznie: rozłączyć/odłożyć zamiast cichego `return`. Dodać test na ścieżce `answerCall` (stan sesji po braku celu), nie tylko na prywatnej metodzie.
+- **M2. TwilioTelephonyAdapter.java:1496-1520 (transferToAgentViaConference, BLIND): brak sprawdzenia celu.** ATTENDED rzuca `TelephonyException`, BLIND nie woła resolvera wcale: klient jest już przekierowany do nowej konferencji `contact-{newContactId}` (startConferenceOnEnter=false), a potem `DirectAgentAssignmentMessage` -> routing przypisuje agenta bez żadnej wiedzy o kanale (`RoutingServiceImpl` nie odwołuje się do `VoiceEndpoint`/resolvera; teza "routing cicho pomija" z notatek wykonawcy jest nieprawdziwa w tym diffie, to zakres BE-358). Wynik: klient uwięziony w pustej konferencji. Naprawa: wołać `resolveAgentAddress` w `transferToAgent` przed rozgałęzieniem BLIND/ATTENDED i rzucić ten sam wyjątek (spójność), zanim cokolwiek ruszy klienta; test dla BLIND.
+- **M3. TwilioTelephonyAdapter.java:~160-180 (setter `@Autowired(required=false)` + fallback na WEB przy `null`).** Przy braku beana (profil/kontekst bez skanowania `domain.mobiledevice`, np. przyszły slice test lub zmiana konfiguracji) system po cichu wraca do zachowania, które właściciel zakazał: agent MOBILE jest dzwoniony na WEB. Bean jest dziś zawsze obecny (@Service w skanowanym pakiecie, brak cyklu: resolver zależy tylko od repo + MobileDeviceService), więc twarda zależność jest wykonalna: setter bez `required=false` (testy z pozycyjnym konstruktorem go nie wywołują, więc nie psuje ich kompilacji). W kodzie produkcyjnym `null` ma dawać `IllegalStateException`, a fallback WEB powinien żyć wyłącznie w testach (helper testowy ustawiający resolver, np. `AgentVoiceAddressResolver` z mockiem zwracającym `webAddress`). Koszt: testy adaptera, które dochodzą do dialu/transferu bez resolvera, trzeba doposażyć w mock (mechaniczna zmiana, asercje WEB bez zmian). Dodać do `FullApplicationContextStartupTest` (lub osobnego testu) asercję, że adapter ma niepusty resolver.
+
+### Should
+- **AgentVoiceAddressResolverTest: brak testu na prawdziwej bazie** dla kryterium "unieważnione urządzenie z ważnym jeszcze tokenem nie dostaje połączenia". Wszystkie testy mockują `findActiveDevice`, więc kryterium zależy od testów BE-350/353 i nie jest dowiedzione dla resolvera. Dodać jeden test integracyjny (wzorzec `AgentVoiceEndpointIntegrationTest`): agent z `voice_endpoint=MOBILE`, urządzenie z martwą rodziną refresh (oraz drugi przypadek: urządzenie `revoked_at` + kolumna nadal MOBILE) -> `resolve` = empty; agent z dwoma urządzeniami -> adres tylko aktywnego; oraz że po `resolve` kolumna jest już WEB (self-repair z `findActiveDevice`), a drugie wywołanie zwraca WEB (zmiana zachowania warta jawnego testu: pierwsze połączenie "brak celu", następne WEB).
+- **AgentVoiceAddressResolver.java:78-100, lock/tx.** Kolejność blokad: resolver nie bierze advisory lock agenta, a `findActiveDevice` sweep zaczyna od wiersza urządzenia, potem `app_user` (ta sama kolejność co `get()` w gałęzi WEB, więc nie ma inwersji z `switchTo`: advisory -> device -> app_user). Zweryfikowane czytaniem, deadlocku nie widzę. Ryzyko pozostaje inne: resolver to ścieżka z zapisem (sweep) na gorącej ścieżce odbioru połączenia i `@Transactional` (REQUIRED) dołącza do transakcji wołającego; wyjątek ze sweepu w zewnętrznej transakcji oznaczy ją rollback-only. Dziś wołający (adapter) nie ma transakcji, więc OK; dopisać to do Javadoc ("nie wołać z transakcji z innymi zapisami") lub użyć REQUIRES_NEW. Wyścig: agent rejestruje urządzenie równolegle z `resolve` -> jednorazowe "brak celu" (akceptowalne, ale po M1 musi być obsłużone jako ponawialne).
+- **Wątek i tenant:** `tenantId` jest jawny, a `VoiceEndpointRepository.find` i `AgentMobileDeviceRepository.findLiveActiveByUser/existsActiveByUser` same ustawiają `set_config('app.current_tenant_id', ..., true)` (FORCE RLS spełnione bez TenantContext); to poprawne również dla wątków webhook/rabbit. Dla `transferToAgent` tenant pochodzi z `TenantContext` (jak dotąd). OK.
+- **TwilioTelephonyAdapter.java:1074 i komentarz Javadoc `answerCall` (~856-875):** po M1 zaktualizować opisy ("błąd ... lokalny stan pozostaje ACTIVE") - dokumentują teraz sprzeczne zachowania.
+- **Logowanie:** `AgentVoiceAddressResolver` loguje brak celu na INFO, adapter WARN, oba bez `requestId`/`callId` (adapter loguje contactId). Dodać `callId` do WARN w adapterze; INFO w resolverze może być DEBUG (podwójny log przy każdej próbie).
+
+### Nits
+- **AgentVoiceAddressResolver.java:parseUuid** `String.matches` kompiluje regex przy każdym wywołaniu; wyciągnąć do `private static final Pattern`. Samo sprawdzenie `length()==36` jest zbędne przy regexie.
+- **AgentVoiceAddress.java / resolver:** `CLIENT_PREFIX` package-private, a `isClientTarget`/`clientIdentityOf` publiczne statyczne w serwisie `@Service`; rozważyć przeniesienie czystych funkcji (build/parse) do klasy narzędziowej obok `MobileVoiceIdentity`, żeby `TwilioVoiceController` nie zależał od beana tylko po statykę.
+- **TwilioTelephonyAdapter.java:~1:** importy `AgentVoiceAddress*` doklejone pośrodku bloku `jakarta`/`lombok`; użyte `java.util.Optional` w pełnej kwalifikacji mimo istniejących importów.
+- **AgentVoiceAddressResolverTest:** `foreignOrCorruptedIdentityHasNoTarget` nie weryfikuje logu ERROR (dla innego agenta ma być ERROR); można dodać `OutputCaptureExtension`.
+
+### Odpowiedzi na punkty wykonawcy
+1. Setter required=false: tak, w praktyce cicho unieważnia decyzję właściciela przy braku beana; twarda zależność wykonalna (M3).
+2. WARN + return: NIE jest akceptowalne minimum - sesja jest już ACTIVE (M1), klient czeka, agent zablokowany jako BUSY; monitor tego nie ratuje.
+3. Spójność ATTENDED vs BLIND: niespójne (M2); routing nie ma żadnego "silent skip".
+4. Blokady/tx/RLS: OK jak wyżej, drobne uwagi w Should.
+5. Agent bez wiersza voice_endpoint -> WEB: akceptowalne (stare zachowanie; wołający już zweryfikował agenta, `findAgentByIdAndTenantId`), ale w `dialAgentIntoConference` agent usunięty/nieaktywny też dostanie adres WEB - tak było wcześniej.
+6. Parsowanie: oba formaty, null/śmieci/skrócone UUID (`1-1-1-1-1`) -> empty, brak `UUID.fromString` na niezwalidowanym wejściu; cudze identity -> empty + ERROR. Poprawne i dobrze przetestowane.
+7. Grep `client:`/`agent-` w adapterze i `TwilioVoiceController`: 0 budowań poza resolverem; reszta telefonii (dialer, voicebot, kampanie) nie buduje identity (grep po `domain/` czysty).
+8. CLAUDE.md: brak nowych repozytoriów/zapisów (resolver tylko czyta, tenant jawny), brak nowych publicznych endpointów, wyjątki walidacji nie dotyczą. Brakuje testu na prawdziwej bazie (Should).
+
+### Pozytywne
+- Jedno miejsce budowania i parsowania, ścisły regex 8-4-4-4-12, odrzucenie identity cudzego urządzenia z ERROR (obrona przed zepsutym wierszem).
+- Żywotność wyłącznie przez `findActiveDevice`, nigdy przez kolumnę ani rejestrację w Twilio (O1).
+- Jawny `tenantId` zamiast TenantContext: bezpieczne na wątkach async.
+- Test parsowania z zestawem wartości granicznych.
+
+### Summary
+3.5/5 - resolver jest poprawny i dobrze przetestowany, ale integracja w adapterze zostawia klienta w pustej konferencji (M1, M2) i ma cichy fallback na WEB przy braku beana (M3); po tych trzech poprawkach i teście na prawdziwej bazie gotowe.
+
+---
+
+## Re-review: BE-355 — 2026-12-27
+
+Ocena: 4/5. Werdykt: M1, M2, M3 naprawione i zweryfikowane; brak blokerów, można puścić pełny `mvn verify` po rozważeniu S1 (zalecam małą poprawkę przed verify, żeby nie powtarzać go dwa razy). Uruchomione celowo: AgentVoiceAddressResolverIntegrationTest, TwilioAdapterNoDialTargetTest, AgentCallControllerAccessMvcTest - zielone.
+
+### Status wcześniejszych ustaleń
+- **M1 naprawione.** `answerCall` rozstrzyga adres przed `saveSession(ACTIVE)` i rzuca `NoDialTargetException` bez żadnej zmiany stanu; kontroler przepuszcza wyjątek (przed ogólnym `catch TelephonyException`), `GlobalExceptionHandler` mapuje na 409 `NO_DIAL_TARGET`, `assignAgent` się nie wykonuje (test MVC z `verify(never())`). Test adaptera sprawdza sesję RINGING, brak `publishAnswered` i `verifyNoInteractions(contactService)`. Pomijanie adresu dla CONSULTATION i sesji bez contactId/agentId jest zgodne ze starą logiką.
+- **M2 naprawione.** `transferToAgent` rozstrzyga adres przed rozgałęzieniem BLIND/ATTENDED, test obejmuje oba typy i `verifyNoInteractions` na `Call`. Zmiana ATTENDED: 404 -> 409 (zamierzona, bardziej poprawna).
+- **M3 naprawione.** Setter wymagany, `null` -> `IllegalStateException`, test startowy sprawdza wiring.
+- **Test na prawdziwej bazie dodany** (6 testów, rola bez BYPASSRLS): żywe urządzenie, martwa rodzina refresh (kolumna naprawiona do WEB, następne wołanie = WEB), revoked_at + kolumna MOBILE, dwa urządzenia, flaga tenanta. Dobra jakość.
+
+### Odpowiedzi na pytania koordynatora
+
+**1. Ping-pong (Should S1, nie bloker).** Rozbiór przypadków:
+- Martwa rodzina refresh / dezaktywowany agent / (zwykle) flaga tenanta: `findActiveDevice` robi sweep w tej samej transakcji i przełącza kolumnę na WEB (test `deadRefreshFamily`). Pierwsza próba = 409, następna = WEB. Pętli nie ma.
+- Jedyny stan, który się sam nie naprawia: wiersz urządzenia z `revoked_at`, ale kolumna nadal MOBILE (sweep nie ma czego sprzątać, `existsActiveByUser` = false). W produkcji prawie nieosiągalny (każda ścieżka rewokacji poza REPLACED przełącza kolumnę, REPLACED jest zawsze z nowym żywym urządzeniem), ale gdy już się zdarzy (ręczna korekta danych, utracony hook), agent jest zablokowany dopóki ktoś nie wywoła `AgentVoiceEndpointService.get` (GET kanału z FE).
+- Skutek bez BE-358: kontakt zostaje ASSIGNED, `ContactAssignmentMonitor` co 10 s ponownie wysyła CONTACT_ASSIGNED (FE znowu pokazuje alert, kolejny klik = kolejne 409 + toast), po ok. 45 s kontakt wraca do QUEUED i routing może go przydzielić temu samemu agentowi. Klient czeka kolejne ~45 s w każdej rundzie: realny ping-pong w tym wąskim stanie, i bardziej uciążliwy UX w przypadku wolnej naprawy.
+- **Rekomendacja (konkretna):** w ścieżce "brak celu" wywołać istniejącą naprawę, bez zmiany odpowiedzi dla bieżącej próby (zgodnie z decyzją właściciela). Dwie opcje, w kolejności preferencji:
+  1. W adapterze, w miejscach rzucających/obsługujących brak celu (`answerCall`, `transferToAgent`, ścieżka webhooka), po `Optional.empty()` best-effort `agentVoiceEndpointService.get(tenantId, agentId)` w try/catch (osobna transakcja, poza resolverem). `get()` bierze advisory lock agenta PRZED sweepem (właściwa kolejność z BE-353 M1), naprawia kolumnę i publikuje `VOICE_ENDPOINT_CHANGED`, więc FE od razu wie, że agent jest na WEB.
+  2. W samym resolverze w gałęzi MOBILE: `lockAgentBounded` przed `findActiveDevice`, a po `empty` naprawa jak `repairStaleMobile`. NIE wołać `get()` po sweepie w tej samej transakcji (inwersja: sweep -> advisory lock = deadlock z BE-353 M1), a REQUIRED dołącza do transakcji wołającego.
+  Dodać asercję w teście integracyjnym: po `resolve`/ścieżce no-target kolumna = WEB (dziś `revokedDeviceColumnStillMobile` wprost utrwala, że pozostaje MOBILE: ten test trzeba odwrócić). Do czasu BE-358 (routing świadomy kanału) tylko to zamyka pętlę.
+
+**2. Frontend (tylko raport).**
+- **Answer 409:** `softphone.service.ts:answerCall` traktuje każde 4xx jako odmowę: cofa optymistyczny ACTIVE, zamyka zakładkę, przywraca status agenta; interceptor pokazuje toast z `detail` ("Nie masz aktywnego urządzenia mobilnego ..."). Stan nie jest zablokowany, komunikat sensowny. Uwaga: przy ponawianych CONTACT_ASSIGNED z monitora toast i alert wracają co ~10 s (do ok. 45 s).
+- **Transfer ATTENDED (agent):** `catchError` cofa do ACTIVE i wraca timer; toast z interceptora. OK.
+- **Transfer BLIND do agenta (`initiateBlindTransferToAgent`, softphone.service.ts ~785-815): problem.** `catchError(() => of(null))` traktuje 409 jak sukces: po 1,5 s sesja jest lokalnie ENDED/null, podczas gdy backend niczego nie zmienił i klient nadal jest połączony z agentem. Nowe 409 czyni to osiągalnym (wcześniej inne błędy tak samo). Do osobnego ticketu FE (nie blokuje BE-355): przy 4xx cofnąć do ACTIVE jak w ATTENDED. Tak samo blind do PHONE/kolejki, ale tam NO_DIAL_TARGET nie występuje.
+
+**3. `abortOutboundWithoutDialTarget`.** Logika bezpieczna, ale z zastrzeżeniami:
+- Kontakt `contact` -> ERROR (terminalny, stan zgodny z `TERMINAL_CONTACT_STATUSES`; późniejszy `completed` go nie nadpisze) i zakończona noga klienta: nikt nie wisi w pustej konferencji. Błędy w obu krokach są łapane (webhook się nie wysypuje).
+- **S2 (Should):** dla kampanii progresywnej `ERROR` na `contact` nie aktualizuje `campaign_contact` (rekord), a dialer używa ERROR jako "trwałego błędu, bez ponowienia" (ProgressiveDialerServiceImpl:~400). Klient, który odebrał i został rozłączony z winy agenta, nie ma jasnej ścieżki ponowienia/liczenia prób; zależy to od zwykłej obsługi `completed` dla rekordu kampanii, której nie widać w diffie ani w teście. Ustalić z właścicielem: dla połączeń kampanijnych raczej status umożliwiający ponowienie (nie ERROR), albo jawny test, że rekord kampanii nie zostaje w DIALING/RESERVED. Dla ręcznego połączenia agenta ERROR jest akceptowalne.
+- Status agenta: nie ustawiany bezpośrednio; opiera się na standardowej ścieżce `completed` -> CALL_HANGUP do agenta -> ACW/AVAILABLE w FE (dla agenta bez żywego urządzenia FE web nadal widzi zdarzenie). Brak testu, że agent nie zostaje BUSY/RESERVED i że blokada agenta dialera (`releaseAgentLock`) jest zwalniana po tej ścieżce. Dodać test lub potwierdzić ręcznie na kampanii.
+- **S3 (Should):** wywołanie `resolveAgentAddress` w webhooku OUTBOUND in-progress (TwilioTelephonyAdapter ~2383) jest poza try/catch. Wyjątek z resolvera (błąd DB, `IllegalStateException`) wypadnie z `handleWebhookStatusUpdate` -> 500 dla Twilio, a klient zostaje w konferencji bez agenta. Wcześniej błędy dialu były łapane w `dialAgentIntoConference`. Owinąć w try/catch i w razie błędu wykonać tę samą ścieżkę awaryjną (abort), nie ją pomijać.
+
+**4. REQUIRED vs REQUIRES_NEW.** Uzasadnienie (REQUIRES_NEW mogłoby zablokować się na własnych blokadach sweepu zewnętrznej transakcji) jest poprawne. Wołający: `AgentCallController.answerCall` i `TwilioWebhookController` nie są `@Transactional`, a adapter nie ma transakcji, więc resolver tworzy własną; rollback-only nie grozi. Ryzyko pozostaje tylko, gdy ktoś w przyszłości zawoła resolver z transakcji z innymi zapisami (Javadoc to opisuje). Tenant jest jawny, RLS ustawiany przez repozytoria (test z rolą bez BYPASSRLS to potwierdza).
+
+**5. Regresja WEB i jakość testów.** `TwilioTelephonyAdapterTest` dostaje domyślny mock resolvera zwracający adres WEB, asercje WEB bez zmian; test `answerCallWithTargetStillWorks` pilnuje ścieżki WEB. Nowe testy sprawdzają zachowanie stanu (sesja, publikacje, kontakt), nie tylko wywołania. Luki: brak testu błędu resolvera w webhooku (S3), brak testu kampanii/agenta po abort (S2), test integracyjny nie asertuje kolumny po `tenantFlagOff`.
+
+### Nits
+- `answerCall` rozstrzyga adres także dla OUTBOUND, gdy klient jeszcze dzwoni (adres nieużyty, bo i tak rozstrzygany ponownie w webhooku): zamierzone (wczesna odmowa), ale warto to jednym zdaniem w komentarzu.
+- Nit z poprzedniej rundy (statyczny `Pattern` w `parseUuid`, import `Optional`) - nie sprawdzano ponownie.
+
+### Summary
+4/5 - trzy poprzednie must-fixy domknięte poprawnie i z testami stanu; zostają rzeczy Should: samonaprawa kolumny na ścieżce "brak celu" (zamyka pętlę do BE-358), try/catch wokół resolvera w webhooku i semantyka ERROR dla kontaktów kampanijnych. Gotowe do `mvn verify` po S1 i S3 (małe zmiany), S2 do decyzji właściciela.

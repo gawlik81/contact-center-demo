@@ -60,10 +60,10 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia (softphone) | 0 | 0 | 1 | 0 | 1 | — |
+| Bez epiku | Błędy z przeglądów: telefonia (softphone; nowy FE-210 ⬜ 2026-12-27) | 0 | 0 | 2 | 0 | 2 | — |
 | Bez epiku | Logowanie web: limit żądań (FE-209 ✅ 2026-12-25) | 1 | 0 | 0 | 0 | 1 | ✅ Zakończony |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **27** | **1** | **213** |
+| **Razem** | | **184** | **1** | **28** | **1** | **214** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -168,6 +168,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 **Bez epiku – Błędy z przeglądów: telefonia (softphone)**
 
 - FE-206 – Softphone: obsługa odpowiedzi 502 przy rozłączaniu i inicjowaniu połączenia (`TELEPHONY_UNAVAILABLE`, `CALL_OUTCOME_UNKNOWN`, `TWILIO_NO_RESPONSE`) (Should Have, S) — ⬜ (Do zrobienia; zależy od BE-311 ✅, FE-199)
+- FE-210 – Softphone: błąd transferu bez konsultacji do agenta traktowany jako sukces (Should Have, S; przed testami MOB-011; zależy od BE-355 ✅) — ⬜ (założony 2026-12-27)
 
 **Bez epiku – Logowanie web: limit żądań**
 
@@ -9381,6 +9382,34 @@ Zakres:
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 **Zależności:** `Zależy od` BE-414 ✅; `Blokuje` brak.
+
+---
+
+### FE-210 – Softphone: błąd transferu bez konsultacji do agenta traktowany jako sukces
+
+**Typ:** Bug
+**Priorytet:** Should Have (przed testami MOB-011)
+**Złożoność:** S
+**Zależy od:** BE-355 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z review BE-355; zatwierdzony przez właściciela 2026-12-27)
+**Blokuje:** brak; powiązane: MOB-011, BE-355 ✅
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify` dla komunikatu)
+
+**Opis:** `SoftphoneService.initiateBlindTransferToAgent` (`frontend/src/app/features/agent/services/softphone.service.ts`) ma `catchError(() => of(null))`, więc każdy błąd serwera, w tym nowy 409 `NO_DIAL_TARGET` z BE-355, jest traktowany jak sukces, a po ok. 1,5 s UI kończy rozmowę lokalnie, choć klient jest nadal połączony. Błąd istniał już wcześniej; BE-355 dodaje kolejny kod błędu, który tak trafi.
+
+**Kryteria akceptacji:**
+- [ ] Błąd transferu pokazuje komunikat z pola `detail` odpowiedzi serwera (`ProblemDetail`), a rozmowa zostaje aktywna u agenta
+- [ ] 409 `NO_DIAL_TARGET` ma czytelny komunikat (w czterech językach `pl`, `en`, `de`, `uk`)
+- [ ] Sukces bez zmian (zakończenie rozmowy po transferze jak dotąd)
+- [ ] Testy Vitest: sukces, 409 i błąd sieci
+- [ ] Przegląd innych `catchError(() => of(null))` w tym serwisie przy akcjach rozmowy: zgłosić w wyniku, nie poprawiać poza zakresem
+
+**Testy:** Vitest (`SoftphoneService`, komponent softphone); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-355 ✅; `Blokuje` brak (powiązane MOB-011).
 
 ---
 

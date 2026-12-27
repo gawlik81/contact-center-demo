@@ -60,10 +60,10 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia (softphone; nowy FE-210 ⬜ 2026-12-27) | 0 | 0 | 2 | 0 | 2 | — |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211 ⬜ 2026-12-27) | 0 | 0 | 3 | 0 | 3 | — |
 | Bez epiku | Logowanie web: limit żądań (FE-209 ✅ 2026-12-25) | 1 | 0 | 0 | 0 | 1 | ✅ Zakończony |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **28** | **1** | **214** |
+| **Razem** | | **184** | **1** | **29** | **1** | **215** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -165,10 +165,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-205 – Przycisk „Zresetuj MFA” przy użytkowniku w panelu administratora i panelu platformy (Must Have, S) — ✅ (Zrobione 2026-12-16; zależy od BE-373 ✅)
 - FE-207 – Logowanie: komunikat o konieczności resetu MFA przy 409 dla uszkodzonego ziarna (Could Have, XS–S) — ⬜ (Do zrobienia; zależy od BE-375 ✅, FE-200 ✅)
 
-**Bez epiku – Błędy z przeglądów: telefonia (softphone)**
+**Bez epiku – Błędy z przeglądów: telefonia i social (softphone, karta social)**
 
 - FE-206 – Softphone: obsługa odpowiedzi 502 przy rozłączaniu i inicjowaniu połączenia (`TELEPHONY_UNAVAILABLE`, `CALL_OUTCOME_UNKNOWN`, `TWILIO_NO_RESPONSE`) (Should Have, S) — ⬜ (Do zrobienia; zależy od BE-311 ✅, FE-199)
 - FE-210 – Softphone: błąd transferu bez konsultacji (agent, kolejka, numer) traktowany jako sukces (Should Have, S; przed testami MOB-011; zależy od BE-355 ✅) — ⬜ (założony 2026-12-27)
+- FE-211 – Social: akcja „Zakończ” w karcie kontaktu (Must Have, jeśli kanał social ma być używany; S; zależy od BE-419) — ⬜ (założony 2026-12-27)
 
 **Bez epiku – Logowanie web: limit żądań**
 
@@ -9413,6 +9414,35 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` BE-355 ✅; `Blokuje` brak (powiązane MOB-011).
+
+---
+
+### FE-211 – Social: akcja „Zakończ” w karcie kontaktu
+
+**Typ:** Bug / brakująca funkcja (kanał social)
+**Priorytet:** Must Have, jeśli kanał social ma być używany; w przeciwnym razie Should Have
+**Złożoność:** S
+**Zależy od:** BE-419 ⬜
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy cyklu życia kontaktu; zatwierdzony przez właściciela 2026-12-27)
+**Blokuje:** brak; powiązane: FE-122 ✅ (dyspozycja w karcie), FE-132 ✅ (zamykanie kart i zwrot do kolejki)
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
+
+**Opis:** Karta social (`frontend/src/app/features/agent/pages/agent-desktop/social-contact/`) pozwala tylko pisać wiadomości, a zamknięcie karty zwraca kontakt do kolejki. Agent nie ma jak oznaczyć sprawy jako załatwionej. Tryb tylko do odczytu (`isReadOnly`) reaguje na stan `WRAPPING`, który dziś dostaje wyłącznie karta telefoniczna, więc w social nigdy się nie włącza.
+
+**Kryteria akceptacji:**
+- [ ] W karcie social jest akcja „Zakończ”, wyraźnie odróżniona od „Zwróć do kolejki”; wywołuje endpoint z BE-419
+- [ ] Niewysłany szkic odpowiedzi nie ginie bez potwierdzenia
+- [ ] Po sukcesie karta się zamyka, a fokus przechodzi jak przy innych zamknięciach; jeśli BE-419 rozstrzygnie, że potrzebna jest dyspozycja, karta przechodzi najpierw w stan `WRAPPING`
+- [ ] Błąd zostawia kartę i szkic oraz pokazuje komunikat; 404/409 (kontakt zmieniony lub cudzy) obsłużone jak przy zwrocie do kolejki
+- [ ] Teksty w czterech językach (`pl`, `en`, `de`, `uk`); obsługa klawiaturą i czytnikiem ekranu
+- [ ] `isReadOnly` działa zgodnie z decyzją albo jest usunięte jako martwy kod
+
+**Testy:** Vitest (karta social, `ContactService`, pulpit agenta: sukces, szkic, 409, błąd sieci); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-419; `Blokuje` brak.
 
 ---
 

@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418 ⬜ 2026-12-27) | 18 | 0 | 11 | 0 | 29 | — |
-| **RAZEM** | | **321** | **2** | **96** | **3** | **422** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419 ⬜ 2026-12-27) | 18 | 0 | 12 | 0 | 30 | — |
+| **RAZEM** | | **321** | **2** | **97** | **3** | **423** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -316,6 +316,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-415 | Limitery: HMAC z sekretem zamiast SHA-256 w kluczach Redis i logach (`LoginRateLimiter`, `TenantLookupRateLimiter`) (Could Have; zależy od BE-414 ✅, BE-354 ✅) | ⬜ Do zrobienia |
 | BE-417 | Transfer z konsultacją: weryfikacja, czy klient słyszy konsultację, i wstrzymanie go w Twilio (Should Have; Must Have, jeśli test potwierdzi) | ⬜ Do zrobienia |
 | BE-418 | Transfer bez konsultacji: nowy kontakt traci powiązanie z klientem (`customer_id`) (Should Have) | ⬜ Do zrobienia |
+| BE-419 | Social: brak zakończenia kontaktu (endpoint `COMPLETED`) (Must Have, jeśli kanał social ma być używany; blokuje FE-211) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -17849,3 +17850,42 @@ Znany przypadek poza zakresem blokady: jeśli anonimizacja skończy się przed `
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-419 – Social: brak zakończenia kontaktu (endpoint `COMPLETED`)
+
+**Typ:** Bug / brakująca funkcja (kanał social)
+**Priorytet:** Must Have, jeśli kanał social ma być używany; w przeciwnym razie Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy cyklu życia kontaktu; zatwierdzony przez właściciela 2026-12-27)
+**Blokuje:** FE-211; powiązane: BE-160 ✅ (zwrot do kolejki), BE-168 ✅ (zapis wiadomości do otwartego kontaktu), BE-156 ✅ (limit równoległych kontaktów)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** Kontakt `SOCIAL_*` nie ma zwykłej drogi do statusu końcowego. Telefon kończy zdarzenie Twilio, e-mail wysłana odpowiedź (`EmailContactCreator` → `completeContactIfOpen`), a `SocialMessageServiceImpl.sendMessage` tylko zapisuje wiadomość. Żadne zadanie cykliczne nie zamyka takich kontaktów: `findStaleQueuedContacts` pomija kanały asynchroniczne. W panelu agent może kontakt jedynie zwrócić do kolejki (`POST /contacts/{id}/release`). Technicznie status zmienią `PATCH /contacts/{id}` i `POST /contacts/{id}/abandon`, ale karta social ich nie wywołuje, a `abandon` oznacza porzucenie, nie załatwienie sprawy. Wniosek z kodu, nie sprawdzony na działającej integracji.
+
+**Skutki:**
+- Otwarty kontakt stale zajmuje miejsce w limicie agenta (`max_concurrent_contacts_per_agent`) i kartę w panelu; po wyczerpaniu limitu agent nie dostaje kolejnych kontaktów asynchronicznych.
+- Każda następna wiadomość tego klienta dołącza do starego kontaktu (`findActiveSocialContact`), także po długim czasie.
+- ETL pomija kontakty `ACTIVE`, więc obsłużone rozmowy social nie trafiają do hurtowni raportowej.
+
+**Do decyzji właściciela przed implementacją:**
+1. Czy zakończenie wymaga dyspozycji, jak po rozmowie telefonicznej?
+2. Czy kontakt ma się też zamykać sam po czasie bez wiadomości? Propozycja: nie w tym zadaniu, ewentualnie osobne.
+3. Czy endpoint ma obejmować także e-mail (zakończenie bez odpowiedzi), czy tylko social? Propozycja: tylko social.
+
+**Kryteria akceptacji:**
+- [ ] Potwierdzone testem, że bez zmiany kontakt social po odpowiedzi agenta zostaje `ACTIVE`
+- [ ] Endpoint (propozycja: `POST /api/contacts/{id}/complete`) ustawia `COMPLETED` i `ended_at` zapisem warunkowym: tylko ze statusu `ASSIGNED` lub `ACTIVE` i tylko dla właściciela kontaktu
+- [ ] Ponowne wywołanie dla już zakończonego kontaktu zwraca 200 bez zmian; obcy kontakt → 403/409 jak w pozostałych akcjach; kanał inny niż ustalony → 409; obcy tenant → 404
+- [ ] Zakończenie zwalnia miejsce w limicie i uruchamia przydział kolejnych kontaktów (jak `completeContactIfOpen`); otwarte etapy w historii kontaktu są zamykane
+- [ ] Następna wiadomość klienta tworzy nowy kontakt; wyścig wiadomości z zakończeniem nie gubi wiadomości (mechanizm z BE-168)
+- [ ] Zapis w audycie i opis w OpenAPI
+
+**Testy:** Jednostkowe serwisu i kontrolera (uprawnienia, idempotencja, kanał); integracyjne z bazą: zwolnienie limitu, nowy kontakt po zakończeniu, wyścig z wiadomością.
+
+**Definicja ukończenia (DoD):** decyzje zapisane w „Wynik”, kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` FE-211.

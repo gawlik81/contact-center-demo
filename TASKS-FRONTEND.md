@@ -61,9 +61,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211 ⬜ 2026-12-27) | 0 | 0 | 3 | 0 | 3 | — |
-| Bez epiku | Logowanie web: limit żądań (FE-209 ✅ 2026-12-25; nowy FE-212 ⬜ 2026-12-27) | 1 | 0 | 1 | 0 | 2 | 🔧 W toku |
+| Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27) | 1 | 0 | 2 | 0 | 3 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **30** | **1** | **216** |
+| **Razem** | | **184** | **1** | **31** | **1** | **217** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -171,10 +171,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-210 – Softphone: błąd transferu bez konsultacji (agent, kolejka, numer) traktowany jako sukces (Should Have, S; przed testami MOB-011; zależy od BE-355 ✅) — ⬜ (założony 2026-12-27)
 - FE-211 – Social: akcja „Zakończ” w karcie kontaktu (Must Have, jeśli kanał social ma być używany; S; zależy od BE-419) — ⬜ (założony 2026-12-27)
 
-**Bez epiku – Logowanie web: limit żądań**
+**Bez epiku – Logowanie web i reset hasła**
 
 - FE-209 – Logowanie web: obsługa 429 z `tenants-by-email` przy wyborze organizacji (Should Have, S) — ✅ (Zrobione 2026-12-25; zależy od BE-414 ✅)
 - FE-212 – Logowanie web: czytelny komunikat po zbyt wielu próbach hasła (429) (Should Have, XS) — ⬜ (założony 2026-12-27)
+- FE-213 – Reset hasła: nieprawdziwy tekst o sesji i zły komunikat błędu (Should Have, XS) — ⬜ (założony 2026-12-27)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -9471,6 +9472,37 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Testy:** Vitest (`login.component.spec.ts`: 429 z nagłówkiem, z samym polem w ciele i bez czasu, 401, 500); `npm run lint`, `npm run format:check`, `npm run build`.
 
 **Nie wchodzi w zakres:** zmiana limitów po stronie serwera; odliczanie czasu na żywo i blokowanie przycisku.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### FE-213 – Reset hasła: nieprawdziwy tekst o sesji i zły komunikat błędu
+
+**Typ:** Bug (mylące teksty)
+**Priorytet:** Should Have
+**Złożoność:** XS
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie resetu hasła; zatwierdzony przez właściciela 2026-12-27)
+**Blokuje:** brak; powiązane: BE-430 ⬜ (prawdziwy reset; po nim teksty trzeba będzie zmienić ponownie)
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `clarify`)
+
+**Opis:** Dwa błędne teksty przy wymuszaniu zmiany hasła. Wnioski z kodu, nie odtworzone w przeglądarce.
+- **Okno potwierdzenia u administratora tenanta** (`user-reset-password-modal`, klucz `supervisor.userResetPassword.info`) mówi, że obecna sesja „zostanie utrzymana do czasu wylogowania”. Serwer kończy ją od razu: unieważnia tokeny i zamyka WebSocket. Administrator może nieświadomie wylogować agenta w trakcie obsługi kontaktu.
+- **Lista użytkowników u `SUPER_ADMIN`** (`admin-user-list.component.ts`, `confirmForceReset`) po nieudanym resecie pokazuje komunikat o błędzie usuwania (`admin.userList.errorDelete`).
+
+**Kryteria akceptacji:**
+- [ ] Oba okna potwierdzenia mówią, że użytkownik zostanie od razu wylogowany ze wszystkich urządzeń, a do zmiany hasła potrzebuje dotychczasowego
+- [ ] Tekst pasuje do każdej roli, nie tylko do agenta
+- [ ] Nieudany reset u `SUPER_ADMIN` pokazuje komunikat o resecie hasła
+- [ ] Teksty w czterech językach (`pl`, `en`, `de`, `uk`)
+
+**Testy:** Vitest (`admin-user-list`: komunikat po błędzie resetu; okno potwierdzenia: treść ostrzeżenia); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Nie wchodzi w zakres:** zmiana działania resetu (BE-430); ostrzeżenie o aktywnych kontaktach agenta.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429 ⬜ 2026-12-27) | 18 | 0 | 22 | 0 | 40 | — |
-| **RAZEM** | | **321** | **2** | **107** | **3** | **433** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430 ⬜ 2026-12-27) | 18 | 0 | 23 | 0 | 41 | — |
+| **RAZEM** | | **321** | **2** | **108** | **3** | **434** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -327,6 +327,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-427 | Social: wiadomość klienta przepada, gdy RabbitMQ jest niedostępny (Must Have) | ⬜ Do zrobienia |
 | BE-428 | Social: odpowiedź może wyjść z innego konta firmy niż to, na które napisał klient (Should Have) | ⬜ Do zrobienia |
 | BE-429 | Logowanie: obowiązkowe MFA dla administratorów i supervisorów (NFR-SEC04) (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-430 | Reset hasła: jednorazowy link zamiast logowania starym hasłem (US-02-04) (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -18282,6 +18283,54 @@ Testy komponentu tego nie wykrywają, bo atrapa serwisu zwraca pełną wiadomoś
 **Testy:** Jednostkowe `AuthServiceImpl` (role, kolejność kroków, odświeżanie, okres przejściowy); MVC: lista endpointów dostępnych z tokenem w nowym kroku; integracyjny: logowanie, włączenie MFA, pełna sesja.
 
 **Nie wchodzi w zakres:** inne metody niż TOTP (SMS, klucze sprzętowe); obowiązkowe MFA dla agentów; kody zapasowe, chyba że decyzja o odzyskiwaniu dostępu ich wymaga.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` decyzja właściciela; `Blokuje` brak.
+
+---
+
+### BE-430 – Reset hasła: jednorazowy link zamiast logowania starym hasłem (US-02-04)
+
+**Typ:** Bezpieczeństwo / brakująca funkcja (niespełnione wymaganie PRD)
+**Priorytet:** Must Have
+**Złożoność:** L
+**Zależy od:** decyzja właściciela (pierwszy krok)
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie resetu hasła; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-004 ✅ (zmiana hasła, `force-reset`), BE-347 ✅ (token niedokończonego logowania), BE-373 ✅ (reset MFA), BE-396 ⬜ (`SUPER_ADMIN` na użytkownikach tenanta pod RLS), BE-429 ⬜ (obowiązkowe MFA), FE-213 ⬜
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** PRD (US-02-04) wymaga linku resetującego, który wygasa po 24 godzinach. W kodzie go nie ma. `AuthServiceImpl.forcePasswordReset` i `AdminUserServiceImpl.forcePasswordReset` ustawiają tylko `passwordResetRequired = true` i kończą sesje użytkownika. Dotychczasowe hasło nadal działa: trzeba je podać przy logowaniu i drugi raz w `POST /api/auth/change-password`. FE-008 ma odhaczone kryterium „reset hasła wysyła e-mail”, co nie zgadza się z kodem. Wniosek z kodu, nie sprawdzony na żywo.
+
+**Skutki:**
+- Kto zapomniał hasła, nie odzyska dostępu. Administrator nie może też nadać nowego hasła, bo `UpdateUserRequest` na to nie pozwala, a ekran logowania nie ma opcji „Zapomniałem hasła”.
+- Po wycieku hasła reset nie chroni konta. Kto zna stare hasło, może zalogować się pierwszy, ustawić własne i odciąć właściciela. MFA tego nie zatrzymuje, bo zmiana hasła jest przed kodem (samej sesji bez kodu nie da).
+- Nowe hasło może być takie samo jak stare.
+- Wymuszenie zmiany hasła nie trafia do dziennika audytu (reset MFA trafia: `USER_MFA_RESET`).
+
+**Do decyzji właściciela:**
+- **Dostarczenie linku:** e-mail do użytkownika czy link pokazywany raz administratorowi, który go przekazuje (propozycja: e-mail, a link dla administratora, gdy wysyłka nie jest skonfigurowana). Do ustalenia, z jakiej skrzynki wychodzą wiadomości systemowe.
+- **„Zapomniałem hasła” na ekranie logowania:** w tym zadaniu czy osobno (propozycja: osobno, na tym samym mechanizmie).
+
+**Kryteria akceptacji:**
+- [ ] Decyzje zapisane w „Wynik”
+- [ ] Po resecie stare hasło od razu przestaje działać, a dotychczasowe sesje są kończone jak dziś
+- [ ] Link jest jednorazowy i ważny 24 godziny; nowy reset unieważnia poprzedni link
+- [ ] W bazie jest tylko skrót tokenu; token nie trafia do logów ani audytu; nowa tabela lub kolumny w osobnym zadaniu DB
+- [ ] Ustawienie hasła z linku nie loguje z pominięciem MFA; użytkownik z MFA nadal podaje kod
+- [ ] Link nieważny, zużyty i nieistniejący dają tę samą odpowiedź; endpoint ma limit prób
+- [ ] Nowy publiczny endpoint dodany w `SecurityConfig` i `PublicPathsConfig` (pilnuje `PublicPathsSecurityConsistencyMvcTest`)
+- [ ] Nowe hasło musi różnić się od dotychczasowego, także przy zwykłej zmianie hasła
+- [ ] Reset i ustawienie hasła zapisane w audycie: kto, kogo, kiedy, bez hasła i tokenu
+- [ ] Obie ścieżki administratora (`/api/auth/force-reset/{userId}`, `/api/admin/users/{id}/force-password-reset`) korzystają ze wspólnej logiki; `ADMIN` nadal działa tylko we własnym tenancie
+- [ ] Ustalone, co dzieje się z kontami, które mają `passwordResetRequired = true` w chwili wdrożenia; start pierwszego `SUPER_ADMIN` (`createSuperAdminBootstrap`) działa bez zmian
+- [ ] Osobne zadanie FE na ekran ustawienia hasła z linku i wynik resetu u administratora, wdrażane razem z tą zmianą; bez niego użytkownik po resecie nie miałby jak się zalogować
+- [ ] Opis FE-008 poprawiony zgodnie ze stanem faktycznym
+
+**Testy:** Jednostkowe (ważność, jednorazowość, zastąpienie linku, to samo hasło, inny tenant); integracyjny: reset, odmowa starego hasła, nowe hasło z linku, logowanie z MFA i bez; równoległe użycie tego samego linku.
+
+**Nie wchodzi w zakres:** okresowe wygasanie haseł; pełna historia haseł; logowanie zewnętrzne (SSO).
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

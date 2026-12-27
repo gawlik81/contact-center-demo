@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25) | 18 | 0 | 9 | 0 | 27 | — |
-| **RAZEM** | | **321** | **2** | **94** | **3** | **420** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowy BE-417 ⬜ 2026-12-27) | 18 | 0 | 10 | 0 | 28 | — |
+| **RAZEM** | | **321** | **2** | **95** | **3** | **421** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -314,6 +314,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-403 | RODO: blokada klienta w ścieżkach głosowych i REST (best-effort) oraz strażnik duplikatów `email.queued` (Should Have; zależy od BE-402 ✅, DB-130 ✅) | ⬜ Do zrobienia |
 | BE-404 | Klient: `findByEmail` deterministyczny przy wielu klientach o tym samym adresie (Should Have; zależy od: brak; powiązane: BE-402 ✅) | ⬜ Do zrobienia |
 | BE-415 | Limitery: HMAC z sekretem zamiast SHA-256 w kluczach Redis i logach (`LoginRateLimiter`, `TenantLookupRateLimiter`) (Could Have; zależy od BE-414 ✅, BE-354 ✅) | ⬜ Do zrobienia |
+| BE-417 | Transfer z konsultacją: weryfikacja, czy klient słyszy konsultację, i wstrzymanie go w Twilio (Should Have; Must Have, jeśli test potwierdzi) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -17773,3 +17774,40 @@ Znany przypadek poza zakresem blokady: jeśli anonimizacja skończy się przed `
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
 **Zależności:** `Zależy od` BE-355 ✅; realizować razem z BE-357; `Blokuje` brak.
+
+---
+
+### BE-417 – Transfer z konsultacją: weryfikacja, czy klient słyszy konsultację, i wstrzymanie go w Twilio
+
+**Typ:** Bug (telefonia, poufność) — do potwierdzenia testem
+**Priorytet:** Should Have; Must Have, jeśli test potwierdzi, że klient słyszy konsultację
+**Złożoność:** S (weryfikacja) + M (poprawka)
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu transferu; na prośbę właściciela)
+**Blokuje:** brak; powiązane: BE-377 ⬜ (błąd sieciowy w tych samych ścieżkach), FE-210 ⬜ (błąd transferu bez konsultacji w panelu), MOB-011
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `TwilioTelephonyAdapter.executeAttendedTransfer` ustawia sesji w Redis status `ON_HOLD`, ale nie wstrzymuje klienta w Twilio: `Participant.updater(...).setHold(...)` wywołuje tylko `holdCall`, a transfer z niego nie korzysta. Agent 2 dołącza do tej samej konferencji co klient i agent 1. Jego `startConferenceOnEnter="false"` nic nie wstrzymuje, bo konferencję uruchomiło już wejście agenta 1. Komentarz w kodzie („konferencja nie startuje dopóki nie zostanie wywołany bridgeCalls()”) opisuje więc inne zachowanie, niż wynika z TwiML. Prawdopodobny skutek: klient słyszy rozmowę agentów. Agent nie obejdzie tego przyciskiem Hold, bo panel pozwala zacząć transfer tylko z aktywnej rozmowy. To wniosek z kodu, nie potwierdzony na żywym połączeniu.
+
+**Etap 1 – weryfikacja (przed zmianą kodu):**
+- [ ] Test na żywo: klient, agent 1 i agent 2 na osobnych urządzeniach; agent 1 zaczyna konsultację, agent 2 odbiera. Zapisać w „Wynik”, czy klient słyszy agentów i czy oni słyszą klienta
+- [ ] Sprawdzić w Twilio pole `hold` uczestnika-klienta w trakcie konsultacji oraz to, czy nagranie rozmowy z klientem zawiera konsultację
+- [ ] Jeśli klient niczego nie słyszy: opisać dlaczego, poprawić mylący komentarz w kodzie i zamknąć ticket bez etapu 2
+
+**Etap 2 – poprawka (tylko po potwierdzeniu), kryteria akceptacji:**
+- [ ] Klient jest wstrzymany w Twilio, zanim agent 2 dołączy do konferencji; słyszy muzykę, a nie agentów
+- [ ] Gdy wstrzymanie się nie uda, konsultacja się nie zaczyna, a rozmowa z klientem trwa dalej
+- [ ] Klient wraca do rozmowy z agentem 1 po: anulowaniu konsultacji, nieodebraniu lub zajętości agenta 2, rozłączeniu się agenta 2 oraz błędzie tworzenia drugiej nogi
+- [ ] Po przekazaniu (`bridgeCalls`) klient i agent 2 słyszą się w nowej konferencji
+- [ ] Działa dla połączeń przychodzących i wychodzących, dla celu AGENT i PHONE oraz przy kolejnym transferze tej samej rozmowy (`customerCallSid`)
+- [ ] Decyzja, czy konsultacja może być w nagraniu rozmowy z klientem, zapisana w „Wynik”
+- [ ] Powtórzony test na żywo z etapu 1
+
+**Testy:** Jednostkowe adaptera (kolejność: wstrzymanie przed drugą nogą; przywrócenie w każdej ścieżce powyżej; błąd wstrzymania); celowane klasy telefonii; test na żywo.
+
+**Nie wchodzi w zakres:** obsługa błędów sieciowych Twilio w transferze (BE-377), komunikat o błędzie transferu w panelu (FE-210).
+
+**Definicja ukończenia (DoD):** etap 1 opisany w „Wynik”; po potwierdzeniu także kryteria etapu 2, testy, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.

@@ -168,7 +168,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 **Bez epiku – Błędy z przeglądów: telefonia (softphone)**
 
 - FE-206 – Softphone: obsługa odpowiedzi 502 przy rozłączaniu i inicjowaniu połączenia (`TELEPHONY_UNAVAILABLE`, `CALL_OUTCOME_UNKNOWN`, `TWILIO_NO_RESPONSE`) (Should Have, S) — ⬜ (Do zrobienia; zależy od BE-311 ✅, FE-199)
-- FE-210 – Softphone: błąd transferu bez konsultacji do agenta traktowany jako sukces (Should Have, S; przed testami MOB-011; zależy od BE-355 ✅) — ⬜ (założony 2026-12-27)
+- FE-210 – Softphone: błąd transferu bez konsultacji (agent, kolejka, numer) traktowany jako sukces (Should Have, S; przed testami MOB-011; zależy od BE-355 ✅) — ⬜ (założony 2026-12-27)
 
 **Bez epiku – Logowanie web: limit żądań**
 
@@ -9385,24 +9385,27 @@ Zakres:
 
 ---
 
-### FE-210 – Softphone: błąd transferu bez konsultacji do agenta traktowany jako sukces
+### FE-210 – Softphone: błąd transferu bez konsultacji (agent, kolejka, numer) traktowany jako sukces
 
 **Typ:** Bug
 **Priorytet:** Should Have (przed testami MOB-011)
 **Złożoność:** S
 **Zależy od:** BE-355 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-27, z review BE-355; zatwierdzony przez właściciela 2026-12-27)
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z review BE-355; zatwierdzony przez właściciela 2026-12-27; 2026-12-27 rozszerzony o transfer do kolejki i na numer telefonu)
 **Blokuje:** brak; powiązane: MOB-011, BE-355 ✅
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify` dla komunikatu)
 
 **Opis:** `SoftphoneService.initiateBlindTransferToAgent` (`frontend/src/app/features/agent/services/softphone.service.ts`) ma `catchError(() => of(null))`, więc każdy błąd serwera, w tym nowy 409 `NO_DIAL_TARGET` z BE-355, jest traktowany jak sukces, a po ok. 1,5 s UI kończy rozmowę lokalnie, choć klient jest nadal połączony. Błąd istniał już wcześniej; BE-355 dodaje kolejny kod błędu, który tak trafi.
 
+Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (numer telefonu) w tym samym serwisie. Przy kolejce backend odmawia m.in. kodem 409 (kontakt nie jest `ACTIVE`, agent nie jest właścicielem, połączenie wychodzące) i 404 (kolejka nie istnieje lub jest nieaktywna).
+
 **Kryteria akceptacji:**
-- [ ] Błąd transferu pokazuje komunikat z pola `detail` odpowiedzi serwera (`ProblemDetail`), a rozmowa zostaje aktywna u agenta
+- [ ] Błąd transferu do agenta, do kolejki i na numer telefonu pokazuje komunikat z pola `detail` odpowiedzi serwera (`ProblemDetail`), a rozmowa zostaje aktywna u agenta
 - [ ] 409 `NO_DIAL_TARGET` ma czytelny komunikat (w czterech językach `pl`, `en`, `de`, `uk`)
 - [ ] Sukces bez zmian (zakończenie rozmowy po transferze jak dotąd)
-- [ ] Testy Vitest: sukces, 409 i błąd sieci
+- [ ] Odmowa transferu do kolejki (np. nieaktywna kolejka, 404) ma czytelny komunikat; dziś serwer zwraca przy niej ogólny tytuł „Sesja połączenia nie istnieje”
+- [ ] Testy Vitest dla trzech celów (agent, kolejka, numer telefonu): sukces, odmowa 4xx i błąd sieci
 - [ ] Przegląd innych `catchError(() => of(null))` w tym serwisie przy akcjach rozmowy: zgłosić w wyniku, nie poprawiać poza zakresem
 
 **Testy:** Vitest (`SoftphoneService`, komponent softphone); `npm run lint`, `npm run format:check`, `npm run build`.

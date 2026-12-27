@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowy BE-417 ⬜ 2026-12-27) | 18 | 0 | 10 | 0 | 28 | — |
-| **RAZEM** | | **321** | **2** | **95** | **3** | **421** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418 ⬜ 2026-12-27) | 18 | 0 | 11 | 0 | 29 | — |
+| **RAZEM** | | **321** | **2** | **96** | **3** | **422** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -315,6 +315,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-404 | Klient: `findByEmail` deterministyczny przy wielu klientach o tym samym adresie (Should Have; zależy od: brak; powiązane: BE-402 ✅) | ⬜ Do zrobienia |
 | BE-415 | Limitery: HMAC z sekretem zamiast SHA-256 w kluczach Redis i logach (`LoginRateLimiter`, `TenantLookupRateLimiter`) (Could Have; zależy od BE-414 ✅, BE-354 ✅) | ⬜ Do zrobienia |
 | BE-417 | Transfer z konsultacją: weryfikacja, czy klient słyszy konsultację, i wstrzymanie go w Twilio (Should Have; Must Have, jeśli test potwierdzi) | ⬜ Do zrobienia |
+| BE-418 | Transfer bez konsultacji: nowy kontakt traci powiązanie z klientem (`customer_id`) (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -17809,5 +17810,42 @@ Znany przypadek poza zakresem blokady: jeśli anonimizacja skończy się przed `
 **Nie wchodzi w zakres:** obsługa błędów sieciowych Twilio w transferze (BE-377), komunikat o błędzie transferu w panelu (FE-210).
 
 **Definicja ukończenia (DoD):** etap 1 opisany w „Wynik”; po potwierdzeniu także kryteria etapu 2, testy, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-418 – Transfer bez konsultacji: nowy kontakt traci powiązanie z klientem (`customer_id`)
+
+**Typ:** Bug (telefonia, dane klienta)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu transferu; zatwierdzony przez właściciela 2026-12-27)
+**Blokuje:** brak; powiązane: BE-403 ⬜ (blokada klienta przy tworzeniu kontaktu z `customer_id`), BE-417 ⬜
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`; uzupełnienie danych: `db-schema-architect`
+
+**Opis:** Transfer bez konsultacji (BLIND) tworzy nowy kontakt w `TwilioTelephonyAdapter.transferToAgentViaConference` (cel AGENT) i `transferToQueue` (cel QUEUE). Oba miejsca ustawiają `remoteAddress` i `transferredFromContactId`, ale nie `customerId`, więc w bazie zostaje `customer_id = NULL`, także gdy poprzedni kontakt był powiązany z klientem. Transfer z konsultacją działa poprawnie: `ContactServiceImpl.createTransferContact` kopiuje `customerId`. Wniosek z kodu, nie sprawdzony na danych.
+
+**Skutki:**
+- Historia klienta wyszukuje po `customer_id`, więc część rozmowy po transferze się w niej nie pojawia.
+- `contact.assigned` nie niesie `customerId`, a przy transferze do kolejki także nazwy klienta z profilu; panel agenta 2 zostaje z wyszukaniem po numerze.
+- Anonimizacja w bazie nie jest zagrożona, dopóki numer jest w profilu klienta: `fn_customer_subject_ids` dopasowuje kontakty także po numerze telefonu.
+
+**Kryteria akceptacji:**
+- [ ] Potwierdzone na danych: kontakt po transferze BLIND ma `customer_id = NULL`, choć poprzedni je miał (np. test, który najpierw nie przechodzi)
+- [ ] Nowy kontakt po transferze BLIND do agenta i do kolejki ma `customer_id` poprzedniego kontaktu; gdy poprzedni go nie miał, zostaje `NULL`
+- [ ] Działa też przy kolejnym transferze tej samej rozmowy oraz, dla celu AGENT, przy połączeniach wychodzących
+- [ ] Błąd odczytu poprzedniego kontaktu nie przerywa transferu: kontakt powstaje bez powiązania, z WARN w logu
+- [ ] `contact.assigned` po obu transferach niesie `customerId`; rozmowa jest widoczna w historii klienta
+- [ ] Decyzja o istniejących wierszach zapisana w „Wynik”: uzupełnić `customer_id` po `transferred_from_contact_id` (z łańcuchami transferów i z pominięciem klientów zanonimizowanych) albo zostawić; migracja tylko w nowym pliku
+- [ ] Jeśli BE-403 jest już zrobiony, nowe miejsca stosują tę samą blokadę klienta; jeśli nie, dopisać je do zakresu BE-403
+
+**Testy:** Jednostkowe adaptera (AGENT i QUEUE; z klientem i bez; błąd odczytu); integracyjny z bazą: historia klienta po transferze; celowane klasy telefonii i kontaktów.
+
+**Nie wchodzi w zakres:** transfer na numer zewnętrzny (nie tworzy nowego kontaktu).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.

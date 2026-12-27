@@ -53,6 +53,39 @@
     "autoOfflineAction": "Set status to Available",
     "foregroundOnly": "The server sees you as present while the app is open. After a short time in the background (without the web app open) it sets your status to Offline."
   },
+  "voice": {
+    "heading": "Calls",
+    "preparing": "Getting the phone ready for calls…",
+    "checking": "Checking where calls go…",
+    "onPhone": "Calls come to this phone.",
+    "onWeb": "Calls go to the app in the browser right now.",
+    "takeCalls": "Take calls on this device",
+    "takeCallsHint": "We will ask for microphone and notification access if it is missing.",
+    "useWeb": "Take calls in the browser",
+    "retry": "Try again",
+    "retryNow": "Try now",
+    "problem": {
+      "pushNotConfigured": "The phone cannot take calls yet: call notifications are not set up for your organization. Ask your administrator to turn them on, then try again.",
+      "telephonyNotConfigured": "Telephony is not set up for your organization. Ask your administrator to set it up, then try again.",
+      "forbidden": "Your account has no access to calls in the mobile app. Contact your administrator.",
+      "unavailable": "The phone could not be made ready for calls. We will try again shortly.",
+      "deviceRefused": "The server does not accept the registration of this phone. Sign out and sign in again; if that does not help, contact your administrator.",
+      "failed": "The phone could not be made ready for calls. Try again."
+    },
+    "switchError": {
+      "callInProgress": "A call is in progress. You can change where calls go once it ends.",
+      "noDevice": "The server no longer sees this phone. We are registering it again, try again in a moment.",
+      "busy": "The server is busy with another change. Try again in a moment.",
+      "permissions": "Without microphone and notification access the phone will not ring, so calls stay in the browser.",
+      "failed": "Could not change where calls go. Try again."
+    },
+    "permissions": {
+      "missing": "Without microphone and notification access the phone will not ring for a call.",
+      "blocked": "Microphone or notification access is turned off. Turn it on in the app settings, otherwise the phone will not ring.",
+      "allow": "Allow",
+      "openSettings": "Open settings"
+    }
+  },
   "auth": {
     "email": {
       "title": "Sign in",
@@ -67,7 +100,9 @@
       "description": "This email belongs to several organizations. Choose the one you work for.",
       "label": "Organizations",
       "required": "Choose an organization.",
-      "next": "Next"
+      "next": "Next",
+      "appDisabled": "The mobile app is turned off in this organization. Contact your administrator or use the app in the browser.",
+      "appDisabledShort": "Mobile app turned off"
     },
     "password": {
       "title": "Enter your password",
@@ -114,7 +149,8 @@
       "wrongCode": "Wrong code. Check the code in your app and enter it again.",
       "mfaUnavailable": "The code cannot be checked for this account. Contact your administrator.",
       "tooManySignIns": "Too many sign-in attempts. The limit also counts other people on the same network, so it does not have to mean a wrong password.",
-      "tooManyCodes": "Too many wrong codes."
+      "tooManyCodes": "Too many wrong codes.",
+      "tooManyLookups": "Too many organization lookups. Wait a moment and try again."
     },
     "retryInMinutes_one": "Try again in {{count}} minute.",
     "retryInMinutes_other": "Try again in {{count}} minutes.",
@@ -124,7 +160,8 @@
       "sessionExpired": "Your session has expired. Sign in again.",
       "signedOut": "You are signed out.",
       "roleNotAllowed": "This app is for agents. Other roles use the app in the browser.",
-      "signInTimedOut": "The sign-in was not finished in time. Sign in again."
+      "signInTimedOut": "The sign-in was not finished in time. Sign in again.",
+      "mobileRoleNotAllowed": "Your account is not an active agent account in this organization, so it cannot use the mobile app. Contact your administrator."
     }
   },
   "session": {
@@ -276,7 +313,8 @@
     },
     "save": {
       "button": "Save result",
-      "statusNote": "After saving, your status will be set to {{status}}.",
+      "statusNoteReady": "After saving, your status will be set to {{status}}: the next calls will come to this phone.",
+      "statusNoteNotReady": "After saving, your status will be set to {{status}}, because calls do not come to this phone right now.",
       "fixFields": "Complete the marked fields.",
       "failed": "The result was not saved. What you entered is still in the form.",
       "callbackFailed": "The callback was not scheduled, so the result was not saved. What you entered is still in the form.",

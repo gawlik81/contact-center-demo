@@ -12,6 +12,7 @@
 **2026-12-25:** MOB-007 ✅ (status agenta i zdarzenia na żywo: STOMP `/ws-native`, dolna nawigacja Status / Klienci / Konto, NetInfo; test na telefonie Samsung Galaxy S24 z webowym dashboardem supervisora; code review APPROVE 4,5/5; Jest 413 testów). Z testu: do czasu BE-358 serwer przełącza agenta na `OFFLINE` krótko po zejściu aplikacji w tło (BE-358 przejmuje odświeżanie `last_seen_at` i obecność bez WS oraz sprawdzenie origin handshake WS). Decyzje właściciela: bez automatycznego „Dostępny” do MOB-010, ręcznie tylko Dostępny / Przerwa / Offline, NetInfo już teraz. Zależność od MOB-007 spełniona dla MOB-009, MOB-010, MOB-023 i MOB-025 (MOB-010 czeka jeszcze na BE-406 i BE-407).  
 **2026-12-25:** MOB-008 ✅ (wyszukiwanie klienta i karta klienta z historią kontaktów: debounce 300 ms, historia stronicowana po 20, dane tylko w pamięci i czyszczone przy końcu sesji; test na telefonie Samsung Galaxy S24, klient z 456 kontaktami; code review APPROVE 4,5/5 po re-review; Jest 502 testy na połączonej gałęzi z MOB-007). Z przeglądu sześć nowych ticketów backendowych BE-408…BE-413 (zatwierdzone przez właściciela), wszystkie przed MOB-013; zależność MOB-013 i MOB-017 od MOB-008 spełniona. Otwarte na później (Low): odczyt statusu wyszukiwania przez TalkBack (N1).  
 **2026-12-26:** MOB-009 ✅ (dyspozycja po rozmowie i odtworzenie zaległej po restarcie: lista zaległych z `GET /api/agent/me/active-contacts` odświeżana po logowaniu, przywróceniu sesji, ponownym połączeniu STOMP, powrocie na pierwszy plan i ok. 1,5 s po `CALL_HANGUP` / zmianie statusu na „Po rozmowie”; formularz `/acw/[id]` z dyspozycją, notatką i opcjonalnym oddzwonieniem z natywnym pickerem Androida, nowa zależność natywna `@react-native-community/datetimepicker` 9.2.1; zapis: sprawdzenie `GET /api/contacts/{id}/related`, `POST /callback` tylko gdy brak oddzwonienia, potem `PATCH /disposition`; commit eb5bdeeb na develop 99197d56, niewypchnięty; code review 4/5, po poprawkach re-review 4,5/5 APPROVE; Jest 565 testów w 36 zestawach, ESLint, typecheck i Prettier czyste; test na telefonie Samsung Galaxy S24). Decyzje właściciela 2026-12-25/26: Przerwa po zapisie przechodzi do MOB-010 (teraz „Przerwa” tylko z „Po rozmowie”); natywny picker Androida; `/related` sprawdzane przed każdym `POST /callback`, anulowane i nieudane pomijane; różnice względem web (notatka oddzwonienia, schowek) bez zmian; test błędu sieci przy zapisie na telefonie pominięty (pokrywają go testy jednostkowe). NIE sprawdzone na telefonie: przejście „Po rozmowie” → „Przerwa” (agent był już Offline, bo wylogowanie sesji ustawiło OFFLINE przed zapisem; pokryte testami na prawdziwym `AgentStatusStore`, do potwierdzenia przy teście MOB-010), TalkBack, skala czcionki 1,3, wylogowanie z otwartym pickerem (testy). Zależność MOB-018 od MOB-009 spełniona.  
+**2026-12-27:** MOB-010 ✅ (`VoiceClient` w `mobile/`: `@twilio/voice-react-native-sdk` 1.9.0 na Expo 58 / RN 0.88 / New Architecture, rejestracja urządzenia (`PUT`), token Voice i `voice.register`, przejęcie kanału „Odbieraj na tym urządzeniu”, automatyczny status „Dostępny”, świadome wylogowanie i kolejka unieważnień po wylogowaniu offline; gałąź `feature/epic36-mobile-voice-client`, commit w PR; code review 4/5 → re-review 4,5/5 → re-review 2 4,5/5 bez must-fix; Jest 709 testów w 42 zestawach, ESLint, typecheck i Prettier czyste; test na telefonie Samsung Galaxy S24). Trzy kryteria dotyczące dzwonienia (podzbiór MOB-026 na S24 i Redmi, SIP 480 po wylogowaniu, brak dzwonienia po zdalnym unieważnieniu urządzenia lub zmianie klucza JWT) przeniesione do MOB-011, bo wymagają ring-first po stronie backendu (BE-355…BE-358). Szczegóły: sekcja „Wynik” w MOB-010.  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -29,12 +30,12 @@
 | W1 | — |
 | W2 | — |
 | W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008 (✅ 2026-12-25), MOB-009 (✅ 2026-12-26), MOB-028 (Could Have, po MOB-005) |
-| W4 | BE-406 ✅, BE-407 ✅, BE-414 ✅ (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
+| W4 | BE-406 ✅, BE-407 ✅, BE-414 ✅ (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010 (✅ 2026-12-27), MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 10/28** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005, MOB-006 ✅ 2026-12-24; MOB-007, MOB-008 ✅ 2026-12-25; MOB-009 ✅ 2026-12-26); pozostałe 18 ⬜ (w tym nowe MOB-027, MOB-028)
+**Ukończone 11/28** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005, MOB-006 ✅ 2026-12-24; MOB-007, MOB-008 ✅ 2026-12-25; MOB-009 ✅ 2026-12-26; MOB-010 ✅ 2026-12-27); pozostałe 17 ⬜ (w tym nowe MOB-027, MOB-028)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -329,7 +330,7 @@
 - [x] Te same kody co w web (telefon: kody z `available-dispositions` jak w web, z zapasowym zestawem systemowym)
 - [x] Po ubiciu aplikacji zaległy ACW pojawia się po starcie (telefon: zaległy wynik widoczny po starcie, licznik (1) na zakładce Status)
 - [x] Błąd zapisu nie gubi wpisanej notatki (pokryte testami jednostkowymi; test błędu sieci na telefonie świadomie pominięty decyzją właściciela)
-- [ ] Po zapisie status „Przerwa” (zamiast `AVAILABLE` z opisu) tylko z „Po rozmowie” — pokryte testami na prawdziwym `AgentStatusStore`; przejścia nie obserwowano na telefonie (agent był Offline), do potwierdzenia przy teście MOB-010, który przełącza status po zapisie na `AVAILABLE` jak web (stała `POST_DISPOSITION_STATUS`)
+- [ ] Po zapisie status „Przerwa” (zamiast `AVAILABLE` z opisu) tylko z „Po rozmowie” — pokryte testami na prawdziwym `AgentStatusStore`; przejścia nie obserwowano na telefonie (agent był Offline), do potwierdzenia przy teście MOB-010, który przełącza status po zapisie na `AVAILABLE` jak web (stała `POST_DISPOSITION_STATUS`); MOB-010 zmienił cel na `AVAILABLE` (gdy telefon jest aktywnym kanałem), sprawdzenie na telefonie przeniesione do MOB-011 (wymaga rozmowy, BE-355…358)
 
 **Testy:** Jest + RNTL.
 
@@ -343,7 +344,7 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-007, BE-352 ✅ (2026-12-24), BE-353 ✅ (2026-12-23), BE-406 ✅ (2026-12-25; okno tolerancji 60 s przy rotacji refresh), BE-407 ✅ (2026-12-25; kody 403 i `mobileAppEnabled` przy wyborze organizacji), BE-414 ✅ (2026-12-25; własny limit żądań publicznego `tenants-by-email`: nginx i backend, 429)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; 2026-12-24 dopisane BE-406, BE-407 i kryteria przejęte z MOB-006; 2026-12-25 dopisane kryterium 429 z BE-414)
+**Status:** ✅ Zrobione (2026-12-27; założony 2026-12-12; 2026-12-24 dopisane BE-406, BE-407 i kryteria przejęte z MOB-006; 2026-12-25 dopisane kryterium 429 z BE-414; gałąź `feature/epic36-mobile-voice-client`, commit w PR); trzy kryteria dotyczące dzwonienia przeniesione do MOB-011
 **Blokuje:** MOB-011, MOB-023
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4
@@ -373,21 +374,30 @@
 **Bramka SDK po MOB-004 ✅ (2026-12-24):** szkielet jest na Expo 58.1.5 / React Native 0.88.2 (compileSdk 37, targetSdk 36, New Architecture), ale `@twilio/voice-react-native-sdk` 1.9.x nie jest jeszcze podpięty; Twilio deklaruje 1.9.0 dla Expo 52–58 i RN do 0.88.2 tylko w README paczki, bez testu w tym repozytorium. **Pierwszy build z SDK jest bramką:** sprawdzić zgodność z RN 0.88, compileSdk 37, `libc++_shared` (`pickFirst`) i New Architecture. Spike W0 dzwonił na Expo 57, więc po podpięciu SDK powtórzyć na Expo 58 podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na Samsungu S24 i Xiaomi Redmi. Jeśli bramka nie przejdzie: decyzja właściciela o przypięciu starszego Expo (57) — ADR-16, `EPIC-36-PLAN.md` §19.8.
 
 **Kryteria akceptacji:**
-- [ ] Pierwszy build z `@twilio/voice-react-native-sdk` 1.9.x na Expo 58 / RN 0.88.2 przechodzi (compileSdk 37, `libc++_shared`, New Architecture), a podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) powtórzony na S24 i Redmi daje wyniki jak w §19.7
-- [ ] Po zalogowaniu telefon jest zarejestrowany i może przejąć kanał
-- [ ] Kody 403 `MOBILE_DEVICE_NOT_ACTIVE` / `MOBILE_DEVICE_SESSION_MISMATCH` (ponowna rejestracja w bieżącej sesji i ponowienie), `MOBILE_APP_DISABLED` (komunikat „wyłączone przez administratora”, bez pętli) i 422 (błąd sesji) są obsłużone osobno (test jednostkowy na mocku API)
-- [ ] Odmowa uprawnień i `PUSH_NOT_CONFIGURED` mają instrukcję dla agenta
-- [ ] Po zdalnym unieważnieniu sesji (także zmianie klucza JWT) telefon przestaje dzwonić, nawet gdy lokalne `unregister` się nie powiodło
-- [ ] Świadome wylogowanie pobiera świeży token Voice bezpośrednio przed `voice.unregister`; po nim kolejne połączenie na to identity kończy się natychmiastowym `no-answer` (SIP 480), bez dzwonienia (test ręczny)
-- [ ] Aplikacja bez sesji (po odrzuconym refresh, po wylogowaniu) odrzuca lub ignoruje przychodzące zaproszenia Voice i nie pokazuje ekranu połączenia ani nie dzwoni; zdarzenie sukcesu `unregister` nie jest uznawane za dowód wyrejestrowania (test jednostkowy na mocku SDK + ręczny po odrzuconym refresh)
-- [ ] Tenant bez `mobile_app_enabled` (przejęte z MOB-006): ekran wyboru organizacji blokuje logowanie czytelnym komunikatem przed hasłem (`mobileAppEnabled` z BE-407), a 403 `MOBILE_APP_DISABLED` i `MOBILE_ROLE_NOT_ALLOWED` przy `PUT` urządzenia mają osobne komunikaty, bez pętli rejestracji (test jednostkowy na mocku API + ręczny z wyłączoną flagą w demo)
-- [ ] 429 z `tenants-by-email` (z nginx albo z backendu, BE-414 ✅) przy wyborze organizacji pokazuje czytelny komunikat z czasem oczekiwania (`Retry-After`) i nie przechodzi dalej do logowania, bez pętli ponowień; komunikat identyczny niezależnie od e-maila (test jednostkowy na mocku API: 429 z nagłówkiem, 429 bez nagłówka)
-- [ ] Wylogowanie bez sieci: sesja lokalna wyczyszczona od razu, token odwołania trafia do kolejki w SecureStore i jest ponawiany przy starcie i po powrocie sieci; po sukcesie lub 401/403 wpis znika (test jednostkowy + ręczny w trybie samolotowym)
+- [x] Pierwszy build z `@twilio/voice-react-native-sdk` 1.9.x na Expo 58 / RN 0.88.2 przechodzi (compileSdk 37, `libc++_shared`, New Architecture) — ✅ 2026-12-26 (SDK 1.9.0, `pickFirst` niepotrzebny)
+- [ ] ~~Podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) powtórzony na S24 i Redmi daje wyniki jak w §19.7~~ *(przeniesione do MOB-011, 2026-12-27: wymaga ring-first, BE-355…358)*
+- [x] Po zalogowaniu telefon jest zarejestrowany i może przejąć kanał
+- [x] Kody 403 `MOBILE_DEVICE_NOT_ACTIVE` / `MOBILE_DEVICE_SESSION_MISMATCH` (ponowna rejestracja w bieżącej sesji i ponowienie), `MOBILE_APP_DISABLED` (komunikat „wyłączone przez administratora”, bez pętli) i 422 (błąd sesji) są obsłużone osobno (test jednostkowy na mocku API)
+- [x] Odmowa uprawnień i `PUSH_NOT_CONFIGURED` mają instrukcję dla agenta
+- [ ] ~~Po zdalnym unieważnieniu sesji (także zmianie klucza JWT) telefon przestaje dzwonić, nawet gdy lokalne `unregister` się nie powiodło~~ *(przeniesione do MOB-011, 2026-12-27: wymaga ring-first, BE-355…358)*
+- [ ] ~~Świadome wylogowanie pobiera świeży token Voice bezpośrednio przed `voice.unregister`; po nim kolejne połączenie na to identity kończy się natychmiastowym `no-answer` (SIP 480), bez dzwonienia (test ręczny)~~ *(przeniesione do MOB-011, 2026-12-27: wymaga ring-first, BE-355…358)*
+- [x] Aplikacja bez sesji (po odrzuconym refresh, po wylogowaniu) odrzuca lub ignoruje przychodzące zaproszenia Voice i nie pokazuje ekranu połączenia ani nie dzwoni; zdarzenie sukcesu `unregister` nie jest uznawane za dowód wyrejestrowania (test jednostkowy na mocku SDK + ręczny po odrzuconym refresh) — test jednostkowy ✅ (`invite-guard.test.ts`); część ręczna wymaga dzwonienia i wchodzi w kryteria „brak dzwonienia” przeniesione do MOB-011
+- [x] Tenant bez `mobile_app_enabled` (przejęte z MOB-006): ekran wyboru organizacji blokuje logowanie czytelnym komunikatem przed hasłem (`mobileAppEnabled` z BE-407), a 403 `MOBILE_APP_DISABLED` i `MOBILE_ROLE_NOT_ALLOWED` przy `PUT` urządzenia mają osobne komunikaty, bez pętli rejestracji (test jednostkowy na mocku API + ręczny z wyłączoną flagą w demo)
+- [x] 429 z `tenants-by-email` (z nginx albo z backendu, BE-414 ✅) przy wyborze organizacji pokazuje czytelny komunikat z czasem oczekiwania (`Retry-After`) i nie przechodzi dalej do logowania, bez pętli ponowień; komunikat identyczny niezależnie od e-maila (test jednostkowy na mocku API: 429 z nagłówkiem, 429 bez nagłówka)
+- [x] Wylogowanie bez sieci: sesja lokalna wyczyszczona od razu, token odwołania trafia do kolejki w SecureStore i jest ponawiany przy starcie i po powrocie sieci; po sukcesie lub 401/403 wpis znika (test jednostkowy + ręczny w trybie samolotowym)
 - [x] Odpowiedź odświeżenia zgubiona w sieci (BE-406): ponowienie ze starym tokenem w oknie tolerancji nie wylogowuje; test „server rotated, answer lost” w `session-manager.test.ts` odwrócony i zielony (spełnione w BE-406 ✅, 2026-12-25)
-- [ ] Test ręczny po powiązaniu urządzenia: po odświeżeniu sesji wiersz `refresh_token` rodziny powiązanej z urządzeniem ma `expires_at` ok. 30 dni od teraz (zapytanie do bazy local-demo), a sesja webowa nadal 7 dni; po 30 dniach bezczynności (zegar sterowany lub wiersz zestarzony w bazie) odświeżenie daje 401 i ekran „sesja wygasła”
-- [ ] Ręczna próba ze zmienionym kluczem JWT (przeniesiona z MOB-006): pierwsze odświeżenie kończy sesję czytelnie, a serwer nie dzwoni już na to urządzenie (rodzina refresh martwa → urządzenie nieważne, BE-350)
+- [x] Test ręczny po powiązaniu urządzenia: po odświeżeniu sesji wiersz `refresh_token` rodziny powiązanej z urządzeniem ma `expires_at` ok. 30 dni od teraz (zapytanie do bazy local-demo), a sesja webowa nadal 7 dni; po 30 dniach bezczynności (zegar sterowany lub wiersz zestarzony w bazie) odświeżenie daje 401 i ekran „sesja wygasła”
+- [ ] ~~Ręczna próba ze zmienionym kluczem JWT (przeniesiona z MOB-006): pierwsze odświeżenie kończy sesję czytelnie, a serwer nie dzwoni już na to urządzenie (rodzina refresh martwa → urządzenie nieważne, BE-350)~~ *(przeniesione do MOB-011, 2026-12-27: wymaga ring-first, BE-355…358)*
 
 **Testy:** Jest z mockiem SDK; ręcznie na urządzeniach.
+
+**Wynik (2026-12-27):**
+- **Bramka SDK:** `@twilio/voice-react-native-sdk` przypięty dokładnie na 1.9.0; build na Expo 58 / RN 0.88 / New Architecture przeszedł; `pickFirst` dla `libc++_shared` niepotrzebny.
+- **Decyzje właściciela:** jedna gałąź i jeden PR. Prawdziwy `google-services.json` nigdy nie trafia do repozytorium, CI ani artefaktów: CI generuje fikcyjny plik zastępczy, lokalny build bierze plik przez zmienną `CC_GOOGLE_SERVICES_FILE`. Automatyczny status „Dostępny” tylko gdy ten telefon jest aktywnym kanałem (`MOBILE`) i rejestracja Voice się udała (z uprawnieniami): przy logowaniu, zimnym starcie i każdym powrocie na pierwszy plan (tylko z OFFLINE), po udanym przejęciu „Odbieraj na tym urządzeniu” oraz po zapisie ACW („Dostępny” zamiast „Przerwa”). Ręczny OFFLINE wybrany w aplikacji w tej sesji blokuje automat (serwerowy auto-OFFLINE i OFFLINE z weba nie). Artefakt `mobile-release` ma sufiks `-no-push`, a workflow ostrzeżenie do MOB-020.
+- **Testy na telefonie (Samsung Galaxy S24, 2026-12-26/27), wszystkie OK:** blokada przy wyłączonej aplikacji mobilnej dla organizacji (krok e-mail); komunikat przy nieskonfigurowanym pushu (`PUSH_NOT_CONFIGURED`); rejestracja urządzenia i przejęcie kanału → `MOBILE` i automatycznie „Dostępny”; refresh związany z urządzeniem 30 dni, sesja bez urządzenia 7 dni; kolejność świadomego wylogowania (token Voice → wyrejestrowanie urządzenia → OFFLINE → logout); wylogowanie offline (natychmiast lokalnie, po powrocie sieci kolejka unieważnień wykonała refresh i logout: rodzina unieważniona, urządzenie `REVOKED`/`LOGOUT`, kanał `WEB`); 429 przy wyborze organizacji („zbyt wiele prób”, odliczanie, przycisk zablokowany); ADMIN → „brak dostępu” i wylogowanie; po poprawkach F1/F2: przejęcie bez okna uprawnień → „Dostępny” (ok. 0,1 s po zmianie kanału), kilka szybkich powrotów na pierwszy plan → jedna rejestracja urządzenia w 30 s.
+- **Poprawki z testów:** F1 (koalescencja `PUT` urządzenia przy powrocie na pierwszy plan: brak `PUT` gdy jeden w toku, debounce 30 s, brak `PUT` dla przejść wywołanych własnym oknem uprawnień); F2 (po przejęciu kanału status nie przechodził na „Dostępny”); F3 (ostrzeżenia o brakujących tłumaczeniach w logcat nie pochodzą z naszej aplikacji — sprawdzone logcatem filtrowanym po PID).
+- **Review:** 4/5 → re-review 4,5/5 → re-review 2 4,5/5 bez must-fix (`CR-FRONTEND.md`). Jest 709 testów w 42 zestawach, ESLint, typecheck i Prettier czyste.
+- **Poza zakresem MOB-010:** dzwonek (ADR-24) to MOB-021, ekran rozmowy to MOB-011. Test dzwonienia z drugiego telefonu nie dzwonił, bo backend nie ma jeszcze ring-first (BE-355…BE-358) — oczekiwane; trzy kryteria dotyczące dzwonienia przeniesione do MOB-011.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -398,7 +408,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** L
-**Zależy od:** MOB-010, BE-356, BE-357, MOB-003 (warunkowo zaliczona 2026-12-23), MOB-021, MOB-024
+**Zależy od:** MOB-010 ✅ (2026-12-27), BE-355, BE-356, BE-357, BE-358, MOB-003 (warunkowo zaliczona 2026-12-23), MOB-021, MOB-024
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-012
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -417,6 +427,11 @@
 - [ ] Na ekranie blokady brak imienia i nazwiska klienta
 - [ ] Dzwonek, wibracja i ich zatrzymanie działają w każdym stanie aplikacji (MOB-021); nad blokadą widoczny tylko ekran rozmowy (MOB-024)
 - [ ] Pełnoekranowe powiadomienie na zablokowanym telefonie pozwala odebrać bez odblokowania (S24 i Redmi); czas od utworzenia nogi do pełnego ekranu w spike'u: do ok. 3 s, w trybie ograniczonym HyperOS (zabijany proces, „Ogranicz aplikacje w tle”, Autostart wyłączony) ok. 6 s — mieści się w czasie dzwonienia, ale ma zapas tylko przy rozsądnym limicie no-answer (BE-400)
+- [ ] Podzbiór scenariuszy MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) powtórzony na Expo 58 na S24 i Redmi (dzwonienie, odbiór) daje wyniki jak w §19.7 — przeniesione z MOB-010 (2026-12-27), wymagają BE-355…358 (ring-first backend)
+- [ ] Po świadomym wylogowaniu kolejne połączenie na to identity kończy się natychmiastowym `no-answer` (SIP 480), bez dzwonienia na wylogowanym telefonie (test ręczny) — przeniesione z MOB-010 (2026-12-27), wymagają BE-355…358 (ring-first backend)
+- [ ] Po zdalnym unieważnieniu sesji urządzenia telefon przestaje dzwonić, nawet gdy lokalne `unregister` się nie powiodło — przeniesione z MOB-010 (2026-12-27), wymagają BE-355…358 (ring-first backend)
+- [ ] Po zmianie klucza JWT na serwerze (test na local-demo z podmienionym kluczem) pierwsze odświeżenie kończy sesję czytelnie, a serwer nie dzwoni już na to urządzenie (rodzina refresh martwa → urządzenie nieważne, BE-350); dodatkowo aplikacja bez sesji nie dzwoni po odrzuconym refresh (część ręczna kryterium `NoSessionInviteGuard`) — przeniesione z MOB-010 (2026-12-27), wymagają BE-355…358 (ring-first backend)
+- [ ] Po zapisie dyspozycji z „Po rozmowie” status przechodzi na Dostępny (gdy telefon jest aktywnym kanałem i gotowy), a bez tego na Przerwa (test ręczny po prawdziwej rozmowie) — przeniesione z MOB-009/MOB-010 (2026-12-27), wymagają BE-355…358 (ring-first backend)
 
 **Uwaga z MOB-026 (2026-12-24):** na HyperOS aplikacja zainstalowana z ADB ma domyślnie Autostart wyłączony i „Oszczędzanie baterii (zalecane)”, a mimo to push i zimny start działają (także w trybie „Ogranicz aplikacje w tle”); uprawnienie pełnoekranowe było domyślnie przyznane. „Wymuś zatrzymanie” nadal nie dzwoni (zgodnie z Androidem; MOB-023, BE-400).
 

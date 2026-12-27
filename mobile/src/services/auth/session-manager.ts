@@ -12,6 +12,7 @@ import type { LoginRequest, UserRole } from '@/shared/models';
 
 import * as authApi from './auth-api';
 import { readAccessClaims } from './jwt';
+import type { RevocationQueue } from './revocation-queue';
 import { SessionCleanup } from './session-cleanup';
 import {
   IncompleteSessionError,
@@ -42,11 +43,15 @@ export type SignedOutNotice =
   /** A role other than AGENT signed in or the token says so now. */
   | 'roleNotAllowed'
   /**
-   * 403 `MOBILE_APP_DISABLED`: the tenant switched the mobile app off. Today only the mobile Voice
-   * token endpoint sends the code; BE-407 adds it (and `MOBILE_ROLE_NOT_ALLOWED`) to device
-   * registration and a `mobileAppEnabled` flag to tenants-by-email, used from MOB-010.
+   * 403 `MOBILE_APP_DISABLED` from any endpoint (device registration, Voice token, BE-352/407):
+   * the administrator switched the mobile app off for the organization.
    */
   | 'mobileAppDisabled'
+  /**
+   * 403 `MOBILE_ROLE_NOT_ALLOWED` (device registration, BE-407): the account is no longer an
+   * active agent of the organization.
+   */
+  | 'mobileRoleNotAllowed'
   /** The 15-minute token of an unfinished login (password change / TOTP) expired. */
   | 'signInTimedOut';
 
@@ -71,6 +76,11 @@ export interface SessionManagerOptions {
   store: RefreshTokenStore;
   lifecycle: SessionLifecycle;
   cleanup?: SessionCleanup;
+  /**
+   * Sessions to close on the server later (offline sign-out, MOB-010): every conscious sign-out
+   * queues its refresh token first and takes it out once the server closed the session.
+   */
+  revocations?: RevocationQueue;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
@@ -150,6 +160,7 @@ export class SessionManager {
   private readonly store: RefreshTokenStore;
   private readonly lifecycle: SessionLifecycle;
   private readonly cleanup: SessionCleanup;
+  private readonly revocations: RevocationQueue | null;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
@@ -167,6 +178,7 @@ export class SessionManager {
     this.store = options.store;
     this.lifecycle = options.lifecycle;
     this.cleanup = options.cleanup ?? new SessionCleanup();
+    this.revocations = options.revocations ?? null;
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.random = options.random ?? Math.random;
@@ -238,11 +250,30 @@ export class SessionManager {
     if (this.state.kind === 'unreachable') void this.reconnect();
   }
 
+  /**
+   * Closes the sessions of earlier offline sign-outs on the server (at start and when the network
+   * is back). Never rejects; independent of the current session.
+   */
+  drainRevocations(): Promise<void> {
+    return this.revocations?.drain() ?? Promise.resolve();
+  }
+
   private async runRestore(): Promise<void> {
     let stored: string | null = null;
     try {
       stored = await this.store.load();
     } catch {
+      stored = null;
+    }
+    // Killed during a sign-out after the token was queued, before the entry was cleared: the
+    // agent signed out, so the token is revoked (by the drain below), never resumed (N2). The
+    // queue is read BEFORE the drain starts: a drain that already rotated or revoked the entry
+    // would hide it, and the restore would resume a dead (or stolen) family (R1).
+    const queued = stored !== null && (await this.isQueuedForRevocation(stored));
+    void this.drainRevocations();
+    if (this.state.kind !== 'restoring') return;
+    if (queued) {
+      await this.clearStore();
       stored = null;
     }
     if (this.state.kind !== 'restoring') return;
@@ -576,38 +607,79 @@ export class SessionManager {
     const noNewSession = () => this.generation === ended;
     return this.inBackground(
       async () => {
+        // Kept "to be revoked" before anything is sent, and before the session's own entry is
+        // cleared: an app killed at any point here, or a phone offline, still closes the session
+        // on the server later (MOB-010 N2). A restore never resumes a queued token (runRestore).
+        if (kind === 'signingOut' && tokens) await this.queueRevocation(tokens.refresh);
         await Promise.all([this.clearStore(), wiped]);
       },
       async () => {
         if (kind === 'rejected') {
-          if (noNewSession()) await this.runHook(() => this.lifecycle.onSessionRejected());
+          await this.runHook(noNewSession, (gate) => this.lifecycle.onSessionRejected(gate));
           return;
         }
-        const valid = tokens ? await this.tokensForLogout(tokens) : null;
-        if (noNewSession()) {
-          await this.runHook(() => this.lifecycle.onSigningOut(valid?.access ?? null));
+        const result = tokens ? await this.tokensForLogout(tokens) : 'unreachable';
+        const valid = typeof result === 'object' ? result : null;
+        await this.runHook(noNewSession, (gate) =>
+          this.lifecycle.onSigningOut(valid?.access ?? null, gate),
+        );
+        if (!tokens) return;
+        if (result === 'refused') {
+          await this.unqueueRevocation(tokens.refresh);
+          return;
+        }
+        if (!valid) return; // unreachable: stays queued
+        if (valid.refresh !== tokens.refresh) {
+          await this.revocations?.replace(tokens.refresh, valid.refresh);
         }
         // The old family only: harmless for a new session.
-        if (valid) await this.revokeQuietly(valid.access, valid.refresh);
+        if (await this.revokeQuietly(valid.access, valid.refresh)) {
+          await this.unqueueRevocation(valid.refresh);
+        }
       },
     );
   }
 
   /**
    * Tokens to close the session on the server with: the current ones while the access token is
-   * valid, else one refresh (not stored: the session is already over locally), else null.
+   * valid, else one refresh (not stored: the session is already over locally). `refused`: the
+   * server closed the family already; `unreachable`: no usable answer (it stays queued).
    */
   private async tokensForLogout(
     tokens: Tokens,
-  ): Promise<{ access: string; refresh: string } | null> {
+  ): Promise<{ access: string; refresh: string } | 'refused' | 'unreachable'> {
     if (tokens.access && this.accessUsable(tokens, this.logoutTimeoutMs)) {
       return { access: tokens.access, refresh: tokens.refresh };
     }
     try {
       const response = await authApi.refresh(this.http, tokens.refresh, this.logoutTimeoutMs);
       return loginTokens(response, '/api/auth/refresh');
+    } catch (error) {
+      return isRefreshRefused(error) ? 'refused' : 'unreachable';
+    }
+  }
+
+  private async queueRevocation(refreshToken: string): Promise<void> {
+    try {
+      await this.revocations?.enqueue(refreshToken);
     } catch {
-      return null; // refused (nothing to close) or unreachable (local sign-out only)
+      // Never blocks the end of the session.
+    }
+  }
+
+  private async isQueuedForRevocation(refreshToken: string): Promise<boolean> {
+    try {
+      return (await this.revocations?.contains(refreshToken)) ?? false;
+    } catch {
+      return false;
+    }
+  }
+
+  private async unqueueRevocation(refreshToken: string): Promise<void> {
+    try {
+      await this.revocations?.remove(refreshToken);
+    } catch {
+      // A leftover entry is refused (401) and removed by the next run.
     }
   }
 
@@ -658,14 +730,18 @@ export class SessionManager {
     });
   }
 
-  /** 403 `MOBILE_APP_DISABLED` from any endpoint: the tenant switched the app off; sign out once. */
+  /**
+   * 403 `MOBILE_APP_DISABLED` (the tenant switched the app off) or `MOBILE_ROLE_NOT_ALLOWED` (not
+   * an active agent any more) from any endpoint: sign out once, with its own message. No retry
+   * and no registration loop follow (MOB-010).
+   */
   private observe(error: unknown): unknown {
-    if (
-      isHttpError(error, 403) &&
-      hasProblemCode(error, ProblemCode.MOBILE_APP_DISABLED) &&
-      this.state.kind === 'signedIn'
-    ) {
-      void this.signOut('mobileAppDisabled');
+    if (isHttpError(error, 403) && this.state.kind === 'signedIn') {
+      if (hasProblemCode(error, ProblemCode.MOBILE_APP_DISABLED)) {
+        void this.signOut('mobileAppDisabled');
+      } else if (hasProblemCode(error, ProblemCode.MOBILE_ROLE_NOT_ALLOWED)) {
+        void this.signOut('mobileRoleNotAllowed');
+      }
     }
     return error;
   }
@@ -733,19 +809,35 @@ export class SessionManager {
     }
   }
 
-  private async revokeQuietly(access: string, refresh: string): Promise<void> {
+  /**
+   * `/logout`, best effort (the local state is cleared anyway). True when the session is closed on
+   * the server: 204, or 401 / 403 (already closed or never valid).
+   */
+  private async revokeQuietly(access: string, refresh: string): Promise<boolean> {
     try {
       await authApi.logout(this.http, access, refresh, this.logoutTimeoutMs);
-    } catch {
-      // Best effort: the local state is cleared anyway.
+      return true;
+    } catch (error) {
+      return isRefreshRefused(error);
     }
   }
 
-  private async runHook(hook: () => Promise<void>): Promise<void> {
+  /**
+   * Runs the device-wide Voice / device hook, bounded by the hook timeout. The hook gets a gate
+   * that closes when a new session starts on this phone or when the timeout gave up on it, so a
+   * hook still running cannot unregister or delete the binding of the next session (S1).
+   */
+  private async runHook(
+    noNewSession: () => boolean,
+    hook: (gate: () => boolean) => Promise<void>,
+  ): Promise<void> {
+    if (!noNewSession()) return;
+    let open = true;
+    const gate = () => open && noNewSession();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        hook(),
+        hook(gate),
         new Promise<void>((resolve) => {
           timer = setTimeout(resolve, this.hookTimeoutMs);
         }),
@@ -753,6 +845,7 @@ export class SessionManager {
     } catch {
       // A failing Voice SDK / device call never blocks the end of the session.
     } finally {
+      open = false;
       clearTimeout(timer);
     }
   }

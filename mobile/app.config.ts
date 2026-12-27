@@ -1,6 +1,7 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import { resolveAppVariant } from './config/app-variant';
+import { googleServicesFileFor } from './plugins/withGoogleServicesFile';
 
 const fontFile = (pkg: string, face: string) =>
   `./node_modules/@expo-google-fonts/${pkg}/${face}/${pkg === 'geist' ? 'Geist' : 'GeistMono'}_${face}.ttf`;
@@ -27,10 +28,11 @@ const GEIST_MONO = {
 /**
  * Expo config of the agent app. Variants and their validation: config/app-variant.js.
  *
- * The Twilio Voice config plugin and google-services.json come with MOB-010 (the plugin needs
- * `android.googleServicesFile`); until then the app uses the mock VoiceClient and needs no secrets.
+ * Twilio Voice (MOB-010): the SDK's config plugin plus Firebase. google-services.json stays
+ * outside the repository: its path comes from CC_GOOGLE_SERVICES_FILE, and
+ * plugins/withGoogleServicesFile.js fails the prebuild with a clear message without it.
  */
-export default ({ config }: ConfigContext): ExpoConfig => {
+export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const resolved = resolveAppVariant(process.env);
 
   return {
@@ -45,6 +47,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: {
       package: resolved.androidPackage,
       versionCode: 1,
+      // Only a file that exists (else the plugin below stops the prebuild with a clear message).
+      googleServicesFile: googleServicesFileFor(process.env, projectRoot),
       // Session secrets live in the Keystore (expo-secure-store, MOB-006); backups would leak state.
       allowBackup: false,
       // Template defaults the app does not use (Google Play declarations, EPIC-36-PLAN §10). The
@@ -79,6 +83,18 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           },
         },
       ],
+      [
+        '@twilio/voice-react-native-sdk',
+        {
+          // The app asks for the microphone, notifications and Bluetooth itself, when the agent
+          // chooses to take calls on the phone, with its own explanation (MOB-010).
+          launcherPermissionPrompt: false,
+          // The SDK default: the app shows over the lock screen so a call can be answered there.
+          // MOB-024 narrows what is visible over the lock screen to the call screen.
+          launcherWindowFlags: true,
+        },
+      ],
+      './plugins/withGoogleServicesFile.js',
       './plugins/withEmbeddedDebugBundle.js',
       './plugins/withReleaseSigning.js',
     ],

@@ -25,6 +25,11 @@ export interface TenantsByEmailRequest {
 export interface PublicTenant {
   id: string;
   name: string;
+  /**
+   * The tenant's mobile app switch (BE-407). Only `false` blocks the sign-in before the password;
+   * a missing value (older server) lets it go on, the device registration then says 403.
+   */
+  mobileAppEnabled?: boolean;
 }
 
 export interface TenantsByEmailResponse {

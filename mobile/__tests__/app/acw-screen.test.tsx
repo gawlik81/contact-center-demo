@@ -103,7 +103,11 @@ describe('after-contact work (MOB-009)', () => {
         .getAllByRole('radio')
         .map((radio) => radio.props.accessibilityLabel),
     ).toEqual(['Umówione spotkanie', 'Nie teraz', 'Odmowa']);
-    expect(screen.getByText('Po zapisie ustawimy Ci status Przerwa.')).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        'Po zapisie ustawimy Ci status Przerwa, bo rozmowy nie trafiają teraz na ten telefon.',
+      ),
+    ).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('radio', { name: 'Nie teraz' }));
     expect(screen.getByRole('radio', { name: 'Nie teraz' })).toBeChecked();

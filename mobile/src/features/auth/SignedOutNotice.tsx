@@ -8,6 +8,7 @@ const TEXT = {
   signedOut: 'auth.notice.signedOut',
   roleNotAllowed: 'auth.notice.roleNotAllowed',
   mobileAppDisabled: 'errors.mobileAppDisabled',
+  mobileRoleNotAllowed: 'auth.notice.mobileRoleNotAllowed',
   signInTimedOut: 'auth.notice.signInTimedOut',
 } as const satisfies Record<Reason, string>;
 

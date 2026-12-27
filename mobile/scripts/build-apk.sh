@@ -20,6 +20,15 @@ XMX="${CC_GRADLE_XMX:-3g}"
 
 [ -x "$JAVA_HOME/bin/javac" ] || { echo "JDK 17 with javac not found at $JAVA_HOME" >&2; exit 1; }
 
+# Firebase config (Twilio Voice push, MOB-010): never in the repository. The real file comes from
+# outside it; CI and build checks use scripts/write-placeholder-google-services.sh (no push).
+# plugins/withGoogleServicesFile.js checks the content during prebuild.
+if [ -z "${CC_GOOGLE_SERVICES_FILE:-}" ] || [ ! -f "$CC_GOOGLE_SERVICES_FILE" ]; then
+  echo "CC_GOOGLE_SERVICES_FILE must name an existing google-services.json (outside the repository)." >&2
+  echo "Build check without push: scripts/write-placeholder-google-services.sh /tmp/gs.json" >&2
+  exit 1
+fi
+
 # The upload-key variables (CC_UPLOAD_*, plugins/withReleaseSigning.js) are for Gradle only:
 # npm install scripts and the config plugins of expo prebuild never see them.
 without_upload_key() {

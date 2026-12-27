@@ -1,6 +1,7 @@
 import { session } from '@/services/auth/session';
 import { reactNativeAppState, realtime } from '@/services/realtime/realtime';
 import { agentStatus } from '@/features/status/agent-status';
+import { voiceRegistration } from '@/features/voice/voice';
 
 import { AcwStore } from './acw-store';
 
@@ -14,4 +15,6 @@ export const acw = new AcwStore({
   realtime,
   appState: reactNativeAppState,
   agentStatus,
+  // MOB-010: AVAILABLE after a save only when this phone takes the calls, else BREAK.
+  readyForCalls: () => voiceRegistration.readyForCalls(),
 });

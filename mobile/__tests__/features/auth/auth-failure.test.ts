@@ -1,6 +1,7 @@
 import { HttpError, NetworkError, RequestAbortedError } from '@/services/api';
 import { NoSessionError, SessionEndedError, SignInExpiredError } from '@/services/auth';
 import {
+  LOOKUP_DEFAULT_WAIT_MS,
   changePasswordFailure,
   emailLookupFailure,
   mfaFailure,
@@ -68,7 +69,48 @@ describe('signInFailure', () => {
     ['an abandoned request', new RequestAbortedError('POST', '/api/auth/login')],
   ])('is silent for %s (the screen already changed)', (_name, error) => {
     expect(signInFailure(error, NOW)).toEqual({ kind: 'silent' });
-    expect(emailLookupFailure(error)).toEqual({ kind: 'silent' });
+    expect(emailLookupFailure(error, NOW)).toEqual({ kind: 'silent' });
+  });
+});
+
+describe('emailLookupFailure (tenants-by-email, BE-414)', () => {
+  it('429 from the backend limiter counts down from Retry-After', () => {
+    expect(emailLookupFailure(http(429, slug('rate-limit-exceeded'), 120), NOW)).toEqual({
+      kind: 'rateLimited',
+      message: { key: 'auth.errors.tooManyLookups' },
+      retryAt: NOW + 120_000,
+      waitSeconds: 120,
+    });
+  });
+
+  it('429 from nginx (no ProblemDetail, with or without Retry-After) reads the same', () => {
+    expect(emailLookupFailure(http(429, null, 1), NOW)).toEqual({
+      kind: 'rateLimited',
+      message: { key: 'auth.errors.tooManyLookups' },
+      retryAt: NOW + 1000,
+      waitSeconds: 1,
+    });
+    // Without a header: the generic text (no wait sentence) and a short lock of the button (N12).
+    expect(emailLookupFailure(http(429), NOW)).toEqual({
+      kind: 'rateLimited',
+      message: { key: 'auth.errors.tooManyLookups' },
+      retryAt: NOW + LOOKUP_DEFAULT_WAIT_MS,
+      waitSeconds: null,
+    });
+  });
+
+  it('the text names no e-mail and says to wait even without a header', () => {
+    const text = messageText(i18n.t, { key: 'auth.errors.tooManyLookups' });
+    expect(text).not.toMatch(/@|\{\{/);
+    expect(text.length).toBeGreaterThan(10);
+  });
+
+  it('other errors keep the generic messages', () => {
+    const offline = emailLookupFailure(
+      new NetworkError('POST', '/api/public/tenants-by-email', new TypeError()),
+      NOW,
+    );
+    expect(offline).toMatchObject({ kind: 'message' });
   });
 });
 

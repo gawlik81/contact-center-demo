@@ -16,6 +16,7 @@ import { SELECTABLE_STATUSES, isSystemStatus } from '@/features/status/agent-sta
 import { StatusPicker } from '@/features/status/StatusPicker';
 import { formatDuration, formatSince, statusTone } from '@/features/status/status-format';
 import { agentStatus, useAgentStatus, useRealtimeState } from '@/features/status/use-agent-status';
+import { VoiceChannelCard } from '@/features/voice/VoiceChannelCard';
 import { realtime } from '@/services/realtime/realtime';
 import { useClock } from '@/shared/time/use-clock';
 import type { RealtimeState } from '@/services/realtime';
@@ -27,9 +28,9 @@ const CLOCK_TICK_MS = 15_000;
 
 /**
  * Status tab, the first tab and the `/` route of a signed-in agent (MOB-007): the current status
- * and how long it lasts, the way to change it, the server's automatic OFFLINE explained, and the
- * live connection in one quiet line. The server is the source of truth; a change shows once it
- * accepted it.
+ * and how long it lasts, the way to change it, the server's automatic OFFLINE explained, the live
+ * connection in one quiet line and where the calls go (MOB-010). The server is the source of
+ * truth; a change shows once it accepted it.
  */
 export default function StatusScreen() {
   const { t, i18n } = useTranslation();
@@ -42,7 +43,8 @@ export default function StatusScreen() {
   const changeError = t(snapshot.changeRefused ? 'status.changeRefused' : 'status.changeFailed');
   useStatusAnnouncement(status, autoOffline);
 
-  const select = (next: AgentStatus) => void agentStatus.change(next);
+  // The agent's own pick: a hand-picked OFFLINE switches the automatic AVAILABLE off (MOB-010).
+  const select = (next: AgentStatus) => void agentStatus.choose(next);
 
   return (
     // The tab header covers the top inset and the tab bar the bottom one.
@@ -98,6 +100,9 @@ export default function StatusScreen() {
         )}
 
         <ConnectionLine state={connection} />
+
+        {/* Where the calls go and what keeps the phone from ringing (MOB-010). */}
+        <VoiceChannelCard />
 
         {status !== null ? (
           <Section title={t('status.changeHeading')} testID="status-change">

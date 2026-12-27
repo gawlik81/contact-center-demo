@@ -36,22 +36,45 @@ function common(error: unknown): AuthFailure | null {
   return null;
 }
 
-function rateLimited(error: HttpError, key: string, now: number): AuthFailure {
-  return {
-    kind: 'rateLimited',
-    message: { key },
-    retryAt: error.retryAfterSeconds !== null ? now + error.retryAfterSeconds * 1000 : null,
-    waitSeconds: error.retryAfterSeconds,
-  };
+/**
+ * `defaultWaitMs`: without Retry-After the button is still locked this long (the wait sentence is
+ * left out, the server named no time), so taps cannot pile up on the limiter (MOB-010 N12).
+ */
+function rateLimited(
+  error: HttpError,
+  key: string,
+  now: number,
+  defaultWaitMs: number | null = null,
+): AuthFailure {
+  const retryAt =
+    error.retryAfterSeconds !== null
+      ? now + error.retryAfterSeconds * 1000
+      : defaultWaitMs !== null
+        ? now + defaultWaitMs
+        : null;
+  return { kind: 'rateLimited', message: { key }, retryAt, waitSeconds: error.retryAfterSeconds };
 }
+
+/** Lock of the organization lookup after a 429 without Retry-After (nginx). */
+export const LOOKUP_DEFAULT_WAIT_MS = 30_000;
 
 function fallback(error: unknown): AuthFailure {
   return { kind: 'message', message: describeApiError(error) };
 }
 
-/** `POST /api/public/tenants-by-email`. */
-export function emailLookupFailure(error: unknown): AuthFailure {
-  return common(error) ?? fallback(error);
+/**
+ * `POST /api/public/tenants-by-email`. 429 comes from nginx (no ProblemDetail) or from the backend
+ * limiter (BE-414: per address and per e-mail); only the status and Retry-After count, so the text
+ * is the same whatever the e-mail and says nothing about whether it exists. Without Retry-After the
+ * button stays locked {@link LOOKUP_DEFAULT_WAIT_MS}.
+ */
+export function emailLookupFailure(error: unknown, now: number): AuthFailure {
+  const known = common(error);
+  if (known) return known;
+  if (isHttpError(error, 429)) {
+    return rateLimited(error, 'auth.errors.tooManyLookups', now, LOOKUP_DEFAULT_WAIT_MS);
+  }
+  return fallback(error);
 }
 
 /** `POST /api/auth/login`: 401 bad credentials, 403 account-disabled, 429 (CGNAT-wide limiter). */

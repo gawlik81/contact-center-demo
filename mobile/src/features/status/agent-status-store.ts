@@ -109,8 +109,10 @@ export interface AgentStatusStoreOptions {
  * the status back (`statusSince`). A change is shown only after the server accepted it (no
  * optimistic state, as in the web app).
  *
- * Unlike the web app, opening the app never sets AVAILABLE by itself: before MOB-010 the phone
- * cannot take calls, so an agent who only looks something up must not start receiving contacts.
+ * This store never sets AVAILABLE by itself. The automatic AVAILABLE on entering the app belongs to
+ * the voice registration (MOB-010, owner decision 2026-12-26): only when this phone is the active
+ * voice channel and registered, and only from OFFLINE, so an agent who only looks something up on
+ * a phone that does not ring never starts receiving contacts.
  */
 export class AgentStatusStore {
   private snapshot: AgentStatusSnapshot = INITIAL;
@@ -133,6 +135,11 @@ export class AgentStatusStore {
   private networkResyncTimer: ReturnType<typeof setTimeout> | null = null;
   private foreground = true;
   private online = true;
+  /** The agent's last own pick in this session was OFFLINE (MOB-010 S4). */
+  private offlineChosen = false;
+  /** Status answers so far (reads, events, accepted changes). */
+  private reads = 0;
+  private readonly readListeners = new Set<() => void>();
 
   constructor(options: AgentStatusStoreOptions) {
     this.options = options;
@@ -140,6 +147,24 @@ export class AgentStatusStore {
   }
 
   getSnapshot = (): AgentStatusSnapshot => this.snapshot;
+
+  /**
+   * The agent chose OFFLINE by hand in this session and nothing else by hand since. The automatic
+   * AVAILABLE of an entry respects it; an OFFLINE set by the server (presence lost) does not count
+   * (owner decision 2026-12-26, S4).
+   */
+  manualOffline = (): boolean => this.offlineChosen;
+
+  /** Counts the status answers (a newer one than at an entry is a fresh status). */
+  readCount = (): number => this.reads;
+
+  /** Called after every status answer, also one that changed nothing (unlike `subscribe`). */
+  subscribeReads = (listener: () => void): (() => void) => {
+    this.readListeners.add(listener);
+    return () => {
+      this.readListeners.delete(listener);
+    };
+  };
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -193,6 +218,7 @@ export class AgentStatusStore {
   /** Forgets everything (session end, another user): nothing of the last agent stays. */
   reset(): void {
     this.generation++;
+    this.offlineChosen = false;
     this.userId = null;
     this.sinceFromServer = false;
     this.statusSeq = 0;
@@ -244,6 +270,7 @@ export class AgentStatusStore {
         sameStatus(response, status) ? response?.statusSince : undefined,
         true,
       );
+      this.countRead();
     } catch (error) {
       if (generation !== this.generation) return;
       const refused = error instanceof HttpError && !isTransientError(error);
@@ -251,9 +278,20 @@ export class AgentStatusStore {
     }
   }
 
+  /**
+   * The agent's own pick (Status tab): like {@link change}, and remembered for the automatic
+   * AVAILABLE, which a hand-picked OFFLINE switches off until another own pick or a new session.
+   */
+  async choose(status: AgentStatus): Promise<void> {
+    await this.change(status);
+    if (this.userId !== null && this.snapshot.status === status) {
+      this.offlineChosen = status === 'OFFLINE';
+    }
+  }
+
   /** The agent's conscious way back from an automatic OFFLINE. */
   resumeAvailable(): Promise<void> {
-    return this.change('AVAILABLE');
+    return this.choose('AVAILABLE');
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -292,6 +330,7 @@ export class AgentStatusStore {
     ) {
       this.set({ ...this.snapshot, autoOffline: true, autoOfflineCause: 'PRESENCE_TIMEOUT' });
     }
+    this.countRead();
   }
 
   private sync(mode: SyncMode): void {
@@ -315,8 +354,8 @@ export class AgentStatusStore {
           this.syncInFlight = false;
           this.runPendingResync();
           if (mode === 'initial') this.set({ ...this.snapshot, loading: false });
-          // A newer change or event overtook this request: its answer is stale.
-          if (requestSeq !== this.statusSeq) return;
+          // A newer change or event overtook this request: its answer is stale (and counted).
+          if (requestSeq !== this.statusSeq) return this.countRead();
           const status = user?.status;
           if (!isAgentStatus(status)) {
             // An answer without a known status: nothing to show, so say so instead of waiting.
@@ -332,6 +371,7 @@ export class AgentStatusStore {
           if (mode !== 'initial' && status === 'OFFLINE' && wasActive) {
             this.set({ ...this.snapshot, autoOffline: true, autoOfflineCause: 'UNKNOWN' });
           }
+          this.countRead();
         },
         () => {
           if (generation !== this.generation) return;
@@ -390,8 +430,16 @@ export class AgentStatusStore {
   }
 
   private set(next: AgentStatusSnapshot): void {
+    // The agent's own OFFLINE holds only while the agent stays OFFLINE: once any other status is
+    // seen (web, supervisor, event, own change), a later OFFLINE of the server is not theirs (R2).
+    if (next.status !== null && next.status !== 'OFFLINE') this.offlineChosen = false;
     this.snapshot = next;
     for (const listener of [...this.listeners]) listener();
+  }
+
+  private countRead(): void {
+    this.reads++;
+    for (const listener of [...this.readListeners]) listener();
   }
 }
 

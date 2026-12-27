@@ -6,6 +6,7 @@ import {
   SessionEndedError,
   SessionManager,
   SignInExpiredError,
+  deviceSessionLifecycle,
   voiceSessionLifecycle,
   type RefreshTokenStore,
 } from '@/services/auth';
@@ -24,6 +25,7 @@ import { hangingResponse } from '../../support/fetch-mock';
 import { accessToken, refreshToken } from '../../support/tokens';
 
 const BASE = 'http://localhost:8080';
+const INSTALLATION_ID = '0b6f6c2e-4f1e-4b8e-9d0a-0000000000bb';
 const LOGIN = {
   tenantId: '11111111-2222-4333-8444-555555555555',
   email: 'a@b.pl',
@@ -60,7 +62,13 @@ interface Setup {
 }
 
 function setup(
-  options: { refreshTimeoutMs?: number; now?: () => number; hookTimeoutMs?: number } = {},
+  options: {
+    refreshTimeoutMs?: number;
+    now?: () => number;
+    hookTimeoutMs?: number;
+    /** The MOB-010 device hook (fresh Voice token, unregister, DELETE) instead of the Voice one. */
+    deviceHook?: boolean;
+  } = {},
 ): Setup {
   const server = new FakeServer();
   const store = new MemoryStore();
@@ -72,7 +80,13 @@ function setup(
   const manager = new SessionManager({
     http: createHttpClient({ baseUrl: BASE, fetch: server.fetch }),
     store,
-    lifecycle: voiceSessionLifecycle(voiceSession),
+    lifecycle: options.deviceHook
+      ? deviceSessionLifecycle({
+          http: createHttpClient({ baseUrl: BASE, fetch: server.fetch }),
+          voice: voiceSession,
+          installationId: { get: async () => INSTALLATION_ID },
+        })
+      : voiceSessionLifecycle(voiceSession),
     cleanup,
     sleep: async (ms) => {
       sleeps.push(ms);
@@ -520,6 +534,35 @@ describe('signed-in requests and refresh', () => {
 
     expect(s.manager.getState()).toEqual({ kind: 'signedOut', notice: 'mobileAppDisabled' });
     expect(s.store.value).toBeNull();
+  });
+
+  it('403 MOBILE_ROLE_NOT_ALLOWED of the device PUT signs out with another message (MOB-010)', async () => {
+    const s = setup();
+    await signedIn(s);
+    const device = 'PUT /api/agent/me/mobile-devices/0b6f6c2e-4f1e-4b8e-9d0a-0000000000aa';
+    s.server
+      .on(device, problem(403, { code: 'MOBILE_ROLE_NOT_ALLOWED' }))
+      .on('POST /api/auth/logout', noContent());
+
+    await expect(s.manager.client.put(device.replace('PUT ', ''), {})).rejects.toMatchObject({
+      status: 403,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(s.manager.getState()).toEqual({ kind: 'signedOut', notice: 'mobileRoleNotAllowed' });
+    // Once: no loop of sign-outs or registrations.
+    expect(s.server.calls(device)).toHaveLength(1);
+  });
+
+  it('a 403 without a code is an answer about the request, not a sign-out', async () => {
+    const s = setup();
+    await signedIn(s);
+    s.server.on('GET /api/agent/me/voice-endpoint', problem(403));
+
+    await expect(s.manager.client.get('/api/agent/me/voice-endpoint')).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(s.manager.getState().kind).toBe('signedIn');
   });
 });
 
@@ -1153,6 +1196,50 @@ describe('end of session: state first, then the background work (CR A2)', () => 
     expect(await settledWithin(s, 6_000)).toBe(true);
 
     expect(unregister).not.toHaveBeenCalled();
+    expect(s.manager.getState().kind).toBe('signedIn');
+  });
+
+  it('a fast sign-out and sign-in on the same phone leaves the new binding alone (MOB-010 S1)', async () => {
+    const s = setup({ deviceHook: true });
+    await signedIn(s);
+    const unregister = jest.spyOn(s.voice, 'unregister');
+    let answerToken: (response: Response) => void = () => undefined;
+    s.server
+      .once(
+        'POST /api/telephony/voice-token/mobile',
+        () =>
+          new Promise<Response>((resolve) => {
+            answerToken = resolve;
+          }),
+      )
+      .on(`DELETE /api/agent/me/mobile-devices/${INSTALLATION_ID}`, noContent())
+      .on('POST /api/auth/logout', noContent());
+
+    void s.manager.signOut();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(s.server.calls('POST /api/telephony/voice-token/mobile')).toHaveLength(1);
+    // The agent signs in again before the old hook got its fresh Voice token.
+    s.server.once(
+      'POST /api/auth/login',
+      ok({ accessToken: accessToken(), refreshToken: refreshToken() }),
+    );
+    await s.manager.signIn(LOGIN);
+    s.voiceSession.remember('new-session-voice-token', Date.now() + 3_600_000);
+    answerToken(
+      ok({
+        token: 'old-session-fresh-token',
+        identity: 'agent',
+        ttlSeconds: 3600,
+        expiresAt: '2026-12-26T12:00:00Z',
+      })(),
+    );
+    await s.manager.settled();
+
+    expect(unregister).not.toHaveBeenCalled();
+    expect(s.server.calls(`DELETE /api/agent/me/mobile-devices/${INSTALLATION_ID}`)).toHaveLength(
+      0,
+    );
+    expect(s.voiceSession.validToken()).toBe('new-session-voice-token');
     expect(s.manager.getState().kind).toBe('signedIn');
   });
 

@@ -55,6 +55,39 @@
     "autoOfflineAction": "Ustaw status Dostępny",
     "foregroundOnly": "Serwer widzi Cię jako obecnego, gdy aplikacja jest otwarta. Po krótkim czasie w tle (bez otwartej aplikacji web) ustawi Ci status Offline."
   },
+  "voice": {
+    "heading": "Rozmowy",
+    "preparing": "Przygotowuję telefon do rozmów…",
+    "checking": "Sprawdzam, gdzie trafiają rozmowy…",
+    "onPhone": "Rozmowy trafiają na ten telefon.",
+    "onWeb": "Rozmowy trafiają teraz do aplikacji w przeglądarce.",
+    "takeCalls": "Odbieraj na tym urządzeniu",
+    "takeCallsHint": "Poprosimy o dostęp do mikrofonu i powiadomień, jeśli go brakuje.",
+    "useWeb": "Odbieraj w przeglądarce",
+    "retry": "Spróbuj ponownie",
+    "retryNow": "Spróbuj teraz",
+    "problem": {
+      "pushNotConfigured": "Telefon nie może jeszcze odbierać rozmów: w organizacji nie skonfigurowano powiadomień o połączeniach. Poproś administratora o ich włączenie, a potem spróbuj ponownie.",
+      "telephonyNotConfigured": "Telefonia w organizacji nie jest skonfigurowana. Poproś administratora o jej konfigurację, a potem spróbuj ponownie.",
+      "forbidden": "Twoje konto nie ma dostępu do rozmów w aplikacji mobilnej. Skontaktuj się z administratorem.",
+      "unavailable": "Nie udało się przygotować telefonu do rozmów. Ponowimy próbę za chwilę.",
+      "deviceRefused": "Serwer nie przyjmuje rejestracji tego telefonu. Wyloguj się i zaloguj ponownie, a jeśli to nie pomoże, skontaktuj się z administratorem.",
+      "failed": "Nie udało się przygotować telefonu do rozmów. Spróbuj ponownie."
+    },
+    "switchError": {
+      "callInProgress": "Trwa rozmowa. Miejsce odbierania rozmów zmienisz po jej zakończeniu.",
+      "noDevice": "Serwer nie widzi już tego telefonu. Rejestrujemy go ponownie, spróbuj za chwilę.",
+      "busy": "Serwer jest zajęty inną zmianą. Spróbuj ponownie za chwilę.",
+      "permissions": "Bez dostępu do mikrofonu i powiadomień telefon nie zadzwoni, więc rozmowy zostały w przeglądarce.",
+      "failed": "Nie udało się zmienić miejsca odbierania rozmów. Spróbuj ponownie."
+    },
+    "permissions": {
+      "missing": "Bez dostępu do mikrofonu i powiadomień telefon nie zadzwoni przy rozmowie.",
+      "blocked": "Dostęp do mikrofonu lub powiadomień jest wyłączony. Włącz go w ustawieniach aplikacji, inaczej telefon nie zadzwoni.",
+      "allow": "Zezwól",
+      "openSettings": "Otwórz ustawienia"
+    }
+  },
   "auth": {
     "email": {
       "title": "Zaloguj się",
@@ -69,7 +102,9 @@
       "description": "Ten adres e-mail należy do kilku organizacji. Wybierz tę, w której pracujesz.",
       "label": "Organizacje",
       "required": "Wybierz organizację.",
-      "next": "Dalej"
+      "next": "Dalej",
+      "appDisabled": "Aplikacja mobilna jest wyłączona w tej organizacji. Skontaktuj się z administratorem albo korzystaj z aplikacji w przeglądarce.",
+      "appDisabledShort": "Aplikacja mobilna wyłączona"
     },
     "password": {
       "title": "Podaj hasło",
@@ -116,7 +151,8 @@
       "wrongCode": "Nieprawidłowy kod. Sprawdź kod w aplikacji i wpisz go ponownie.",
       "mfaUnavailable": "Nie można sprawdzić kodu dla tego konta. Skontaktuj się z administratorem.",
       "tooManySignIns": "Za dużo prób logowania. Limit obejmuje też inne osoby w tej samej sieci, więc nie musi to oznaczać błędnego hasła.",
-      "tooManyCodes": "Za dużo błędnych kodów."
+      "tooManyCodes": "Za dużo błędnych kodów.",
+      "tooManyLookups": "Za dużo prób wyszukania organizacji. Odczekaj chwilę i spróbuj ponownie."
     },
     "retryInMinutes_one": "Spróbuj ponownie za {{count}} minutę.",
     "retryInMinutes_few": "Spróbuj ponownie za {{count}} minuty.",
@@ -130,7 +166,8 @@
       "sessionExpired": "Sesja wygasła. Zaloguj się ponownie.",
       "signedOut": "Wylogowano.",
       "roleNotAllowed": "Ta aplikacja jest przeznaczona dla agentów. Inne role korzystają z aplikacji w przeglądarce.",
-      "signInTimedOut": "Logowanie nie zostało dokończone na czas. Zaloguj się ponownie."
+      "signInTimedOut": "Logowanie nie zostało dokończone na czas. Zaloguj się ponownie.",
+      "mobileRoleNotAllowed": "Twoje konto nie jest aktywnym kontem agenta w tej organizacji, więc nie może korzystać z aplikacji mobilnej. Skontaktuj się z administratorem."
     }
   },
   "session": {
@@ -288,7 +325,8 @@
     },
     "save": {
       "button": "Zapisz wynik",
-      "statusNote": "Po zapisie ustawimy Ci status {{status}}.",
+      "statusNoteReady": "Po zapisie ustawimy Ci status {{status}}: kolejne rozmowy trafią na ten telefon.",
+      "statusNoteNotReady": "Po zapisie ustawimy Ci status {{status}}, bo rozmowy nie trafiają teraz na ten telefon.",
       "fixFields": "Uzupełnij zaznaczone pola.",
       "failed": "Nie zapisano wyniku. Wpisane dane zostały w formularzu.",
       "callbackFailed": "Nie zaplanowano oddzwonienia, więc wynik nie został zapisany. Wpisane dane zostały w formularzu.",

@@ -60,10 +60,10 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211 ⬜ 2026-12-27) | 0 | 0 | 3 | 0 | 3 | — |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27) | 0 | 0 | 4 | 0 | 4 | — |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27) | 1 | 0 | 2 | 0 | 3 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **31** | **1** | **217** |
+| **Razem** | | **184** | **1** | **32** | **1** | **218** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -170,6 +170,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-206 – Softphone: obsługa odpowiedzi 502 przy rozłączaniu i inicjowaniu połączenia (`TELEPHONY_UNAVAILABLE`, `CALL_OUTCOME_UNKNOWN`, `TWILIO_NO_RESPONSE`) (Should Have, S) — ⬜ (Do zrobienia; zależy od BE-311 ✅, FE-199)
 - FE-210 – Softphone: błąd transferu bez konsultacji (agent, kolejka, numer) traktowany jako sukces (Should Have, S; przed testami MOB-011; zależy od BE-355 ✅) — ⬜ (założony 2026-12-27)
 - FE-211 – Social: akcja „Zakończ” w karcie kontaktu (Must Have, jeśli kanał social ma być używany; S; zależy od BE-419) — ⬜ (założony 2026-12-27)
+- FE-214 – „Wyloguj” w trakcie rozmowy rozłącza klienta bez ostrzeżenia (Should Have, S) — ⬜ (założony 2026-12-27)
 
 **Bez epiku – Logowanie web i reset hasła**
 
@@ -9503,6 +9504,39 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Testy:** Vitest (`admin-user-list`: komunikat po błędzie resetu; okno potwierdzenia: treść ostrzeżenia); `npm run lint`, `npm run format:check`, `npm run build`.
 
 **Nie wchodzi w zakres:** zmiana działania resetu (BE-430); ostrzeżenie o aktywnych kontaktach agenta.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### FE-214 – „Wyloguj” w trakcie rozmowy rozłącza klienta bez ostrzeżenia
+
+**Typ:** Bug (utrata rozmowy)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie odświeżania sesji i wylogowania; zatwierdzony przez właściciela 2026-12-27)
+**Blokuje:** brak; powiązane: BE-432 ⬜ (wylogowanie z wygasłym tokenem)
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
+
+**Opis:** `TopNavbarComponent.onLogout` od razu wywołuje `AuthService.logout()`. Przejście na ekran logowania niszczy `AgentShellComponent`, który zamyka softphone (`SoftphoneService.resetForLogout`), więc trwająca rozmowa zostaje rozłączona. Przy przeładowaniu lub zamknięciu karty agent dostaje ostrzeżenie (`CallUnloadGuardService`), ale „Wyloguj” go nie wywołuje. Przypadkowe kliknięcie kończy rozmowę z klientem. Wniosek z kodu, nie odtworzony w przeglądarce.
+
+**Kryteria akceptacji:**
+- [ ] Gdy trwa lub dzwoni połączenie (`SoftphoneService.callOrLegActive`), „Wyloguj” pyta o potwierdzenie i mówi, że rozmowa zostanie rozłączona
+- [ ] Domyślnie wybrana jest opcja pozostania; Escape zamyka okno bez wylogowania, a fokus wraca na przycisk
+- [ ] Bez połączenia wylogowanie działa jak dziś, bez dodatkowego kliknięcia
+- [ ] Wylogowanie wymuszone (koniec sesji, reset hasła) nie czeka na potwierdzenie
+- [ ] Jeśli rozmowa skończy się przy otwartym oknie, tekst przestaje mówić o rozłączeniu albo okno się zamyka
+- [ ] Rozstrzygnięte, czy ostrzegać także przy niewysłanych szkicach i niezapisanym podsumowaniu (propozycja: tak, tym samym oknem)
+- [ ] Wspólny pasek nawigacji nie wczytuje softphone'a u ról, które go nie używają
+- [ ] Teksty w czterech językach (`pl`, `en`, `de`, `uk`); obsługa klawiaturą i czytnikiem ekranu
+
+**Testy:** Vitest (pasek nawigacji: rozmowa aktywna, dzwoniąca, brak rozmowy, anulowanie, wylogowanie wymuszone); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Nie wchodzi w zakres:** przekazanie rozmowy innemu agentowi przy wylogowaniu; aplikacja mobilna.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

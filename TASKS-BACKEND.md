@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430 ⬜ 2026-12-27) | 18 | 0 | 23 | 0 | 41 | — |
-| **RAZEM** | | **321** | **2** | **108** | **3** | **434** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27) | 18 | 0 | 25 | 0 | 43 | — |
+| **RAZEM** | | **321** | **2** | **110** | **3** | **436** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -328,6 +328,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-428 | Social: odpowiedź może wyjść z innego konta firmy niż to, na które napisał klient (Should Have) | ⬜ Do zrobienia |
 | BE-429 | Logowanie: obowiązkowe MFA dla administratorów i supervisorów (NFR-SEC04) (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 | BE-430 | Reset hasła: jednorazowy link zamiast logowania starym hasłem (US-02-04) (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-431 | Refresh token: w bazie tylko skrót, a ponowne użycie zużytego tokenu kończy sesję (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-432 | Wylogowanie z wygasłym access tokenem nie kończy sesji na serwerze (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -18335,3 +18337,82 @@ Testy komponentu tego nie wykrywają, bo atrapa serwisu zwraca pełną wiadomoś
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` decyzja właściciela; `Blokuje` brak.
+
+---
+
+### BE-431 – Refresh token: w bazie tylko skrót, a ponowne użycie zużytego tokenu kończy sesję
+
+**Typ:** Bezpieczeństwo
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** decyzja właściciela o sposobie wdrożenia
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie odświeżania sesji i wylogowania; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-406 ✅ (okno 60 s po rotacji), BE-249 ✅ (`sid`, znaczniki unieważnienia), BE-347 ✅ (stan MFA sesji), BE-354 ✅ (sesja mobilna 30 dni), BE-432 ⬜
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** Dwa braki w ochronie refresh tokenu. Wnioski z kodu, nie sprawdzone na żywo.
+- **Jawny tekst w bazie.** `RefreshToken.token` mapuje kolumnę `token_hash`, ale zapisuje surową wartość, a `findByToken` szuka po niej. `ARCHITECTURE.md` („stored hashed (SHA-256)”) i komentarz kolumny w V003 mówią co innego. Kto odczyta bazę lub kopię zapasową, może odświeżyć aktywną sesję bez hasła i bez kodu MFA, bo następca dziedziczy `mfa_verified`. Sesja web jest ważna 7 dni, mobilna 30.
+- **Ponowne użycie nie kończy sesji.** Zużyty token okazany po oknie 60 s daje 401, ale `revokeDeviceOfDeadFamily` sprząta tylko urządzenie mobilne martwej sesji. Jeśli złodziej odświeży token pierwszy, właściciel zostanie wylogowany, a złodziej zachowa sesję. Opis BE-406 zakłada, że sesja jest wtedy unieważniana.
+
+**Pułapka:** w oknie 60 s `graceResponse` zwraca wartość następcy odczytaną z bazy. Gdy w bazie będzie tylko skrót, trzeba ją odtworzyć inaczej, np. wyliczać następcę z okazanego tokenu kluczem serwera (HMAC). Zachowanie z BE-406 musi zostać.
+
+**Do decyzji właściciela:**
+- **Istniejące tokeny:** przeliczenie w migracji (nikt nie zostaje wylogowany) czy unieważnienie wszystkich (jednorazowe logowanie każdego). Propozycja: przeliczenie. Stara wersja aplikacji nie odczyta skrótów, więc trzeba też ustalić przebieg wdrożenia i ewentualnego wycofania.
+- **Skopiowana karta przeglądarki:** ma ten sam refresh token, więc po tej zmianie jej odświeżenie po oknie zakończy sesję w obu kartach. Propozycja: przed wdrożeniem osobne zadanie FE, aby skopiowana karta nie używała cudzego tokenu.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje zapisane w „Wynik”
+- [ ] W bazie jest tylko SHA-256 tokenu; surowa wartość nie trafia do bazy, logów ani audytu
+- [ ] Wszystkie zapytania po wartości tokenu (`findByToken`, `revokeByToken`, `revokeByTokenAndUserId`) używają skrótu
+- [ ] Okno po rotacji działa jak w BE-406: ten sam następca, bez drugiej rotacji i bez przedłużenia ważności, także przy dwóch równoległych próbach
+- [ ] Zużyty token okazany po oknie unieważnia całą sesję: refresh tokeny, access tokeny (znacznik `sid`), WebSocket i urządzenie mobilne
+- [ ] Token unieważniony przez wylogowanie lub reset nadal daje zwykłe 401 i nie jest liczony jako kradzież
+- [ ] Metryka i log ostrzegawczy dla ponownego użycia, bez wartości tokenu
+- [ ] Migracja danych w osobnym zadaniu DB; `ARCHITECTURE.md` i komentarze w kodzie zgodne ze stanem faktycznym
+- [ ] Sprawdzone, czy kopie zapasowe sprzed zmiany zawierają ważne jeszcze tokeny; zalecenie zapisane w `DEPLOYMENT.md`
+
+**Testy:** Integracyjne na prawdziwej bazie: brak surowej wartości w tabeli, rotacja, okno, równoległe próby, ponowne użycie po oknie, istniejący token po migracji; regresja testów BE-406 i mobilnych.
+
+**Nie wchodzi w zakres:** zmiana czasu ważności tokenów; przeniesienie refresh tokenu z `sessionStorage` do ciasteczka.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` decyzja właściciela; `Blokuje` brak.
+
+---
+
+### BE-432 – Wylogowanie z wygasłym access tokenem nie kończy sesji na serwerze
+
+**Typ:** Bug (bezpieczeństwo sesji)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie odświeżania sesji i wylogowania; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-249 ✅ (wylogowanie jednego urządzenia), BE-431 ⬜ (skrót refresh tokenu), `EPIC-36-PLAN.md` (to samo ograniczenie opisane dla aplikacji mobilnej)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert` oraz `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
+
+**Opis:** `POST /api/auth/logout` wymaga ważnego access tokenu. Gdy token wygasł (po 15 minutach), `TenantFilter` odpowiada 401 i `AuthServiceImpl.logout` się nie wykonuje. Panel nie odświeża tokenu przed wylogowaniem, a błąd pomija (`AuthService.revokeOnServer`), więc użytkownik widzi ekran logowania. Gdy panel nie ma access tokenu w pamięci, w ogóle nie wysyła żądania. Refresh token pozostaje ważny do 7 dni. Może się to zdarzyć np. po wybudzeniu laptopa. Wniosek z kodu, nie odtworzony na żywo.
+
+`logout` ma już obsługę wygasłego access tokenu (`identifyCaller`), ale filtr nie pozwala do niej dojść.
+
+**Proponowane rozwiązanie:** wylogowanie przyjmuje sam refresh token jako dowód, bez ważnego access tokenu. Alternatywa: panel najpierw odświeża token, a potem się wylogowuje; działa tylko wtedy, gdy odświeżenie się uda.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie
+- [ ] Wylogowanie z wygasłym access tokenem lub bez niego unieważnia sesję wskazaną przez refresh token, jej WebSocket, access tokeny i urządzenie mobilne
+- [ ] Agent dostaje status OFFLINE; użytkownik i tenant są ustalani z refresh tokenu, bo `TenantContext` jest wtedy pusty
+- [ ] Refresh token należący do innego użytkownika niż ważny access token nadal nie może zakończyć cudzej sesji
+- [ ] Wylogowanie z niedokończonego logowania nadal nie zmienia statusu agenta (BE-347)
+- [ ] Odpowiedź nie zdradza, czy refresh token istnieje; powtórzone wylogowanie jest bezpieczne
+- [ ] Jeśli endpoint stanie się publiczny: wpis w `SecurityConfig` i `PublicPathsConfig` (pilnuje `PublicPathsSecurityConsistencyMvcTest`) oraz limit żądań
+- [ ] Panel wysyła wylogowanie także wtedy, gdy ma tylko refresh token; ekran logowania pokazuje się od razu, jak dziś
+
+**Testy:** MVC z wygasłym tokenem, bez tokenu i z cudzym refresh tokenem; integracyjny: po wylogowaniu odświeżenie daje 401; Vitest `AuthService` (wygasły token, brak access tokenu, brak sieci).
+
+**Nie wchodzi w zakres:** wylogowanie bez połączenia z siecią; przycisk „Wyloguj ze wszystkich urządzeń”; zmiany w aplikacji mobilnej.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.

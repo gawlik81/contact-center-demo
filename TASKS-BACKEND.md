@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419 ⬜ 2026-12-27) | 18 | 0 | 12 | 0 | 30 | — |
-| **RAZEM** | | **321** | **2** | **97** | **3** | **423** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421 ⬜ 2026-12-27) | 18 | 0 | 14 | 0 | 32 | — |
+| **RAZEM** | | **321** | **2** | **99** | **3** | **425** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -317,6 +317,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-417 | Transfer z konsultacją: weryfikacja, czy klient słyszy konsultację, i wstrzymanie go w Twilio (Should Have; Must Have, jeśli test potwierdzi) | ⬜ Do zrobienia |
 | BE-418 | Transfer bez konsultacji: nowy kontakt traci powiązanie z klientem (`customer_id`) (Should Have) | ⬜ Do zrobienia |
 | BE-419 | Social: brak zakończenia kontaktu (endpoint `COMPLETED`) (Must Have, jeśli kanał social ma być używany; blokuje FE-211) | ⬜ Do zrobienia |
+| BE-420 | E-mail przychodzący może nie trafić do żadnego agenta (brak kontaktu po zapisie wiadomości) (Must Have) | ⬜ Do zrobienia |
+| BE-421 | Odpowiedź e-mail (`/reply`): ponowienie po błędzie może wysłać ją klientowi drugi raz (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -17889,3 +17891,77 @@ Znany przypadek poza zakresem blokady: jeśli anonimizacja skończy się przed `
 **Definicja ukończenia (DoD):** decyzje zapisane w „Wynik”, kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` FE-211.
+
+---
+
+### BE-420 – E-mail przychodzący może nie trafić do żadnego agenta (brak kontaktu po zapisie wiadomości)
+
+**Typ:** Bug (kanał e-mail, utrata zgłoszenia)
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie obsługi e-maila; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-403 ⬜ (strażnik duplikatów `email.queued`), BE-154 ✅ (dołączanie do otwartego kontaktu)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `EmailPollingServiceImpl.processMessage` najpierw zapisuje wiadomość, a dopiero potem wyznacza kolejkę i publikuje `email.queued`. Kontakt tworzy konsument tego zdarzenia. Jeśli coś zawiedzie po zapisie, wiadomość zostaje w `email_message` bez `contact_id` i nikt jej nie obsłuży. Wniosek z kodu, nie odtworzony na żywo.
+
+**Przypadki:**
+1. **Brak kolejki:** żadna reguła, adres kolejki ani `email_default_queue_id` nie pasuje. `EmailRoutingService.route` zapisuje tylko ostrzeżenie w logu, a mail dostaje flagę SEEN.
+2. **Błąd publikacji:** `EmailEventPublisher.publish` łapie `AmqpException` i tylko loguje, a mail dostaje flagę SEEN.
+3. **Wyjątek w routingu**, np. niepoprawny `REGEX` w regule (`String.matches`) albo błąd bazy: mail nie dostaje SEEN, ale przy następnym odpytaniu `Message-ID` jest już w bazie, więc `processMessage` pomija go jako duplikat. Błędna reguła może tak zatrzymać każdy mail, który do niej dojdzie.
+
+Nie znaleziono zadania cyklicznego, które ponawiałoby routing takich wiadomości. Zapytania o wiadomości bez kontaktu służą retencji i RODO.
+
+**Do decyzji właściciela:** co robić z mailem bez pasującej kolejki. Propozycja: zostaje w bazie, administrator widzi ostrzeżenie, a po uzupełnieniu konfiguracji routing jest ponawiany.
+
+**Kryteria akceptacji:**
+- [ ] Testy odtwarzają trzy przypadki na obecnym kodzie
+- [ ] Wiadomość zapisana bez kontaktu z powodu błędu publikacji lub routingu jest ponawiana automatycznie, także po restarcie aplikacji, z ograniczoną liczbą prób i odstępem
+- [ ] Ponowienie nie tworzy drugiego kontaktu, również przy równoległych instancjach (uzgodnić ze strażnikiem z BE-403)
+- [ ] Ponawianie pomija wiadomości celowo pozostawione bez kontaktu: od nadawców zanonimizowanych (BE-402) oraz wychodzące; stare wiadomości sprzed wdrożenia nie trafiają masowo do kolejek
+- [ ] Niepoprawny `REGEX` nie przerywa routingu: reguła jest pomijana z ostrzeżeniem, a kolejne są sprawdzane
+- [ ] Mail bez pasującej kolejki obsłużony zgodnie z decyzją właściciela
+- [ ] Metryka liczby wiadomości bez kontaktu z powodem oraz alert; logi bez pełnych adresów
+
+**Testy:** Jednostkowe (`EmailRoutingService`, `EmailPollingServiceImpl`); integracyjne z bazą: błąd publikacji i ponowienie, współbieżne ponowienie, nadawca zanonimizowany. Nowe zadanie `@Scheduled` → `SchedulerLockCoverageTest`.
+
+**Nie wchodzi w zakres:** ekran do ręcznego przypisywania takich wiadomości.
+
+**Definicja ukończenia (DoD):** decyzja zapisana w „Wynik”, kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-421 – Odpowiedź e-mail (`/reply`): ponowienie po błędzie może wysłać ją klientowi drugi raz
+
+**Typ:** Bug (kanał e-mail, podwójna wysyłka)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie obsługi e-maila; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-391 ✅ (`Idempotency-Key` dla nowych e-maili), BE-401 ✅ (rozróżnienie „na pewno nie wysłano” od „nieznany wynik”)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert` oraz `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
+
+**Opis:** `EmailSendServiceImpl.sendReply` wysyła wiadomość przez SMTP, a potem zapisuje ją w bazie. Błąd po przyjęciu wiadomości przez serwer (przekroczony czas odpowiedzi, zerwane połączenie, nieudany zapis) wraca do panelu jako zwykły błąd wysyłki. Karta i szkic zostają, więc agent może wysłać tę samą odpowiedź drugi raz. `POST /api/email/messages/outbound` ma na to `Idempotency-Key`, a `POST /api/email/messages/{id}/reply` nie. Blokada w panelu (`EmailReplyService`) chroni tylko przed drugim kliknięciem w trakcie wysyłki. Wniosek z kodu, nie odtworzony na żywo.
+
+**Dodatkowy skutek:** gdy zawiedzie zapis po wysyłce, w wątku nie ma odpowiedzi, którą klient dostał, a kontakt pozostaje `ACTIVE`.
+
+**Kryteria akceptacji:**
+- [ ] `/reply` przyjmuje opcjonalny `Idempotency-Key` z tym samym zachowaniem co `/outbound` (powtórka zwraca pierwszy wynik z `Idempotent-Replayed: true`; inna treść, żądanie w toku i nieznany wynik → 409 z polem `code`); osobna nazwa operacji, a odcisk żądania obejmuje też id wiadomości
+- [ ] Błąd zapisu po udanej wysyłce jest zgłaszany jako „wysłano, nie zapisano” (jak `EmailPostSendFailureException`), a nie jako nieudana wysyłka
+- [ ] Panel wysyła klucz stały dla kolejnych prób tej samej treści; zmiana treści, tematu lub załączników daje nowy klucz
+- [ ] Przy nieznanym wyniku panel mówi, że wiadomość mogła zostać wysłana, i nie zachęca do prostego ponowienia; gdy na pewno nie wyszła, ponowienie działa jak dziś
+- [ ] Żądanie bez nagłówka działa jak dotychczas
+- [ ] Teksty w czterech językach (`pl`, `en`, `de`, `uk`); opis w OpenAPI
+
+**Testy:** Backend: powtórka po sukcesie, błąd przed połączeniem, błąd po przekazaniu wiadomości, błąd zapisu, równoległe żądania z tym samym kluczem. Frontend (Vitest): stałość i zmiana klucza, komunikaty dla obu rodzajów błędu.
+
+**Nie wchodzi w zakres:** sprawdzanie na serwerze pocztowym, czy wiadomość rzeczywiście wyszła.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.

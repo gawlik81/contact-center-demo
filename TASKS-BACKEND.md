@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428 ⬜ 2026-12-27) | 18 | 0 | 21 | 0 | 39 | — |
-| **RAZEM** | | **321** | **2** | **106** | **3** | **432** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429 ⬜ 2026-12-27) | 18 | 0 | 22 | 0 | 40 | — |
+| **RAZEM** | | **321** | **2** | **107** | **3** | **433** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -326,6 +326,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-426 | Social: pusta odpowiedź `POST /social/message` psuje kartę po wysłaniu wiadomości (Must Have) | ⬜ Do zrobienia |
 | BE-427 | Social: wiadomość klienta przepada, gdy RabbitMQ jest niedostępny (Must Have) | ⬜ Do zrobienia |
 | BE-428 | Social: odpowiedź może wyjść z innego konta firmy niż to, na które napisał klient (Should Have) | ⬜ Do zrobienia |
+| BE-429 | Logowanie: obowiązkowe MFA dla administratorów i supervisorów (NFR-SEC04) (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -18244,3 +18245,44 @@ Testy komponentu tego nie wykrywają, bo atrapa serwisu zwraca pełną wiadomoś
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-429 – Logowanie: obowiązkowe MFA dla administratorów i supervisorów (NFR-SEC04)
+
+**Typ:** Decyzja produktowa / Bezpieczeństwo (niespełnione wymaganie PRD)
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** decyzja właściciela (pierwszy krok)
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie logowania z MFA; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-347 ✅ (egzekwowanie MFA po stronie serwera), BE-373 ✅ (reset MFA przez administratora), FE-204 ✅ (samodzielne włączenie MFA), Q-15 w `EPIC-36-PLAN.md` (MFA agentów mobilnych)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** PRD wymaga MFA dla kont Administratora i Supervisora (NFR-SEC04). Dziś MFA jest dobrowolne: użytkownik włącza je sam (`GET /mfa/setup`, `POST /mfa/verify`), a administrator może je tylko zresetować. `AuthServiceImpl.pendingFor` wymaga kodu wyłącznie od kont z `mfaEnabled = true`, więc administrator lub supervisor bez MFA dostaje pełną sesję po samym haśle. Mechanizm MFA dla kont, które je mają, działa poprawnie. Wniosek z kodu, nie sprawdzony na żywo.
+
+**Do decyzji właściciela:**
+- **Zakres:** obowiązek stały dla obu ról (propozycja, zgodna z PRD) czy ustawienie per tenant.
+- **Istniejące konta:** wymuszenie od razu przy najbliższym logowaniu czy okres przejściowy z przypomnieniem (propozycja: okres przejściowy o ustalonej długości).
+- **Agenci:** pozostają przy MFA dobrowolnym (propozycja, zgodna z Q-15).
+
+**Proponowane rozwiązanie:** nowy krok `PendingAuth` (np. `MFA_SETUP`) dla konta objętego obowiązkiem, które nie ma MFA. Token z tym krokiem pozwala tylko włączyć MFA i się wylogować. Istniejący krok `MFA` nie wystarczy, bo dopuszcza wyłącznie `POST /api/auth/mfa/verify` i `/logout`, bez `/mfa/setup`.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje zapisane w „Wynik”; PRD i kod są ze sobą zgodne
+- [ ] Konto objęte obowiązkiem bez MFA nie ma dostępu do żadnego endpointu poza włączeniem MFA i wylogowaniem, także po odświeżeniu tokenu
+- [ ] Po włączeniu MFA użytkownik dostaje pełną sesję bez ponownego logowania i bez podawania drugiego kodu
+- [ ] Kolejność kroków: wymuszona zmiana hasła, potem włączenie MFA
+- [ ] Reset MFA przez administratora (BE-373) prowadzi do ponownego włączenia przy następnym logowaniu
+- [ ] Nadanie roli objętej obowiązkiem kontu bez MFA uruchamia ten sam krok najpóźniej przy następnym odświeżeniu tokenu
+- [ ] Ustalone i opisane odzyskanie dostępu, gdy jedyny administrator tenanta straci urządzenie z kodami
+- [ ] Aplikacja mobilna dostaje dla tego kroku czytelną odpowiedź
+- [ ] Osobne zadanie FE na ekran włączenia MFA w trakcie logowania, wdrażane razem z tą zmianą; bez niego administrator nie mógłby się zalogować
+
+**Testy:** Jednostkowe `AuthServiceImpl` (role, kolejność kroków, odświeżanie, okres przejściowy); MVC: lista endpointów dostępnych z tokenem w nowym kroku; integracyjny: logowanie, włączenie MFA, pełna sesja.
+
+**Nie wchodzi w zakres:** inne metody niż TOTP (SMS, klucze sprzętowe); obowiązkowe MFA dla agentów; kody zapasowe, chyba że decyzja o odzyskiwaniu dostępu ich wymaga.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` decyzja właściciela; `Blokuje` brak.

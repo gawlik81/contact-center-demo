@@ -61,9 +61,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211 ⬜ 2026-12-27) | 0 | 0 | 3 | 0 | 3 | — |
-| Bez epiku | Logowanie web: limit żądań (FE-209 ✅ 2026-12-25) | 1 | 0 | 0 | 0 | 1 | ✅ Zakończony |
+| Bez epiku | Logowanie web: limit żądań (FE-209 ✅ 2026-12-25; nowy FE-212 ⬜ 2026-12-27) | 1 | 0 | 1 | 0 | 2 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **29** | **1** | **215** |
+| **Razem** | | **184** | **1** | **30** | **1** | **216** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -174,6 +174,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 **Bez epiku – Logowanie web: limit żądań**
 
 - FE-209 – Logowanie web: obsługa 429 z `tenants-by-email` przy wyborze organizacji (Should Have, S) — ✅ (Zrobione 2026-12-25; zależy od BE-414 ✅)
+- FE-212 – Logowanie web: czytelny komunikat po zbyt wielu próbach hasła (429) (Should Have, XS) — ⬜ (założony 2026-12-27)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -9443,6 +9444,37 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` BE-419; `Blokuje` brak.
+
+---
+
+### FE-212 – Logowanie web: czytelny komunikat po zbyt wielu próbach hasła (429)
+
+**Typ:** Bug (logowanie, mylący komunikat)
+**Priorytet:** Should Have
+**Złożoność:** XS
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie logowania z MFA; zatwierdzony przez właściciela 2026-12-27)
+**Blokuje:** brak; powiązane: FE-209 ✅ (429 przy wyborze organizacji), FE-207 (uszkodzone ziarno MFA)
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `clarify`/`harden`)
+
+**Opis:** `LoginComponent.onSubmitCredentials` (`frontend/src/app/features/auth/login/login.component.ts`) rozróżnia tylko 401. Każdy inny błąd, także 429 po zbyt wielu próbach, pokazuje „Wystąpił błąd serwera. Spróbuj ponownie.” (`auth.errors.serverError`). Użytkownik nie wie, że ma poczekać, i próbuje dalej. Backend podaje czas oczekiwania w nagłówku `Retry-After` i w polu `retryAfterSeconds`. Krok z kodem MFA i wybór organizacji (FE-209) obsługują 429 poprawnie. Wniosek z kodu, nie odtworzony w przeglądarce.
+
+**Kryteria akceptacji:**
+- [ ] 429 z `POST /api/auth/login` pokazuje komunikat o zbyt wielu próbach z czasem oczekiwania; bez podanego czasu komunikat jest ogólny
+- [ ] Czas odczytywany tak jak w FE-209 (nagłówek, potem pole w ciele), wspólnym kodem zamiast trzeciej kopii
+- [ ] Komunikat mówi o próbach logowania, nie o kodach MFA, i nie zdradza, czy konto istnieje
+- [ ] Wpisany e-mail i wybrana organizacja zostają w formularzu; użytkownik widzi jeden komunikat, bez dodatkowego globalnego toastu
+- [ ] 401 i błędy 5xx działają jak dotychczas
+- [ ] Teksty w czterech językach (`pl`, `en`, `de`, `uk`); komunikat ogłaszany przez czytnik ekranu
+
+**Testy:** Vitest (`login.component.spec.ts`: 429 z nagłówkiem, z samym polem w ciele i bez czasu, 401, 500); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Nie wchodzi w zakres:** zmiana limitów po stronie serwera; odliczanie czasu na żywo i blokowanie przycisku.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
 
 ---
 

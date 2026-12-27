@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424 ⬜ 2026-12-27) | 18 | 0 | 17 | 0 | 35 | — |
-| **RAZEM** | | **321** | **2** | **102** | **3** | **428** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428 ⬜ 2026-12-27) | 18 | 0 | 21 | 0 | 39 | — |
+| **RAZEM** | | **321** | **2** | **106** | **3** | **432** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -322,6 +322,10 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-422 | Dialer: po rozmowie dłuższej niż 30 minut klient może dostać kolejny telefon (Must Have) | ⬜ Do zrobienia |
 | BE-423 | Oddzwonienia kampanijne wykonują się mimo wstrzymania lub zatrzymania kampanii (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 | BE-424 | Przerwa z planu przepada, gdy zacznie się w trakcie rozmowy, i obejmuje wylogowanych agentów (Should Have) | ⬜ Do zrobienia |
+| BE-425 | Social: odpowiedź na Facebooku i Instagramie nie dociera do klienta (atrapa wysyłki) (Must Have, jeśli Facebook lub Instagram mają być używane; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-426 | Social: pusta odpowiedź `POST /social/message` psuje kartę po wysłaniu wiadomości (Must Have) | ⬜ Do zrobienia |
+| BE-427 | Social: wiadomość klienta przepada, gdy RabbitMQ jest niedostępny (Must Have) | ⬜ Do zrobienia |
+| BE-428 | Social: odpowiedź może wyjść z innego konta firmy niż to, na które napisał klient (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -18089,6 +18093,153 @@ To samo dzieje się, gdy przerwa zacznie się w `AFTER_CONTACT`: zapis dyspozycj
 **Testy:** Jednostkowe `AgentBreakActivator` dla każdego statusu przy starcie i końcu przerwy; jednostkowe `UserServiceImpl.updateStatus` z trwającą przerwą i bez niej; integracyjny: rozmowa, start przerwy, dyspozycja, koniec przerwy.
 
 **Nie wchodzi w zakres:** przesuwanie lub wydłużanie przerwy o czas rozmowy; zmiany w kalendarzu przerw.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-425 – Social: odpowiedź na Facebooku i Instagramie nie dociera do klienta (atrapa wysyłki)
+
+**Typ:** Decyzja produktowa / Bug (kanał social)
+**Priorytet:** Must Have, jeśli Facebook lub Instagram mają być używane
+**Złożoność:** M
+**Zależy od:** decyzja właściciela (pierwszy krok)
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie wiadomości social; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-018 ✅ (adaptery), BE-419 ⬜ (zakończenie kontaktu social)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `FacebookAdapter.sendMessage` i `InstagramAdapter.sendMessage` tylko zapisują wpis w logu. `SocialMessageServiceImpl.sendMessage` traktuje to jako sukces i zapisuje wiadomość `OUTBOUND`, więc agent widzi ją jako wysłaną, a klient nic nie dostaje. Wysyłka działa tylko dla WhatsAppa (`WhatsAppAdapter`). Odbiór z Facebooka i Instagrama jest zaimplementowany, a panel integracji pozwala rozpocząć podłączanie obu platform. Wymiana tokenu OAuth też jest atrapą (`SocialIntegrationServiceImpl`, „Wymiana tokenu (stub)”). BE-018 ma odhaczone kryterium „sendMessage obsługuje: tekst (…) dla WhatsApp i FB”, co nie zgadza się z kodem. Wniosek z kodu, nie sprawdzony na działającej integracji.
+
+**Do decyzji właściciela:**
+- **A:** zaimplementować wysyłkę i wymianę tokenu dla obu platform (rozmiar do ponownej oceny, wymaga aplikacji Meta i jej uprawnień).
+- **B:** na razie uczciwie zablokować: wysyłka zwraca czytelny błąd, a podłączanie Facebooka i Instagrama jest niedostępne w panelu.
+
+Propozycja: najpierw B, a A jako osobne zadanie, gdy kanał będzie potrzebny.
+
+**Kryteria akceptacji (wspólne):**
+- [ ] Decyzja zapisana w „Wynik”
+- [ ] Wiadomość, która nie została przekazana platformie, nigdy nie jest zapisywana jako `OUTBOUND`, a agent widzi błąd i zachowuje szkic
+- [ ] Atrapa może działać tylko po jawnym włączeniu w konfiguracji deweloperskiej, nigdy na profilu `prod`
+- [ ] Opis BE-018 poprawiony zgodnie ze stanem faktycznym
+
+**Dla wariantu A:**
+- [ ] Wysyłka tekstu przez Graph API z limitem czasu i obsługą błędów jak w `WhatsAppAdapter`; odmowa platformy z powodu okna czasowego na odpowiedź daje agentowi czytelny komunikat
+- [ ] Token OAuth pochodzi z prawdziwej wymiany i nie trafia do logów
+
+**Dla wariantu B:**
+- [ ] Osobne zadanie FE na ukrycie lub oznaczenie platform w panelu integracji
+- [ ] Ustalone, co dzieje się z już podłączonymi integracjami i ich wiadomościami przychodzącymi
+
+**Testy:** Jednostkowe adapterów i `SocialMessageServiceImpl` (brak zapisu po nieudanej wysyłce); wariant A dodatkowo z lokalnym serwerem HTTP, jak testy `WhatsAppAdapter`.
+
+**Nie wchodzi w zakres:** załączniki; pobieranie historii rozmów z platform.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` decyzja właściciela; `Blokuje` brak.
+
+---
+
+### BE-426 – Social: pusta odpowiedź `POST /social/message` psuje kartę po wysłaniu wiadomości
+
+**Typ:** Bug (kanał social, kontrakt API)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie wiadomości social; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** FE-152 ✅ (odświeżanie wątku)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert` oraz `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
+
+**Opis:** `SocialContactController.sendMessage` zwraca `ResponseEntity<Void>`, czyli 200 bez treści. Panel oczekuje zapisanej wiadomości (`SocialContactService.sendMessage(): Observable<SocialMessage>`) i dopisuje wynik do listy (`social-contact.component.ts`, `messages.update((current) => [...current, sent])`). Do listy trafia `null`. Wniosek z kodu, nie odtworzony w przeglądarce.
+
+**Skutki:**
+- Szablon i `trackByMessageId` czytają pola z `null`, więc renderowanie listy kończy się wyjątkiem.
+- Późniejsze odświeżenie po `CONTACT_MESSAGE_RECEIVED` też kończy się wyjątkiem (`messages().map((m) => m.messageId)`), więc agent nie widzi kolejnych wiadomości klienta do ponownego otwarcia karty.
+- Agent może uznać, że wysyłka się nie udała, i wysłać odpowiedź drugi raz.
+
+Testy komponentu tego nie wykrywają, bo atrapa serwisu zwraca pełną wiadomość.
+
+**Kryteria akceptacji:**
+- [ ] Błąd odtworzony testem komponentu z pustą odpowiedzią serwera
+- [ ] `POST /api/contacts/{id}/social/message` zwraca zapisaną wiadomość jako `SocialMessageResponse`, z tym samym `messageId`, który potem zwraca `GET /social/messages`
+- [ ] Po wysłaniu wiadomość pojawia się raz, także po odświeżeniu wątku i ponownym połączeniu WebSocket
+- [ ] Panel nie dodaje do listy pustej odpowiedzi; w takim przypadku pobiera wątek ponownie
+- [ ] Opis odpowiedzi w OpenAPI
+
+**Testy:** Backend: `SocialContactControllerTest` sprawdza treść odpowiedzi. Frontend (Vitest): wysłanie, potem odświeżenie; pusta odpowiedź serwera.
+
+**Nie wchodzi w zakres:** ochrona przed podwójną wysyłką po błędzie sieci (dla e-maila opisana w BE-421).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-427 – Social: wiadomość klienta przepada, gdy RabbitMQ jest niedostępny
+
+**Typ:** Bug (kanał social, utrata wiadomości)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie wiadomości social; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-420 ⬜ (podobna utrata w kanale e-mail), BE-299 ✅ (podpis webhooków)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `SocialMessagePublisherImpl.publish` łapie `AmqpException` i tylko ją loguje, a `SocialWebhookController` zwraca 200 niezależnie od wyniku publikacji. Wiadomość jest zapisywana w bazie dopiero przez konsumenta kolejki, więc przy niedostępnym RabbitMQ nie zostaje po niej żaden ślad poza logiem. Meta uznaje ją za dostarczoną i nie ponawia. Wniosek z kodu, nie odtworzony na żywo.
+
+**Proponowane rozwiązanie:** gdy publikacja się nie uda, webhook zwraca 5xx, a platforma ponawia wysyłkę. Powtórki całej paczki są bezpieczne dzięki deduplikacji po `external_message_id`. Alternatywa do rozważenia: zapis surowego zdarzenia w bazie i ponawianie po naszej stronie.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie
+- [ ] Nieudana publikacja nigdy nie kończy się odpowiedzią 200, także wtedy, gdy zawiedzie tylko część wiadomości z paczki
+- [ ] Ponowiona paczka nie tworzy duplikatów wiadomości ani kontaktów
+- [ ] Trwale błędna treść (np. brak identyfikatora) nadal daje 200, żeby platforma nie ponawiała jej bez końca
+- [ ] Odpowiedź mieści się w limicie czasu webhooka także przy niedostępnym RabbitMQ
+- [ ] Zachowanie ponowień po stronie Meta sprawdzone w aktualnej dokumentacji i zapisane w „Wynik”
+- [ ] Metryka lub alert dla nieudanych publikacji; logi bez treści wiadomości
+
+**Testy:** Jednostkowe kontrolera i publikatora (błąd publikacji, błąd części paczki, błędna treść); integracyjny: powtórzona paczka po błędzie.
+
+**Nie wchodzi w zakres:** załączniki; wiadomości innych typów niż tekst.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-428 – Social: odpowiedź może wyjść z innego konta firmy niż to, na które napisał klient
+
+**Typ:** Bug (kanał social, niewłaściwy nadawca)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie wiadomości social; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-155 ✅ (domyślna kolejka social)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** Tenant może podłączyć kilka kont tej samej platformy, np. dwa numery WhatsApp. `SocialMessageServiceImpl.loadSendContext` wybiera do wysyłki pierwszą integrację `ACTIVE` danej platformy, a lista jest posortowana od najnowszej. Nie sprawdza, na które konto napisał klient, choć `social_message.integration_id` to przechowuje. Klient może więc dostać odpowiedź z innego numeru albo nie dostać jej wcale, jeśli platforma ją odrzuci. Wniosek z kodu, nie odtworzony na żywo.
+
+**Dodatkowy przypadek:** `findActiveSocialContact` dopasowuje otwarty kontakt po nadawcy i kanale, bez konta firmy. Klient piszący na dwa numery tej samej firmy trafia do jednego kontaktu.
+
+**Kryteria akceptacji:**
+- [ ] Test z dwiema integracjami odtwarza błąd na obecnym kodzie
+- [ ] Odpowiedź wychodzi z konta, na które przyszła ostatnia wiadomość klienta w tym kontakcie
+- [ ] Gdy to konto jest odłączone lub nieaktywne, agent dostaje czytelny błąd; system nie wysyła po cichu z innego konta
+- [ ] Rozstrzygnięte i pokryte testem: czy wiadomości tego samego klienta na dwa konta firmy tworzą osobne kontakty (propozycja: tak)
+- [ ] Jeśli powiązanie z integracją trafi do `contact`, używa nowej kolumny i osobnego zadania DB, bez przeciążania istniejących kolumn
+- [ ] Tenant z jednym kontem na platformę działa bez zmian
+
+**Testy:** Jednostkowe `SocialMessageServiceImpl`; integracyjne z bazą: dwie integracje jednej platformy, odpowiedź na każdą z nich, konto odłączone w trakcie rozmowy.
+
+**Nie wchodzi w zakres:** osobna domyślna kolejka dla każdego konta; wybór konta przez agenta.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

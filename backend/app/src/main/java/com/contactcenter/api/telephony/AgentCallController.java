@@ -178,7 +178,8 @@ public class AgentCallController {
             responses = {
                     @ApiResponse(responseCode = "200", description = "Call answered, contact updated"),
                     @ApiResponse(responseCode = "404", description = "Call session or contact not found"),
-                    @ApiResponse(responseCode = "409", description = "Contact already assigned to a different agent"),
+                    @ApiResponse(responseCode = "409", description = "Contact already assigned to a different agent, or "
+                            + "(code NO_DIAL_TARGET) the agent is on the mobile channel without a live device"),
                     @ApiResponse(responseCode = "403", description = "JWT missing or insufficient role")
             }
     )
@@ -199,6 +200,11 @@ public class AgentCallController {
         // Step 1 – notify the telephony adapter (updates session state, publishes CALL_ANSWERED event)
         try {
             telephonyAdapter.answerCall(resolvedCallSid, agentId);
+        } catch (TelephonyAdapter.NoDialTargetException e) {
+            // BE-355: MOBILE agent without a live device. Must NOT be swallowed: assignAgent would make the contact
+            // ACTIVE and the agent BUSY for a call nobody can connect. The adapter changed nothing, the contact
+            // stays ASSIGNED and ContactAssignmentMonitor returns it to routing. Mapped to 409 NO_DIAL_TARGET.
+            throw e;
         } catch (TelephonyAdapter.TelephonyException e) {
             log.warn("[AgentCallController] Adapter answerCall failed for callId={}: {}", callId, e.getMessage());
             // Do not abort – the call may already be ACTIVE (idempotent scenario).

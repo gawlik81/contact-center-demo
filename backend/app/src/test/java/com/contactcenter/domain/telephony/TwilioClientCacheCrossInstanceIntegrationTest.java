@@ -117,6 +117,11 @@ class TwilioClientCacheCrossInstanceIntegrationTest {
         ctx.registerBean(TwilioConfigInvalidationPublisher.class);
         ctx.registerBean("txManager", PlatformTransactionManager.class, NoopTransactionManager::new);
         ctx.registerBean(TransactionalEventListenerFactory.class);
+        // BE-355: required collaborators of the adapter (setter injection), irrelevant for the cache under test
+        ctx.registerBean("voiceAddressResolver", com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver.class,
+                () -> mock(com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver.class));
+        ctx.registerBean("agentVoiceEndpointService", com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService.class,
+                () -> mock(com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService.class));
         ctx.registerBean("twilioAdapter", TwilioTelephonyAdapter.class, () -> {
             TwilioTelephonyAdapter a = new TwilioTelephonyAdapter(props, mock(TelephonyEventPublisher.class),
                     mock(com.contactcenter.domain.customer.CustomerService.class), tenantService,

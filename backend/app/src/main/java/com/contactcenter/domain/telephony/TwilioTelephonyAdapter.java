@@ -1,5 +1,8 @@
 package com.contactcenter.domain.telephony;
 
+import com.contactcenter.domain.mobiledevice.AgentVoiceAddress;
+import com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver;
+import com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService;
 import com.contactcenter.domain.tenant.TwilioConfigChangedEvent;
 import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.infrastructure.cache.CacheInvalidationBus;
@@ -156,6 +159,52 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
    * ContactServiceImpl → TelephonyAdapter (TwilioTelephonyAdapter) → ContactService.
    */
   private ContactService contactService;
+
+  /**
+   * BE-355: the single builder/parser of agent Voice identities. Setter injection (the class has a positional
+   * {@code @RequiredArgsConstructor} that many tests call). REQUIRED in production: there is no silent fallback to
+   * the WEB address (the owner forbade ringing a MOBILE agent's browser), a missing resolver fails the call with
+   * {@link IllegalStateException}. Tests that reach a dial or a transfer set a mock.
+   */
+  private AgentVoiceAddressResolver voiceAddressResolver;
+
+  @Autowired
+  public void setVoiceAddressResolver(AgentVoiceAddressResolver voiceAddressResolver) {
+    this.voiceAddressResolver = voiceAddressResolver;
+  }
+
+  /**
+   * BE-355 (S1): used by the adapter to repair a stale MOBILE column after the resolver found no target. Outside the
+   * resolver and its transaction: {@code get} takes the agent lock FIRST and only then sweeps (BE-353 M1), so calling
+   * it after the sweep inside the resolver's transaction would invert the order. Best effort: the attempt that found
+   * no target stays "no target" (owner decision), every failure is only logged.
+   */
+  private AgentVoiceEndpointService agentVoiceEndpointService;
+
+  @Autowired
+  public void setAgentVoiceEndpointService(AgentVoiceEndpointService agentVoiceEndpointService) {
+    this.agentVoiceEndpointService = agentVoiceEndpointService;
+  }
+
+  private void repairStaleVoiceEndpoint(String callId, UUID tenantId, UUID agentId) {
+    if (agentVoiceEndpointService == null) {
+      return;
+    }
+    try {
+      agentVoiceEndpointService.get(tenantId, agentId);
+    } catch (Exception e) {
+      log.warn("[TwilioAdapter] Naprawa kanału głosowego po braku celu nie powiodła się: callId={}, agentId={}, "
+          + "error={}", callId, agentId, e.getMessage());
+    }
+  }
+
+  /** Address of the agent's current channel, EMPTY = no dial target (see {@link AgentVoiceAddressResolver}). */
+  private Optional<AgentVoiceAddress> resolveAgentAddress(UUID tenantId, UUID agentId) {
+    if (voiceAddressResolver == null) {
+      throw new IllegalStateException("AgentVoiceAddressResolver is not wired into TwilioTelephonyAdapter");
+    }
+    return voiceAddressResolver.resolve(tenantId, agentId);
+  }
 
   @Lazy
   @Autowired
@@ -852,9 +901,16 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
    * <p>Nazwa konferencji: {@code contact-{contactId}} – zgodna z TwiML generowanym przez
    * {@link com.contactcenter.domain.ivr.IvrEngineService#buildWaitInConferenceTwiml}.
    *
-   * <p>Błąd zestawiania połączenia z agentem jest logowany jako ERROR, ale nie przerywa
-   * przepływu – lokalny stan sesji pozostaje ACTIVE.
+   * <p>BE-355: adres agenta ({@link AgentVoiceAddressResolver}) jest rozstrzygany PRZED zmianą stanu.
+   * Agent na kanale MOBILE bez żywego urządzenia nie ma celu dzwonienia: rzucamy
+   * {@link NoDialTargetException} i nic nie zapisujemy (sesja i kontakt zostają jak były, kontakt ASSIGNED wraca
+   * do kolejki przez {@code ContactAssignmentMonitor}), a kontroler odpowiada 409 {@code NO_DIAL_TARGET} i nie
+   * wykonuje {@code assignAgent}.
    *
+   * <p>Błąd Twilio przy zestawianiu połączenia z agentem (już po rozstrzygnięciu adresu) jest logowany jako
+   * ERROR, ale nie przerywa przepływu – lokalny stan sesji pozostaje ACTIVE.
+   *
+   * @throws NoDialTargetException gdy agent nie ma celu dzwonienia (stan bez zmian)
    * @throws TelephonyException gdy sesja nie istnieje lub połączenie jest już zakończone
    */
   @Override
@@ -867,6 +923,21 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     if (session.getStatus() == CallSession.CallStatus.ACTIVE) {
       log.debug("[TwilioAdapter] Połączenie {} już aktywne, ignoruję answerCall", callId);
       return;
+    }
+
+    // BE-355 (M1): the dial target BEFORE any state change. Consultation legs join through their own TwiML (no dial),
+    // a session without contact or agent dials nothing (warned below), so neither needs an address.
+    UUID effectiveAgentId = agentId != null ? agentId : session.getAgentId();
+    AgentVoiceAddress agentAddress = null;
+    if (!"CONSULTATION".equals(session.getDirection()) && session.getContactId() != null
+        && effectiveAgentId != null) {
+      agentAddress = resolveAgentAddress(session.getTenantId(), effectiveAgentId).orElse(null);
+      if (agentAddress == null) {
+        log.warn("[TwilioAdapter] answerCall odrzucony - agent bez celu dzwonienia (kanał MOBILE bez żywego "
+            + "urządzenia): callId={}, agentId={}, contactId={}", callId, effectiveAgentId, session.getContactId());
+        repairStaleVoiceEndpoint(callId, session.getTenantId(), effectiveAgentId);
+        throw new NoDialTargetException(callId, effectiveAgentId);
+      }
     }
 
     // Uzupełnij agentId w sesji – może być null dla połączeń przychodzących przed przydziałem
@@ -909,7 +980,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         log.info("[TwilioAdapter] OUTBOUND answerCall: klient już odebrał wcześniej (status={}), " +
                  "wchodzę do konferencji natychmiast. callId={}",
             session.getStatus(), callId);
-        dialAgentIntoConference(updated);
+        dialAgentIntoConference(updated, agentAddress);
       } else {
         log.info("[TwilioAdapter] OUTBOUND answerCall: agent {} gotowy i czeka na odebranie przez klienta. " +
                  "dialAgentIntoConference() nastąpi gdy webhook in-progress dotrze. callId={}",
@@ -952,7 +1023,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
                      "klient czeka w konferencji – wchodzę natychmiast. callId={}, contactId={}, agentId={}",
                 callId, updated.getContactId(), updated.getAgentId());
           }
-          dialAgentIntoConference(updated);
+          dialAgentIntoConference(updated, agentAddress);
         }
       } else {
         log.warn("[TwilioAdapter] INBOUND/TRANSFER: brak contactId lub agentId w sesji – pomijam dial agenta do konferencji: " +
@@ -966,17 +1037,43 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
   }
 
   /**
+   * BE-355: the customer of an OUTBOUND call answered but the agent has no dial target (MOBILE without a live device).
+   * Safe outcome: the contact goes to ERROR (terminal, the later {@code completed} callback leaves it) and the
+   * customer's leg is ended, so nobody waits in an empty conference. Failures here are logged, never thrown (this
+   * runs inside the Twilio webhook).
+   */
+  private void abortOutboundWithoutDialTarget(CallSession session) {
+    log.warn("[TwilioAdapter] OUTBOUND in-progress: agent bez celu dzwonienia (kanał MOBILE bez żywego urządzenia) "
+        + "- kończę połączenie klienta: callId={}, agentId={}, contactId={}",
+        session.getCallId(), session.getAgentId(), session.getContactId());
+    try {
+      contactService.updateContactStatusOnTelephonyEvent(
+          session.getContactId(), session.getTenantId(), "ERROR", Instant.now());
+    } catch (Exception e) {
+      log.warn("[TwilioAdapter] Nie udało się oznaczyć kontaktu ERROR (brak celu dzwonienia): callId={}, "
+          + "contactId={}, error={}", session.getCallId(), session.getContactId(), e.getMessage());
+    }
+    try {
+      completeCallRetryingOnNetworkError(session.getCallId(), session.getTenantId());
+    } catch (RuntimeException e) {
+      log.error("[TwilioAdapter] Nie udało się zakończyć połączenia klienta (brak celu dzwonienia): callId={}, "
+          + "error={}", session.getCallId(), e.getMessage(), e);
+    }
+  }
+
+  /**
    * Inicjuje połączenie Twilio do agenta (Twilio Client SDK) i wchodzi go do konferencji.
    *
    * <p>Agent dołącza jako moderator ({@code startConferenceOnEnter="true"}), co powoduje
    * start konferencji i zestawienie audio z klientem czekającym z parametrem
    * {@code startConferenceOnEnter="false"}.
    *
-   * @param session aktywna sesja połączenia z ustawionym contactId i agentId
+   * @param session      aktywna sesja połączenia z ustawionym contactId i agentId
+   * @param agentAddress adres agenta już rozstrzygnięty przez {@link AgentVoiceAddressResolver} (nigdy null)
    */
-  private void dialAgentIntoConference(CallSession session) {
+  private void dialAgentIntoConference(CallSession session, AgentVoiceAddress agentAddress) {
     String conferenceName = "contact-" + session.getContactId().toString();
-    String agentClientId = "agent-" + session.getAgentId().toString();
+    String agentClientId = agentAddress.identity();
 
     // Buduj atrybuty <Conference> dynamicznie – nagrywanie jest opcjonalne.
     // record="record-from-start" powoduje że Twilio nagrywa całą konferencję
@@ -1020,7 +1117,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       final String finalAgentTwiml = agentTwiml;
       String agentCallSid = executeWithRetry("dialAgentIntoConference:" + agentClientId, () ->
           Call.creator(
-              new PhoneNumber("client:" + agentClientId),
+              new PhoneNumber(agentAddress.dialTarget()),
               new PhoneNumber(resolvePhoneNumber(session.getTenantId())),
               new Twiml(finalAgentTwiml)
           ).create(resolveRestClient(session.getTenantId())).getSid()
@@ -1429,8 +1526,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
    * <p>Dla {@link TransferTargetType#AGENT}:
    * <ul>
    *   <li>Pobiera agenta po {@code request.agentId()} z {@link UserService}.</li>
-   *   <li>Ustala cel Twilio: {@code client:agent-{agentId}} (Twilio Client SDK),
-   *       taki sam format jak używany w {@link #dialAgentIntoConference}.</li>
+   *   <li>Ustala cel Twilio przez {@link AgentVoiceAddressResolver} (Twilio Client SDK), tak samo jak
+   *       {@link #dialAgentIntoConference}; brak celu (MOBILE bez żywego urządzenia) = {@link NoDialTargetException}
+   *       (przed jakąkolwiek zmianą, dla BLIND i ATTENDED).</li>
    *   <li>Deleguje do {@link #transferCall} – obsługuje BLIND i ATTENDED.</li>
    * </ul>
    *
@@ -1479,13 +1577,21 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     log.info("[TwilioAdapter] Transfer do agenta: callId={}, agentId={}, agent={} {}, type={}",
         callId, agentId, agent.getFirstName(), agent.getLastName(), request.transferType());
 
+    // BE-355 (M2): the target BEFORE anything touches the customer (BLIND redirects the customer to a new conference
+    // and only then routing dials the agent); the same refusal for BLIND and ATTENDED
+    AgentVoiceAddress address = resolveAgentAddress(tenantId, agentId).orElseThrow(() -> {
+      log.warn("[TwilioAdapter] Transfer odrzucony - agent bez celu dzwonienia (kanał MOBILE bez żywego "
+          + "urządzenia): callId={}, agentId={}", callId, agentId);
+      repairStaleVoiceEndpoint(callId, tenantId, agentId);
+      return new NoDialTargetException(callId, agentId);
+    });
+
     if (request.transferType() == TransferType.BLIND) {
       return transferToAgentViaConference(callId, agentId, agent, tenantId);
     }
 
-    // ATTENDED – istniejące zachowanie przez Twilio Client SDK
-    String target = "client:agent-" + agentId.toString();
-    return transferCall(callId, target, request.transferType());
+    // ATTENDED – istniejące zachowanie przez Twilio Client SDK; adres wyłącznie z resolvera (BE-355)
+    return transferCall(callId, address.dialTarget(), request.transferType());
   }
 
   /**
@@ -2302,7 +2408,27 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         stringRedisTemplate.opsForValue().set(
             "dialer:answered:" + callSid, "1", java.time.Duration.ofMinutes(60));
         log.debug("[TwilioAdapter] Połączenie oznaczone jako odebrane przez klienta: callSid={}", callSid);
-        dialAgentIntoConference(updated);
+        // BE-355: the agent's device may have died since answerCall (the address is resolved again, it is never
+        // cached). No target = nobody to connect the customer to: end the customer's leg and fail the contact.
+        // A resolver failure (database error) must not become a 500 for Twilio and leave the customer in an empty
+        // conference: it takes the same abort path (S3).
+        AgentVoiceAddress outboundAddress = null;
+        boolean resolverFailed = false;
+        try {
+          outboundAddress = resolveAgentAddress(updated.getTenantId(), updated.getAgentId()).orElse(null);
+        } catch (RuntimeException e) {
+          resolverFailed = true;
+          log.error("[TwilioAdapter] OUTBOUND in-progress: nie udało się rozstrzygnąć adresu agenta: callId={}, "
+              + "agentId={}, error={}", callSid, updated.getAgentId(), e.getMessage(), e);
+        }
+        if (outboundAddress == null) {
+          if (!resolverFailed) {
+            repairStaleVoiceEndpoint(callSid, updated.getTenantId(), updated.getAgentId());
+          }
+          abortOutboundWithoutDialTarget(updated);
+        } else {
+          dialAgentIntoConference(updated, outboundAddress);
+        }
       }
 
       // Backfill sip_call_id dla połączeń wychodzących.
@@ -2769,9 +2895,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
   private CallSession executeBlindTransfer(String callId, String target, CallSession session) {
     String twilioCallSid = session.getCallId();
     try {
-      // Twilio Client wymaga <Client>identity</Client>, a nie <Number>client:identity</Number>
-      String dialNoun = target.startsWith("client:")
-          ? "<Client>" + target.substring("client:".length()) + "</Client>"
+      // Twilio Client wymaga <Client>identity</Client>, a nie <Number> z prefiksem klienta
+      String dialNoun = AgentVoiceAddressResolver.isClientTarget(target)
+          ? "<Client>" + AgentVoiceAddressResolver.clientIdentityOf(target) + "</Client>"
           : "<Number>" + target + "</Number>";
       String twiml = "<Response><Dial>" + dialNoun + "</Dial></Response>";
 
@@ -2855,12 +2981,11 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       String secondLegSid = secondLegCall.getSid();
       Instant now = Instant.now();
 
-      // Wyciągnij targetAgentId gdy cel to Twilio Client (format: "client:agent-{uuid}")
+      // Wyciągnij targetAgentId gdy cel to Twilio Client (obie identity: web i mobilna) - parsowanie w resolverze
       UUID targetAgentId = null;
-      if (target != null && target.startsWith("client:agent-")) {
-        try {
-          targetAgentId = UUID.fromString(target.substring("client:agent-".length()));
-        } catch (IllegalArgumentException ignored) {
+      if (AgentVoiceAddressResolver.isClientTarget(target)) {
+        targetAgentId = AgentVoiceAddressResolver.parseUserId(target).orElse(null);
+        if (targetAgentId == null) {
           log.warn("[TwilioAdapter] Nie można sparsować targetAgentId z target={}", target);
         }
       }

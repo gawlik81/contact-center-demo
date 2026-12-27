@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406, BE-414 ✅; nowe ⬜ BE-405, BE-408…BE-413) | 15 | 0 | 23 | 0 | 38 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406, BE-414 ✅; BE-355 ✅ 2026-12-27; nowe ⬜ BE-405, BE-408…BE-413, BE-416) | 16 | 0 | 23 | 0 | 39 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25) | 18 | 0 | 9 | 0 | 27 | — |
-| **RAZEM** | | **320** | **2** | **94** | **3** | **419** | |
+| **RAZEM** | | **321** | **2** | **94** | **3** | **420** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14395,7 +14395,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 15/38** (BE-414 ✅ 2026-12-25 (własny limit żądań publicznego `tenants-by-email`: nginx 5 r/s burst 10 z 429 tylko tam oraz limiter backendowy `TenantLookupRateLimiter` 200/IP i 10/e-mail na 15 min; pozostałości FE-209, BE-415); BE-406 ✅ 2026-12-25 (okno tolerancji 60 s przy rotacji refresh tokenu po zgubionej odpowiedzi, migracja V173, metryka `auth.refresh.grace.hit`); BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010, ✅ 2026-12-25); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 16/39** (BE-355 ✅ 2026-12-27 (`AgentVoiceAddressResolver`: jedno miejsce budowania i parsowania identity głosowej; MOBILE bez żywego urządzenia = „brak celu dzwonienia”, 409 `NO_DIAL_TARGET`; CR 3,5/5 → re-review 4/5; nowy BE-416 ⬜ — rekord kampanii po przerwaniu połączenia bez celu; powiązane FE-210 ⬜); BE-414 ✅ 2026-12-25 (własny limit żądań publicznego `tenants-by-email`: nginx 5 r/s burst 10 z 429 tylko tam oraz limiter backendowy `TenantLookupRateLimiter` 200/IP i 10/e-mail na 15 min; pozostałości FE-209, BE-415); BE-406 ✅ 2026-12-25 (okno tolerancji 60 s przy rotacji refresh tokenu po zgubionej odpowiedzi, migracja V173, metryka `auth.refresh.grace.hit`); BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010, ✅ 2026-12-25); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -14684,8 +14684,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23), BE-352 ✅ (2026-12-24; wymaganie O1)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-356, BE-362, MOB-011
+**Status:** ✅ Zrobione (2026-12-27; założony 2026-12-12; gałąź `feature/epic36-voice-address-resolver`; CR 3,5/5 → poprawki M1–M3 → re-review 4/5 bez must-fix, S1 i S3 poprawione, `CR-BACKEND.md`)
+**Blokuje:** BE-356, BE-362, MOB-011; powiązane: BE-416 ⬜, BE-358, FE-210 ⬜
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14693,21 +14693,32 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** Wszystkie miejsca w adapterze Twilio (dial, transfer, TwiML `<Client>`, `UUID.fromString` po prefiksie) przez resolver: `WEB` → `agent-{userId}`, `MOBILE` → identity aktywnego urządzenia. Bez zmiany zachowania ścieżki web.
 
 **Kryteria akceptacji:**
-- [ ] Grep po `client:` / `agent-` w adapterze i w `TwilioVoiceController` (identity web) nie znajduje budowania poza resolverem
-- [ ] Parsowanie obu formatów zwraca ten sam `userId`
-- [ ] Adres `MOBILE` budowany tylko dla urządzenia żywego w bazie (`MobileDeviceService.findActiveDevice`), nigdy na podstawie samej rejestracji identity w Twilio (decyzja O1 z BE-352 ✅: token Voice 3600 s nie jest odwoływalny); test: unieważnione urządzenie z ważnym jeszcze tokenem nie dostaje połączenia
-- [ ] Testy adaptera dla WEB przechodzą bez zmian asercji
-- [ ] Parsowanie `userId` z identity `MOBILE` (`agent_<userId bez myślników>_<8 znaków instalacji>`, format ADR-18 wymuszany CHECK-iem `^[A-Za-z0-9_]{1,121}$` w `agent_mobile_device.voice_identity`; odtworzenie UUID z 32 znaków hex); nieprawidłowy format → jawny błąd, nie wyjątek z `UUID.fromString`
-- [ ] Agent z `voice_endpoint=MOBILE` bez żywego urządzenia (unieważnione/wygasłe): zdefiniowany fallback (adres `WEB` albo brak celu dzwonienia, zgodnie z BE-350/BE-358) i test
+- [x] Grep po `client:` / `agent-` w adapterze i w `TwilioVoiceController` (identity web) nie znajduje budowania poza resolverem
+- [x] Parsowanie obu formatów zwraca ten sam `userId`
+- [x] Adres `MOBILE` budowany tylko dla urządzenia żywego w bazie (`MobileDeviceService.findActiveDevice`), nigdy na podstawie samej rejestracji identity w Twilio (decyzja O1 z BE-352 ✅: token Voice 3600 s nie jest odwoływalny); test: unieważnione urządzenie z ważnym jeszcze tokenem nie dostaje połączenia
+- [x] Testy adaptera dla WEB przechodzą bez zmian asercji
+- [x] Parsowanie `userId` z identity `MOBILE` (`agent_<userId bez myślników>_<8 znaków instalacji>`, format ADR-18 wymuszany CHECK-iem `^[A-Za-z0-9_]{1,121}$` w `agent_mobile_device.voice_identity`; odtworzenie UUID z 32 znaków hex); nieprawidłowy format → jawny błąd, nie wyjątek z `UUID.fromString`
+- [x] Agent z `voice_endpoint=MOBILE` bez żywego urządzenia (unieważnione/wygasłe): zdefiniowany fallback (adres `WEB` albo brak celu dzwonienia, zgodnie z BE-350/BE-358) i test — **decyzja właściciela 2026-12-27: brak celu dzwonienia** (zob. „Wynik”)
 
 **Przekazane z BE-350 ✅ (2026-12-23):**
-- [ ] Iteracja po urządzeniach przez `MobileDeviceService.findLiveDevices(tenant, afterDeviceId, limit ≤ 1000)` (stronicowanie keyset); `findActiveDevice` wołane tylko dla agentów z `voice_endpoint=MOBILE`
-- [ ] Agent `MOBILE` bez żywego urządzenia: test fallbacku (rozszerza kryterium powyżej)
-- [ ] Uwaga z MOB-026 (2026-12-24): dwa telefony zarejestrowane na jednej identity dzwonią oba (potwierdzone na S24 i Redmi, gdy oba były na `agent_spiketest`). Resolver zwraca zawsze identity **jednego** aktywnego urządzenia (osobna identity per urządzenie, ADR-18); test: agent z dwoma urządzeniami (jedno unieważnione lub nieaktywne) → adres dotyczy wyłącznie urządzenia aktywnego
+- [ ] ~~Iteracja po urządzeniach przez `MobileDeviceService.findLiveDevices(tenant, afterDeviceId, limit ≤ 1000)` (stronicowanie keyset)~~ — przeniesione do BE-358 (w zakresie BE-355 nie ma iteracji po urządzeniach; `findLiveDevices` nieużyte); `findActiveDevice` wołane tylko dla agentów z `voice_endpoint=MOBILE` ✅
+- [x] Agent `MOBILE` bez żywego urządzenia: test braku celu dzwonienia (rozszerza kryterium powyżej)
+- [x] Uwaga z MOB-026 (2026-12-24): dwa telefony zarejestrowane na jednej identity dzwonią oba (potwierdzone na S24 i Redmi, gdy oba były na `agent_spiketest`). Resolver zwraca zawsze identity **jednego** aktywnego urządzenia (osobna identity per urządzenie, ADR-18); test: agent z dwoma urządzeniami (jedno unieważnione lub nieaktywne) → adres dotyczy wyłącznie urządzenia aktywnego
 
 **Przekazane z BE-353 ✅ (2026-12-23):** o kanale decyduje `MobileDeviceService.findActiveDevice` (żywotność), nigdy sama kolumna `voice_endpoint`. Znane ograniczenie: `RefreshTokenCleanupJob`, wygaśnięcie TTL i zmiana klucza JWT nic nie zapisują, więc kolumna może zostać `MOBILE` do najbliższego `findActiveDevice`/GET.
 
 **Testy:** Jednostkowe resolvera; regresja testów telefonii.
+
+**Wynik (2026-12-27):**
+- `AgentVoiceAddressResolver` (`domain/mobiledevice`) i `AgentVoiceAddress`: jedyne miejsce budowania i parsowania identity. `WEB` → `agent-{userId}`; `MOBILE` → `voice_identity` jedynego aktywnego urządzenia z `MobileDeviceService.findActiveDevice` (nigdy według rejestracji w Twilio, O1). `findLiveDevices` nieużyte: kryterium „Iteracja po urządzeniach” przeniesione do BE-358.
+- **Decyzja właściciela 2026-12-27:** agent `MOBILE` bez żywego urządzenia = „brak celu dzwonienia”, bez fallbacku na WEB dla tej próby. Po nieudanej próbie best-effort naprawa kolumny na `WEB` przez `AgentVoiceEndpointService.get`, więc następna próba idzie na web.
+- `answerCall` i transfer (BLIND i ATTENDED) bez celu → 409 `ProblemDetail` z kodem `NO_DIAL_TARGET`, bez zmiany stanu (kontakt zostaje `ASSIGNED`, `ContactAssignmentMonitor` zwraca go do kolejki po ok. 45 s). ATTENDED bez celu: wcześniej 404, teraz 409. Webhook OUTBOUND `in-progress` bez celu lub z błędem resolvera → kontakt `ERROR` i rozłączenie nogi klienta (bez 500 do Twilio).
+- Resolver jest wymagany (brak beana → `IllegalStateException`); `FullApplicationContextStartupTest` sprawdza wpięcie.
+- Testy: `AgentVoiceAddressResolverTest`, `AgentVoiceAddressResolverIntegrationTest` (prawdziwa baza, rola bez `BYPASSRLS`: martwa rodzina refresh, unieważnione urządzenie z kolumną `MOBILE`, dwa urządzenia, wyłączona flaga tenanta, naprawa na `WEB`), `TwilioAdapterNoDialTargetTest`, nowa grupa w `TwilioTelephonyAdapterTest`, 409 w `AgentCallControllerAccessMvcTest`; 222 celowane testy zielone; pełny `mvn verify`: BUILD SUCCESS (6842 testy, 0 błędów, 2 pominięte; 2026-12-27).
+- **Znane ograniczenie:** routing (`RoutingServiceImpl`) nie zna jeszcze kanału głosowego, więc może przydzielić kontakt agentowi `MOBILE` bez urządzenia; `answerCall` go odrzuca (409), a kolumna jest naprawiana na `WEB`. Pomijanie takiego agenta przy wyborze kandydata: BE-358.
+- **Przekazane dalej:** BE-356 (adres z resolvera), BE-358 (iteracja i routing), BE-416 ⬜ (kampanie po przerwaniu bez celu), FE-210 ⬜ (web: błąd transferu traktowany jak sukces; wykryte w review), MOB-011.
+
+**Zależności po realizacji:** `Zależy od` BE-350 ✅, BE-353 ✅, BE-352 ✅; `Blokuje` BE-356, BE-362, MOB-011; powiązane BE-416, FE-210.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -14741,6 +14752,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Odrzucenie (`busy`) i brak odpowiedzi (`no-answer`) są rozróżnione w modelu próby (wsparcie dla BE-357)
 - [ ] Noga agenta tworzona wyłącznie na identity aktywnego urządzenia z `AgentVoiceAddressResolver` (BE-355); inne zarejestrowane urządzenie tego agenta nie dostaje zaproszenia (MOB-026: jedna identity na dwóch telefonach = dzwonią oba). Przegląd po MOB-026: semantyka callbacków bez zmian (czasy do dzwonka na S24 1,1–2,6 s, na Redmi do ok. 3 s, w trybie ograniczonym HyperOS ok. 6 s do pełnego ekranu: `EPIC-36-PLAN.md` §19.7)
 
+**Przekazane z BE-355 ✅ (2026-12-27):** dial i transfer biorą adres z resolvera (`AgentVoiceAddressResolver.resolve` → `Optional`, `NoDialTargetException` przy braku celu). Ścieżka przerwania bez celu nie publikuje jeszcze jawnego zdarzenia do interfejsu agenta; rozważyć jawny komunikat dla UI agenta.
+
 **Testy:** Integracyjne na `MockTelephonyAdapter`: ring→answer, klient rozłącza w trakcie dzwonienia, podwójne odebranie, anulowanie tuż po odebraniu.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
@@ -14754,7 +14767,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-356
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-362, MOB-011, BE-372, BE-400
+**Blokuje:** BE-362, MOB-011, BE-372, BE-400; powiązane: BE-416 ⬜ (ta sama logika braku odbioru i odrzucenia po stronie kampanii; realizować razem)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14767,6 +14780,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Wyścig `answered` vs timeout kończy się jednym spójnym stanem
 - [ ] Brak odpowiedzi przy włączonym DND, po „Wymuś zatrzymanie” i przy braku sieci daje ten sam skutek (kontakt do innego agenta, agent `BREAK` z powodem), a nie pętlę ponownego dzwonienia do tego samego telefonu
 - [ ] Metryki bez danych osobowych
+
+**Powiązane z BE-355 ✅ (2026-12-27):** BE-416 ⬜ — kampanie: rekord `campaign_contact` po przerwaniu połączenia bez celu dzwonienia wraca do ponownej próby; ta sama logika braku odbioru i odrzucenia, realizować razem z tym ticketem.
 
 **Testy:** Integracyjne wyścigów; jednostkowe monitora.
 
@@ -14807,6 +14822,10 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Przekazane z BE-353 ✅ (2026-12-23):** obecność i routing opierać na `MobileDeviceService.findActiveDevice` (żywotność), nigdy na samej kolumnie `voice_endpoint`. Znane ograniczenie: `RefreshTokenCleanupJob`, wygaśnięcie TTL i zmiana klucza JWT nic nie zapisują, więc kolumna może być nieaktualna do najbliższego `findActiveDevice`/GET.
 
 **Testy:** Jednostkowe i integracyjne sweepera i routingu ze sterowanym zegarem.
+
+**Przekazane z BE-355 ✅ (2026-12-27):**
+- [ ] Iteracja po urządzeniach przez `MobileDeviceService.findLiveDevices(tenant, afterDeviceId, limit ≤ 1000)` (stronicowanie keyset), jeśli routing jej potrzebuje; `findLiveDevices` nie jest używane w BE-355
+- [ ] Pomijanie agenta bez celu dzwonienia (`voice_endpoint=MOBILE` bez żywego urządzenia) już przy wyborze kandydata: `RoutingServiceImpl` nie zna jeszcze kanału głosowego, więc dziś może przydzielić kontakt takiemu agentowi; `answerCall` odrzuca go z 409 `NO_DIAL_TARGET`, kolumna jest naprawiana na `WEB`, a kontakt wraca do kolejki przez `ContactAssignmentMonitor` po ok. 45 s
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -17726,3 +17745,31 @@ Znany przypadek poza zakresem blokady: jeśli anonimizacja skończy się przed `
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; `DEPLOYMENT.md` zaktualizowany.
 
 **Zależności:** `Zależy od` BE-414 ✅, BE-354 ✅; `Blokuje` brak.
+
+---
+
+### BE-416 – Kampanie: rekord kampanii po przerwaniu połączenia bez celu dzwonienia wraca do ponownej próby
+
+**Typ:** Bug / niezawodność
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-355 ✅; realizować razem z BE-357 (ta sama logika braku odbioru i odrzucenia)
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z review BE-355; zatwierdzony przez właściciela 2026-12-27)
+**Blokuje:** brak; powiązane: BE-357, BE-355 ✅
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W2
+**Agent:** `backend-dev-expert`
+
+**Opis:** `abortOutboundWithoutDialTarget` (`TwilioTelephonyAdapter`, dodane w BE-355) ustawia tylko `contact` na `ERROR` i rozłącza klienta. Rekord `campaign_contact` nie jest aktualizowany, a dialer traktuje `ERROR` jako trwały błąd bez ponowienia, więc klient, który odebrał, nie dostaje ponownej próby, choć przyczyna (agent bez żywego telefonu) jest przejściowa.
+
+**Kryteria akceptacji:**
+- [ ] Rekord kampanii po takim przerwaniu dostaje status pozwalający ponowić, zgodnie z regułami prób kampanii (np. jak „nie dodzwoniono się”); licznik prób zgodny z regułami (decyzja przy implementacji, opisana w „Wynik”)
+- [ ] Agent nie zostaje `BUSY`/`RESERVED`; blokada agenta w dialerze zwolniona (test)
+- [ ] Połączenia ręczne (nie z kampanii) bez zmian: kontakt `ERROR`
+- [ ] Testy jednostkowe i integracyjne dialera
+
+**Testy:** Jednostkowe i integracyjne dialera (prawdziwa baza, rola bez `BYPASSRLS`); celowane klasy telefonii i kampanii.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+**Zależności:** `Zależy od` BE-355 ✅; realizować razem z BE-357; `Blokuje` brak.

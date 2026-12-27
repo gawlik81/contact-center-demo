@@ -109,7 +109,7 @@ public interface TelephonyEventPublisher {
      * @param originatingAgentId  UUID agenta inicjującego konsultację
      * @param originalContactId   UUID oryginalnego kontaktu (klienta)
      * @param from                numer dzwoniącego (numer klienta)
-     * @param to                  cel drugiej nogi (numer E.164 lub "client:agent-{uuid}")
+     * @param to                  cel drugiej nogi (numer E.164 lub cel Twilio Client z AgentVoiceAddressResolver)
      * @param customerInfo        wynik CLI lookup – imię/nazwisko klienta (może być null)
      */
     void publishTransferConsult(String callId, UUID tenantId, UUID targetAgentId,

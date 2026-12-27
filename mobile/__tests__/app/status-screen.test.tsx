@@ -4,6 +4,7 @@ import { renderRouter } from 'expo-router/testing-library';
 import { AccessibilityInfo, AppState } from 'react-native';
 
 import { REFRESH_TOKEN_KEY } from '@/services/auth';
+import { INSTALLATION_ID_KEY } from '@/services/mobile-device';
 import i18n from '@/shared/i18n';
 
 import { resetAppSession } from '../support/app-session';
@@ -21,6 +22,10 @@ jest.mock('@/services/auth/session', () =>
 );
 
 const APP_DIR = 'src/app';
+const DEVICE_ID = '0b6f6c2e-4f1e-4b8e-9d0a-0000000000aa';
+const DEVICE_PUT = `PUT /api/agent/me/mobile-devices/${DEVICE_ID}`;
+const VOICE_TOKEN = 'POST /api/telephony/voice-token/mobile';
+const ENDPOINT = '/api/agent/me/voice-endpoint';
 
 let server: FakeServer;
 let live: FakeStompServer;
@@ -38,6 +43,8 @@ beforeEach(async () => {
   await act(() => i18n.changeLanguage('pl'));
   token = accessToken();
   secureStoreValues().set(REFRESH_TOKEN_KEY, 'stored-refresh');
+  // Read once per test file (the id is cached): the same for every test.
+  secureStoreValues().set(INSTALLATION_ID_KEY, DEVICE_ID);
   server.on('POST /api/auth/refresh', ok({ accessToken: token, refreshToken: refreshToken() }));
 });
 
@@ -337,6 +344,12 @@ describe('Status screen', () => {
 
   it('closes the live link in the background and reconnects and re-reads in the foreground', async () => {
     const listeners: ((state: string) => void)[] = [];
+    // The preset's AppState.addEventListener is itself a jest.fn: spyOn returns that same mock and
+    // mockRestore would strip its implementation for every later test, so put it back instead.
+    const original = AppState.addEventListener;
+    const originalImplementation = jest.isMockFunction(original)
+      ? original.getMockImplementation()
+      : undefined;
     const addListener = jest
       .spyOn(AppState, 'addEventListener')
       .mockImplementation((_type, listener) => {
@@ -363,7 +376,79 @@ describe('Status screen', () => {
         within(screen.getByTestId('connection-line')).getByText('Połączono na żywo'),
       ).toBeTruthy();
     } finally {
-      addListener.mockRestore();
+      if (originalImplementation) addListener.mockImplementation(originalImplementation);
+      else addListener.mockRestore();
     }
+  });
+});
+
+describe('Calls card (MOB-010)', () => {
+  const endpoint = (value: 'WEB' | 'MOBILE') =>
+    ok({ endpoint: value, changedAt: null, mobileDeviceAvailable: true });
+
+  beforeEach(() => {
+    server
+      .on('GET /api/users/me', ok(ME))
+      .on(DEVICE_PUT, ok({}))
+      .on(
+        VOICE_TOKEN,
+        ok({
+          token: 'voice-token',
+          identity: 'a',
+          ttlSeconds: 3600,
+          expiresAt: '2027-01-01T00:00:00Z',
+        }),
+      );
+  });
+
+  it('calls in the browser: says so, and "take calls on this device" moves them here', async () => {
+    server.on(`GET ${ENDPOINT}`, endpoint('WEB')).once(`PUT ${ENDPOINT}`, endpoint('MOBILE'));
+    await openStatus();
+
+    const card = await screen.findByTestId('voice-channel');
+    expect(within(card).getByRole('header', { name: 'Rozmowy' })).toBeOnTheScreen();
+    expect(
+      within(card).getByText('Rozmowy trafiają teraz do aplikacji w przeglądarce.'),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(within(card).getByRole('button', { name: 'Odbieraj na tym urządzeniu' }));
+    await settle();
+
+    expect(server.json(server.calls(`PUT ${ENDPOINT}`)[0]!)).toEqual({ endpoint: 'MOBILE' });
+    expect(within(card).getByText('Rozmowy trafiają na ten telefon.')).toBeOnTheScreen();
+    expect(within(card).getByRole('button', { name: 'Odbieraj w przeglądarce' })).toBeOnTheScreen();
+  });
+
+  it('push not set up in the organization: an instruction and a retry, no loop', async () => {
+    server
+      .on(`GET ${ENDPOINT}`, endpoint('WEB'))
+      .once(VOICE_TOKEN, problem(409, { code: 'PUSH_NOT_CONFIGURED' }));
+    await openStatus();
+
+    const notice = await screen.findByTestId('voice-problem');
+    expect(notice).toHaveTextContent(/nie skonfigurowano powiadomień o połączeniach/);
+    expect(server.calls(VOICE_TOKEN)).toHaveLength(1);
+
+    await fireEvent.press(screen.getByTestId('voice-retry'));
+    await settle();
+    expect(server.calls(VOICE_TOKEN)).toHaveLength(2);
+    expect(
+      await screen.findByText('Rozmowy trafiają teraz do aplikacji w przeglądarce.'),
+    ).toBeOnTheScreen();
+  });
+
+  it('a call in progress keeps the channel and says why', async () => {
+    server
+      .on(`GET ${ENDPOINT}`, endpoint('MOBILE'))
+      .once(`PUT ${ENDPOINT}`, problem(409, { code: 'CALL_IN_PROGRESS' }));
+    await openStatus();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Odbieraj w przeglądarce' }));
+    await settle();
+
+    expect(screen.getByTestId('voice-switch-error')).toHaveTextContent(
+      'Trwa rozmowa. Miejsce odbierania rozmów zmienisz po jej zakończeniu.',
+    );
+    expect(screen.getByText('Rozmowy trafiają na ten telefon.')).toBeOnTheScreen();
   });
 });

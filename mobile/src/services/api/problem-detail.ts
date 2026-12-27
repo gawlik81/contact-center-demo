@@ -33,6 +33,8 @@ export const ProblemCode = {
   MOBILE_DEVICE_SESSION_MISMATCH: 'MOBILE_DEVICE_SESSION_MISMATCH',
   /** 403: the tenant switched the mobile app off; no registration loop (BE-352). */
   MOBILE_APP_DISABLED: 'MOBILE_APP_DISABLED',
+  /** 403 of device registration: the account is not an active agent of the tenant (BE-407). */
+  MOBILE_ROLE_NOT_ALLOWED: 'MOBILE_ROLE_NOT_ALLOWED',
   /** 409: no push credential for the tenant's Twilio account (BE-351). */
   PUSH_NOT_CONFIGURED: 'PUSH_NOT_CONFIGURED',
   /** 502: push credential provisioning failed; retry with backoff (BE-351). */

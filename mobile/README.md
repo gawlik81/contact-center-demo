@@ -3,18 +3,22 @@
 React Native + Expo (development build, bez Expo Go i bez `expo-dev-client`), TypeScript, expo-router.
 Plan: `EPIC-36-PLAN.md` (§6, §19), zadania: `TASKS-MOBILE.md`. Własny `package.json` i lockfile (bez workspaces).
 
-| Składnik                          | Wersja                                                   | Dlaczego                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Expo / React Native / React       | 58.1.5 / 0.88.2 / 19.3.0                                 | decyzja właściciela 2026-12-24; SDK Twilio 1.9.0 ma zweryfikowany build z Expo 52–58 (README paczki); Expo 59 / RN 0.89 psuje build SDK Twilio na Androidzie                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| compileSdk / targetSdk / minSdk   | 37 / 36 / 24                                             | compileSdk domyślny dla RN 0.88; targetSdk 36 jak w spike'u (zmiany Androida 17 dotyczą dopiero 37); minSdk 24 wymaga SDK Twilio                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `@react-native-community/netinfo` | 12.0.1 (`npx expo install`, wersja dla Expo 58)          | MOB-007: powrót sieci = połączenie na żywo i odczyt statusu od razu; bez sieci aplikacja czeka spokojnie zamiast ponawiać. **Moduł natywny: zmiana wymaga nowego buildu APK** (sam bundle JS nie wystarczy). Używany tylko stan sieci z systemu (`isConnected`): bez sond osiągalności do zewnętrznego adresu (`reachabilityShouldRun: false`) i bez SSID Wi‑Fi. Manifest paczki dodaje `ACCESS_NETWORK_STATE` (zostaje) i `ACCESS_WIFI_STATE`. To drugie usuwa `blockedPermissions` w `app.config.ts`: aplikacja nie czyta szczegółów Wi‑Fi, a biblioteka sprawdza uprawnienie przed każdym użyciem |
-| `@twilio/voice-react-native-sdk`  | jeszcze nie ma (MOB-010: 1.9.x, dokładna wersja, ADR-16) | do tego czasu `MockVoiceClient`. Spike W0 testował dzwonienie na Expo 57: po podpięciu SDK w MOB-010 powtórzyć na Expo 58 podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na S24 i Redmi                                                                                                                                                                                                                                                                                                                                                                               |
+| Składnik                          | Wersja                                          | Dlaczego                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Expo / React Native / React       | 58.1.5 / 0.88.2 / 19.3.0                        | decyzja właściciela 2026-12-24; SDK Twilio 1.9.0 ma zweryfikowany build z Expo 52–58 (README paczki); Expo 59 / RN 0.89 psuje build SDK Twilio na Androidzie                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| compileSdk / targetSdk / minSdk   | 37 / 36 / 24                                    | compileSdk domyślny dla RN 0.88; targetSdk 36 jak w spike'u (zmiany Androida 17 dotyczą dopiero 37); minSdk 24 wymaga SDK Twilio                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `@react-native-community/netinfo` | 12.0.1 (`npx expo install`, wersja dla Expo 58) | MOB-007: powrót sieci = połączenie na żywo i odczyt statusu od razu; bez sieci aplikacja czeka spokojnie zamiast ponawiać. **Moduł natywny: zmiana wymaga nowego buildu APK** (sam bundle JS nie wystarczy). Używany tylko stan sieci z systemu (`isConnected`): bez sond osiągalności do zewnętrznego adresu (`reachabilityShouldRun: false`) i bez SSID Wi‑Fi. Manifest paczki dodaje `ACCESS_NETWORK_STATE` (zostaje) i `ACCESS_WIFI_STATE`. To drugie usuwa `blockedPermissions` w `app.config.ts`: aplikacja nie czyta szczegółów Wi‑Fi, a biblioteka sprawdza uprawnienie przed każdym użyciem |
+| `@twilio/voice-react-native-sdk`  | 1.9.0 (dokładnie, bez `^`; ADR-16)              | MOB-010: rejestracja Voice, przychodzące zaproszenia. Pierwszy build z Expo 58 / RN 0.88.2 przeszedł 2026-12-26 (compileSdk 37, New Architecture, bez `pickFirst` dla `libc++_shared.so`). **Moduł natywny: zmiana wymaga nowego buildu APK.** Config plugin paczki z `launcherPermissionPrompt: false` (uprawnienia prosi aplikacja) i domyślnym `launcherWindowFlags` (zawężenie ekranu blokady: MOB-024). Podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na Expo 58, na S24 i Redmi, przeniesiono do MOB-011 (wymaga ring-first, BE-355…358)                                                        |
 
 **Wybór daty i godziny:** `@react-native-community/datetimepicker` 9.2.1 (`npx expo install`, wersja dla Expo 58),
 MOB-009: termin oddzwonienia w natywnych oknach daty i godziny Androida (decyzja właściciela 2026-12-25), tylko API
 imperatywne `DateTimePickerAndroid`. **Moduł natywny: zmiana wymaga nowego buildu APK.** Bez config pluginu (plugin
 paczki ustawia tylko opcjonalne kolory motywu Androida) i bez zależności od Reanimated / Gesture Handler. W Jest moduł
 zastępuje mock w `jest.setup.ts`.
+
+**Identyfikator instalacji:** `expo-crypto` ~58.0.9 (`npx expo install`), MOB-010: `randomUUID()` dla
+`installationId` urządzenia. **Moduł natywny: zmiana wymaga nowego buildu APK.** W Jest zastępuje go mock w
+`jest.setup.ts` (jak SDK Twilio: testy nie wołają Twilio ani Firebase).
 
 **Moduły natywne wyłączone z autolinkingu** (`package.json` → `expo.autolinking.exclude`): `react-native-reanimated`,
 `react-native-worklets`, `react-native-gesture-handler`. Instalują się tylko jako peery `react-native-drawer-layout`
@@ -152,8 +156,16 @@ kosztem dłuższej kompilacji natywnej (CMake dla obu ABI). Gdy czas buildu zacz
 dostać osobny build tylko x86_64.
 
 **Artefakt APK debug:** wariant development (API `http://localhost:8080`), klucz debug, bez sekretów. Repozytorium
-jest publiczne, więc artefakt może pobrać każdy zalogowany użytkownik GitHub: stąd krótka retencja. **Od MOB-010**
-APK zawiera wartości z `google-services.json`; wtedy trzeba ponownie zdecydować o publikacji tego artefaktu.
+jest publiczne, więc artefakt może pobrać każdy zalogowany użytkownik GitHub: stąd krótka retencja.
+
+**Firebase w CI (MOB-010, decyzja właściciela 2026-12-26):** prawdziwy `google-services.json` nigdy nie trafia do
+repozytorium, CI ani artefaktów. Joby buildu (`ci.yml` i `mobile-release.yml`) zapisują przed buildem fikcyjny plik
+(`scripts/write-placeholder-google-services.sh`, do `$RUNNER_TEMP`, poza repozytorium) z wymyślonymi identyfikatorami
+i kluczem oraz klientami dla `com.kmncontactcenter.agent.dev`, `.staging` i produkcji. **W APK z CI push (FCM) nie
+działa, więc nie ma przychodzących połączeń**: aplikacja startuje, logowanie i status działają, a karta „Rozmowy”
+pokaże błąd rejestracji Voice. APK do testów dzwonienia buduje się lokalnie z prawdziwym plikiem (niżej). Do MOB-020
+artefakt `mobile-release.yml` ma w nazwie sufiks `-no-push`, a podsumowanie joba mówi, że nie odbiera połączeń
+(decyzja właściciela 2026-12-26), także przy podpisie kluczem uploadu.
 
 **Build release:** osobny, ręczny workflow `.github/workflows/mobile-release.yml` (Actions → „Mobile release build” →
 Run workflow: wariant `staging`/`production` i `https://` origin API). Buduje APK i AAB release, sprawdza podpis
@@ -168,7 +180,7 @@ APK i AAB release są na razie **tylko arm64-v8a** (bez `CC_ANDROID_ARCHS`, domy
 | `ANDROID_UPLOAD_KEY_PASSWORD`      | hasło klucza                            | `CC_UPLOAD_KEY_PASSWORD`   |
 
 Bez tych sekretów (stan 2026-12-24, decyzja właściciela) build release jest podpisany kluczem debug i oznaczony jako
-**testowy**: nazwa artefaktu kończy się na `-TEST-debug-signed`, a podsumowanie joba ma ostrzeżenie. Taki build nie
+**testowy**: nazwa artefaktu kończy się na `-TEST-debug-signed-no-push`, a podsumowanie joba ma ostrzeżenie. Taki build nie
 trafia do Google Play ani do agentów. Klucz uploadu generuje właściciel przed pierwszym wydaniem (MOB-020); keystore
 nigdy nie trafia do repozytorium (`.gitignore`: `*.jks`, `*.keystore`). Ustawione tylko niektóre z czterech sekretów
 kończą workflow błędem; przy komplecie sekretów błędem kończy się też build podpisany kluczem debug.
@@ -183,6 +195,18 @@ widzą. Przed MOB-020:
 - w MOB-020 sekrety przechodzą z poziomu repozytorium do GitHub Environment (np. `android-release`) z wymaganymi
   recenzentami i ograniczeniem do gałęzi `main`, a job release dostaje `environment: android-release`.
 
+## Build z prawdziwym Firebase (MOB-010)
+
+`scripts/build-apk.sh` wymaga zmiennej `CC_GOOGLE_SERVICES_FILE` ze ścieżką do `google-services.json` **poza
+repozytorium** (np. w `~/secrets`). Bez niej, przy braku pliku, nie-JSON albo bez klienta dla budowanego pakietu build
+kończy się czytelnym błędem (`plugins/withGoogleServicesFile.js`, tylko w `expo prebuild`; Jest, ESLint i Metro pliku
+nie potrzebują). Do sprawdzenia samego buildu wystarczy plik zastępczy:
+
+```bash
+scripts/write-placeholder-google-services.sh /tmp/google-services.json   # odmawia zapisu w repozytorium
+CC_GOOGLE_SERVICES_FILE=/tmp/google-services.json CC_API_BASE_URL=http://localhost:3000 scripts/build-apk.sh Debug
+```
+
 ## Sesja i logowanie (MOB-006)
 
 - Kroki: e-mail → organizacja (gdy kilka) → hasło → wymuszona zmiana hasła i/lub kod TOTP, gdy serwer ich żąda.
@@ -193,15 +217,25 @@ widzą. Przed MOB-020:
 - Odmowa odświeżenia (tylko 401 i 403) kończy sesję: najpierw ekran logowania, potem w tle czyszczenie Keystore,
   pamięci i danych oraz wyrejestrowanie Voice (best effort). Nic nie jest już wysyłane. Każda inna odpowiedź
   (inne 4xx np. z proxy, 5xx, sieć, timeout, nieczytelne 200) sesję zachowuje (ekran „Brak połączenia z serwerem”).
-- Znane ograniczenie: gdy odpowiedź na odświeżenie zginie, a serwer zdążył obrócić token, ponowienie dostaje 401 i
-  sesja się kończy, choć rodzina tokenów (i wiązanie urządzenia) na serwerze żyje do wygaśnięcia. Backend nie ma
-  jeszcze okna tolerancji rotacji; doda je BE-406 (przed MOB-010).
-- Komunikat „aplikacja mobilna wyłączona w organizacji” aplikacja już obsługuje (403 `MOBILE_APP_DISABLED`), ale
-  przy logowaniu i rejestracji urządzenia backend jeszcze tego kodu nie wysyła. Doda go BE-407 (oraz flagę
-  `mobileAppEnabled` w `tenants-by-email`), a kryterium przechodzi do MOB-010. Wylogowanie bez sieci czyści tylko
-  telefon (akceptowane w v1); ponawianie `/logout` później to MOB-010.
-- Czas życia sesji: do MOB-010 (rejestracja urządzenia) obowiązuje webowe 7 dni. 30 dni bezczynności (BE-354)
-  dotyczy dopiero sesji związanej z aktywnym urządzeniem.
+- Odpowiedź na odświeżenie zgubiona w sieci: ponowienie ze starym tokenem w oknie tolerancji serwera (BE-406, 60 s)
+  dostaje tego samego następcę, więc sesja zostaje. Po oknie 401 kończy sesję.
+- Organizacja z wyłączoną aplikacją mobilną (BE-407, `mobileAppEnabled: false` w `tenants-by-email`) zatrzymuje
+  logowanie przed hasłem: przy jednej organizacji komunikat na kroku e-mail, przy kilku opis pod nazwą i komunikat po
+  „Dalej”. Brak pola (starszy serwer) nie blokuje. 403 `MOBILE_APP_DISABLED` i `MOBILE_ROLE_NOT_ALLOWED` z dowolnego
+  wywołania (np. `PUT` urządzenia) wylogowują raz, każdy z własnym komunikatem, bez pętli rejestracji. 403 bez `code`
+  to zwykły brak dostępu.
+- 429 przy wyszukaniu organizacji (`tenants-by-email`, nginx albo backend, BE-414): komunikat z czasem oczekiwania z
+  `Retry-After` i odliczaniem, przycisk zablokowany do końca, bez przejścia dalej i bez ponawiania. Tekst nie zależy
+  od e-maila; bez nagłówka ogólny komunikat i blokada na 30 s (`LOOKUP_DEFAULT_WAIT_MS`).
+- Wylogowanie bez sieci (MOB-010): sesja lokalna znika od razu, a refresh token trafia do kolejki „do unieważnienia”
+  w SecureStore (`cc.session.pendingRevocations`, najwyżej 3: przy przepełnieniu wypada najstarszy, nigdy najnowszy)
+  **przed** wyczyszczeniem wpisu sesji i przed próbą `/logout`, więc nie ma chwili, w której token nie jest w żadnym z
+  nich. Token sesji, który jest też w kolejce (proces ubity między tymi krokami), start unieważnia, a nie wznawia.
+  Kolejkę opróżnia start
+  aplikacji i każdy powrót sieci (`RevocationQueue`): refresh (następca zastępuje wpis przed `/logout`), potem
+  `/logout`; wpis znika po sukcesie albo po 401/403 każdego z wywołań, inne błędy go zostawiają do następnej próby.
+- Czas życia sesji: od MOB-010 rodzina refresh jest powiązana z urządzeniem (`PUT` urządzenia), więc obowiązuje
+  przesuwny TTL mobilny 30 dni bezczynności (BE-354); bez rejestracji urządzenia zostaje webowe 7 dni.
 - Wygaśnięcie access tokenu liczone jest od chwili odbioru + czas życia z tokenu (`exp - iat`), więc zły zegar
   telefonu nie psuje sesji.
 - Wybrany język też jest w SecureStore (`cc.app.language`), czytany synchronicznie przy starcie.
@@ -217,7 +251,7 @@ widzą. Przed MOB-020:
   (decyzja właściciela 2026-12-25). Zajęty i Po kontakcie ustawia system (rozmowa, wynik kontaktu w MOB-009): ekran je
   pokazuje, a trzy wybory zostają aktywne, bo serwer przyjmuje je z każdego statusu. Odmowę serwera (4xx) ekran opisuje
   osobno od błędu sieci.
-  Inaczej niż web aplikacja nigdy sama nie ustawia „Dostępny” przy starcie (przed MOB-010 telefon nie odbiera połączeń).
+  Sama nie ustawia „Dostępny” przy starcie, chyba że telefon odbiera rozmowy (MOB-010, niżej).
 - Zdarzenia `AGENT_STATUS_CHANGED` (także z web lub od supervisora) są stosowane na żywo. Starsze od pokazanego
   (`statusSince`) są pomijane. `OFFLINE` z powodem `PRESENCE_TIMEOUT` pokazuje wyjaśnienie i przycisk „Ustaw status Dostępny”.
 - Połączenie: `@stomp/stompjs` (ten sam co w web, czysty JS) na `ws(s)://<API>/ws-native` z pełnym access tokenem
@@ -228,8 +262,8 @@ widzą. Przed MOB-020:
   `WS_TOKEN_*` daje jeden refresh przez menedżera sesji. Odmowę odświeżenia obsługuje menedżer (wylogowanie MOB-006).
 - Obecność działa jak w web tylko na pierwszym planie: po czasie łaski serwera (`grace-period-ms`, dziś 90 s) w tle
   serwer ustawia `OFFLINE` (`PRESENCE_TIMEOUT`), chyba że agent ma otwartą aplikację web. Tekst na ekranie celowo nie
-  podaje liczby (wartość jest konfigurowalna po stronie serwera). Obecność telefonu bez WebSocketu
-  (`last_seen_at`) dojdzie z BE-358/MOB-010.
+  podaje liczby (wartość jest konfigurowalna po stronie serwera). Obecność urządzenia (`last_seen_at`) odświeża
+  `PUT` urządzenia przy każdym powrocie na pierwszy plan (MOB-010).
 - Origin połączenia RN wyprowadza z adresu API, więc ten adres musi być w `WEBSOCKET_ALLOWED_ORIGINS` backendu.
 - Hermes może nie mieć `TextDecoder`, którego potrzebuje stompjs. Brakujące `TextEncoder`/`TextDecoder` instaluje
   `src/services/realtime/text-codec.ts` (tylko UTF-8 i nigdy w miejsce natywnych).
@@ -255,12 +289,59 @@ widzą. Przed MOB-020:
   409 `CONTACT_ANONYMIZED` (notatkę trzeba usunąć), inny 409 czy refresh sesji go nie gubią. Rozmowa, która zniknęła
   (np. wynik zapisany w web), zostaje pokazana z wpisaną notatką do odczytu. Koniec sesji (`sessionCleanup`) czyści
   wszystko (R36-05); notatki, numery i nazwiska nie są logowane ani zapisywane na dysku.
-- Po zapisie aplikacja ustawia status **Przerwa** (`POST_DISPOSITION_STATUS`, decyzja właściciela 2026-12-25), a nie
-  Dostępny jak web, bo przed MOB-010 telefon nie odbiera połączeń, i tylko wtedy, gdy agent nadal ma status „Po
-  kontakcie” (`STATUS_BEFORE_POST_DISPOSITION`, decyzja 2026-12-26; Offline, Zajęty i status wybrany ręcznie zostają).
-  Zmiana statusu w toku jest najpierw doczekiwana. Formularz i ekran po zapisie mówią, co się stało, i prowadzą do
-  Statusu. W MOB-010 zmienić stałą na `AVAILABLE`. Aplikacja nie ustawia sama „Po kontakcie” przy przywróceniu (web
-  to robi).
+- Po zapisie aplikacja ustawia status **Dostępny**, gdy ten telefon odbiera rozmowy (kanał `MOBILE` i udana
+  rejestracja Voice, MOB-010, decyzja właściciela 2026-12-26), a w przeciwnym razie **Przerwa**
+  (`postDispositionStatus`: cel ustalany ponownie tuż przed zmianą statusu, po doczekaniu zmiany w toku; ten z chwili
+  zapisu formularz pokazuje jako pierwszy), i tylko wtedy, gdy agent nadal ma
+  status „Po kontakcie” (`STATUS_BEFORE_POST_DISPOSITION`, decyzja 2026-12-26; Offline, Zajęty i status wybrany ręcznie
+  zostają). Zmiana statusu w toku jest najpierw doczekiwana. Formularz i ekran po zapisie mówią, co się stało, i
+  prowadzą do Statusu. Aplikacja nie ustawia sama „Po kontakcie” przy przywróceniu (web to robi).
+
+## Rozmowy na telefonie (MOB-010)
+
+- Po zalogowaniu (i przy zimnym starcie) `src/features/voice/voice-registration-store.ts`: `PUT
+/api/agent/me/mobile-devices/{installationId}` (identyfikator instalacji: losowy UUID w SecureStore
+  `cc.device.installationId`, przeżywa wylogowanie, nie przeżywa usunięcia danych), potem `POST
+/api/telephony/voice-token/mobile` i `voice.register`. Token Voice żyje tylko w pamięci (`VoiceSession`) i jest
+  odnawiany 5 min przed końcem; powrót na pierwszy plan ponawia `PUT` urządzenia (`last_seen_at`, ADR-19), ale nie
+  w trakcie trwającego `PUT`, nie przez 30 s po przyjętym i nie po powrocie z systemowych okien uprawnień, o które
+  poprosiła aplikacja (wtedy tylko odczyt kanału).
+- Kody: 403 `MOBILE_DEVICE_NOT_ACTIVE` / `MOBILE_DEVICE_SESSION_MISMATCH` = jedna ponowna rejestracja urządzenia na
+  próbę i ponowienie tokenu, najwyżej 5 prób z rzędu (`DEVICE_REFUSED_LIMIT`), potem stop z komunikatem „Serwer nie
+  przyjmuje rejestracji tego telefonu” i „Spróbuj ponownie”; 422 (i 409 bez kodu przy `PUT`) = jeden refresh i ponowienie, za drugim razem lokalne
+  wylogowanie „Sesja wygasła”; `MOBILE_APP_DISABLED` / `MOBILE_ROLE_NOT_ALLOWED` = stop i wylogowanie z komunikatem;
+  409 `PUSH_*` i 404 `TWILIO_APIKEY_MISSING` = stop z instrukcją dla agenta i „Spróbuj ponownie”; 5xx (także 502
+  `PUSH_PROVISIONING_FAILED`), 429, sieć i błąd SDK = ponowienia z backoffem 2–60 s tylko na pierwszym planie, bez
+  ponownej rejestracji urządzenia.
+- Karta „Rozmowy” na zakładce Status pokazuje kanał z `GET /api/agent/me/voice-endpoint` (czytany po rejestracji, przy
+  każdym połączeniu na żywo, po `VOICE_ENDPOINT_CHANGED` i po powrocie z tła): „Odbieraj na tym urządzeniu” (najpierw
+  prośba o mikrofon i powiadomienia, bez nich nic nie jest wysyłane) albo „Odbieraj w przeglądarce”. 409
+  `CALL_IN_PROGRESS`, 409 `NO_ACTIVE_DEVICE` (urządzenie rejestrowane ponownie) i 503 mają osobne komunikaty. Brak
+  mikrofonu lub powiadomień: ostrzeżenie z „Zezwól” albo „Otwórz ustawienia” (gdy Android już nie pyta).
+- Automatyczne „Dostępny” (decyzje właściciela 2026-12-26): przy logowaniu, zimnym starcie i **każdym** powrocie na
+  pierwszy plan (2 min od wejścia), tylko ze statusu Offline, gdy telefon jest aktywnym kanałem, Voice się
+  zarejestrowało i są mikrofon oraz powiadomienia (`isReadyForCalls`; to samo decyduje o Dostępny/Przerwa po zapisie
+  wyniku). Kanał, uprawnienia i status muszą być odczytane po tym wejściu (stary odczyt sprzed tła nie wystarcza).
+  Każdy powrót na pierwszy plan uzbraja to od nowa, także po systemowym oknie uprawnień czy wyborze daty i godziny
+  (Android chowa wtedy aplikację na chwilę), więc z Offline aplikacja ustawia „Dostępny”, gdy telefon odbiera rozmowy.
+  Offline zostaje tylko wtedy, gdy agent wybrał je ręcznie w aplikacji (`AgentStatusStore.choose`), i tylko dopóki
+  ma ten status: inny ręczny wybór, nowe logowanie albo jakikolwiek inny status widziany później (web, supervisor,
+  zdarzenie) to znosi. Offline ustawione w web, przez supervisora albo przez serwer (np. po zejściu w tło, do BE-358)
+  się nie liczy. Udane „Odbieraj na tym urządzeniu” działa jak wejście, na tych samych zasadach: po logowaniu serwer
+  zawsze ustawia kanał WEB, więc dopiero przejęcie rozmów na telefon ustawia „Dostępny” (z okienkiem uprawnień i bez
+  niego). Przejęcie po ręcznie wybranym Offline nie ustawia „Dostępny”: agent wybiera status sam. „Odbieraj w przeglądarce” statusu nie zmienia.
+- Wylogowanie świadome: świeży token Voice tuż przed `voice.unregister` (z wygasłym SDK zgłasza sukces, a wiązanie
+  push zostaje, spike W0), potem `DELETE` urządzenia, także gdy `unregister` się nie udał. Odrzucony refresh: tylko
+  `unregister` ostatnim ważnym tokenem. Przed `unregister` i przed `DELETE` hak sprawdza, czy na telefonie nie
+  zaczęła się nowa sesja (szybkie wylogowanie i logowanie: to samo urządzenie i wiązanie push), a po limicie
+  `hookTimeoutMs` (17 s, ponad najgorszy przypadek haka) nie robi już nic; pierwsza rejestracja nowej sesji czeka na
+  koniec poprzedniej najwyżej 20 s. Wynik `unregister` nie jest dowodem: bez sesji (wylogowanie, odrzucony refresh,
+  niedokończone logowanie) `NoSessionInviteGuard` odrzuca każde przychodzące zaproszenie, także czekające od zimnego
+  startu. Główną ochroną jest serwer: dzwoni tylko do aktywnego urządzenia żywej sesji (ADR-18).
+- Ograniczenia: przy zimnym starcie z push telefon dzwoni natywnie, zanim JS odrzuci zaproszenie (MOB-021);
+  sprawdzanie zgody na pełnoekranowe powiadomienia (Android 14+) to MOB-023; `launcherWindowFlags` SDK zostaje
+  domyślne do MOB-024. Testy ręczne (S24/Redmi): podzbiór MOB-026, SIP 480 po wylogowaniu, odrzucony refresh, tryb
+  samolotowy przy wylogowaniu, wyłączona flaga w demo, TTL 30 dni, zmiana klucza JWT.
 
 ## Znane ryzyka zależności (`npm audit`, 2026-12-24, Expo 58)
 
@@ -271,5 +352,7 @@ aplikacji: `glob` / `minimatch` (Jest, `@expo/fingerprint`) oraz `parse5` / `jsd
 ## Sekrety
 
 Repozytorium jest publiczne. `google-services.json`, klucze (`*.p8`, `*.p12`, `*.jks`, `*.keystore`), `.env*`,
-APK/AAB oraz katalogi `android/` i `ios/` (generowane przez `expo prebuild`) są w `.gitignore`. Od MOB-010 ścieżkę
-do `google-services.json` poda zmienna środowiskowa; plik nie trafia do repozytorium.
+APK/AAB oraz katalogi `android/` i `ios/` (generowane przez `expo prebuild`) są w `.gitignore`. Ścieżkę do
+`google-services.json` podaje zmienna `CC_GOOGLE_SERVICES_FILE` (MOB-010); plik leży poza repozytorium, a CI używa
+pliku zastępczego. Tokeny Voice, JWT i FCM, numery telefonów i e-maile nie są logowane ani zapisywane (poza refresh
+tokenami w SecureStore: sesja i kolejka do unieważnienia).

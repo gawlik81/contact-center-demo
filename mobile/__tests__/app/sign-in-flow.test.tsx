@@ -8,6 +8,7 @@ import { session } from '@/services/auth/session';
 import { resetAppSession } from '../support/app-session';
 import { WARM_UP_TIMEOUT_MS, warmUpScreenModules } from '../support/warm-up';
 import i18n from '@/shared/i18n';
+import type { PublicTenant } from '@/shared/models';
 
 import { FakeServer, PROBLEMS, noContent, ok, problem } from '../support/fake-server';
 import { secureStoreValues } from '../support/secure-store';
@@ -41,7 +42,7 @@ beforeEach(async () => {
     .on('POST /api/auth/logout', noContent());
 });
 
-async function enterEmail(tenants = [TENANT], superAdminAccount = false) {
+async function enterEmail(tenants: PublicTenant[] = [TENANT], superAdminAccount = false) {
   server.once('POST /api/public/tenants-by-email', ok({ tenants, superAdminAccount }));
   await renderRouter(APP_DIR, { initialUrl: '/' });
   await fireEvent.changeText(
@@ -93,6 +94,102 @@ describe('sign-in flow', () => {
     expect(server.json(server.calls('POST /api/auth/login')[0]!)).toMatchObject({
       tenantId: OTHER.id,
     });
+  });
+
+  it('one organization with the mobile app off: stopped before the password (BE-407)', async () => {
+    await enterEmail([{ ...TENANT, mobileAppEnabled: false }]);
+
+    expect(await screen.findByTestId('sign-in-app-disabled')).toHaveTextContent(
+      'Aplikacja mobilna jest wyłączona w tej organizacji. Skontaktuj się z administratorem albo korzystaj z aplikacji w przeglądarce.',
+    );
+    expect(screen.getByTestId('sign-in-email')).toBeOnTheScreen();
+    expect(screen.queryByTestId('sign-in-password')).toBeNull();
+    expect(server.calls('POST /api/auth/login')).toHaveLength(0);
+  });
+
+  it('several organizations: one with the mobile app off says so and cannot be used', async () => {
+    server.once('POST /api/auth/login', ok(full()));
+
+    await enterEmail([
+      { ...TENANT, mobileAppEnabled: false },
+      { ...OTHER, mobileAppEnabled: true },
+    ]);
+    expect(
+      await screen.findByRole('radio', { name: `${TENANT.name}, Aplikacja mobilna wyłączona` }),
+    ).toBeOnTheScreen();
+    await fireEvent.press(
+      screen.getByRole('radio', { name: `${TENANT.name}, Aplikacja mobilna wyłączona` }),
+    );
+    await fireEvent.press(screen.getByTestId('sign-in-organization-next'));
+
+    expect(screen.getByTestId('sign-in-app-disabled')).toBeOnTheScreen();
+    expect(screen.queryByTestId('sign-in-password')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('radio', { name: OTHER.name }));
+    expect(screen.queryByTestId('sign-in-app-disabled')).toBeNull();
+    await fireEvent.press(screen.getByTestId('sign-in-organization-next'));
+    await enterPassword();
+    await findSignedInHome();
+    expect(server.json(server.calls('POST /api/auth/login')[0]!)).toMatchObject({
+      tenantId: OTHER.id,
+    });
+  });
+
+  it('429 of the organization lookup: the wait, a locked button, no step forward (BE-414)', async () => {
+    server.once(
+      'POST /api/public/tenants-by-email',
+      problem(
+        429,
+        { type: 'https://contactcenter.io/errors/rate-limit-exceeded' },
+        { 'Retry-After': '90' },
+      ),
+    );
+    await renderRouter(APP_DIR, { initialUrl: '/' });
+    await fireEvent.changeText(
+      await screen.findByTestId('sign-in-email-input'),
+      'anna@example.com',
+    );
+    await fireEvent.press(screen.getByTestId('sign-in-email-next'));
+
+    const failure = await screen.findByTestId('auth-failure');
+    expect(failure).toHaveTextContent(/^Za dużo prób wyszukania organizacji\. Odczekaj chwilę/);
+    expect(failure).toHaveTextContent(/2 minuty/);
+    expect(screen.getByTestId('auth-countdown', { includeHiddenElements: true })).toHaveTextContent(
+      '1:30',
+    );
+    await fireEvent.press(screen.getByTestId('sign-in-email-next'));
+    expect(server.calls('POST /api/public/tenants-by-email')).toHaveLength(1);
+    expect(screen.queryByTestId('sign-in-password')).toBeNull();
+    expect(screen.queryByTestId('sign-in-organization')).toBeNull();
+  });
+
+  it('429 from nginx without Retry-After: the same text for any e-mail, a 30 s lock, no retry', async () => {
+    server.on(
+      'POST /api/public/tenants-by-email',
+      () => new Response('<html>429</html>', { status: 429 }),
+    );
+    await renderRouter(APP_DIR, { initialUrl: '/' });
+    // The exact same text for both e-mails: it says nothing about whether one exists.
+    for (const email of ['anna@example.com', 'nobody@example.org']) {
+      await fireEvent.changeText(await screen.findByTestId('sign-in-email-input'), email);
+      await fireEvent.press(screen.getByTestId('sign-in-email-next'));
+      const failure = await screen.findByTestId('auth-failure');
+      expect(
+        screen.getByText(
+          'Za dużo prób wyszukania organizacji. Odczekaj chwilę i spróbuj ponownie.',
+        ),
+      ).toBeOnTheScreen();
+      expect(failure).toBeOnTheScreen();
+      // The server named no wait: a short lock of the button anyway (N12).
+      expect(
+        screen.getByTestId('auth-countdown', { includeHiddenElements: true }),
+      ).toHaveTextContent('0:30');
+      await fireEvent.press(screen.getByTestId('sign-in-email-next'));
+      await act(() => jest.advanceTimersByTime(31_000));
+    }
+    // Only the agent's presses once unlocked: nothing is retried by itself.
+    expect(server.calls('POST /api/public/tenants-by-email')).toHaveLength(2);
+    expect(screen.queryByTestId('sign-in-password')).toBeNull();
   });
 
   it('a wrong password says so, and never "session expired"', async () => {

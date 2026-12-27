@@ -16,8 +16,8 @@ import { CallbackFields } from '@/features/disposition/CallbackFields';
 import { DispositionChoices } from '@/features/disposition/DispositionChoices';
 import { callerOf, choiceLabel, formatDayTime } from '@/features/disposition/acw-format';
 import {
-  POST_DISPOSITION_STATUS,
   STATUS_BEFORE_POST_DISPOSITION,
+  postDispositionStatus,
   fieldProblems,
   type AcwEntry,
   type SaveError,
@@ -27,6 +27,8 @@ import { MAX_NOTES_LENGTH } from '@/features/disposition/disposition-codes';
 import { acw, useAcw } from '@/features/disposition/use-acw';
 import { formatDuration, formatSince } from '@/features/status/status-format';
 import { useAgentStatus } from '@/features/status/use-agent-status';
+import { useVoice } from '@/features/voice/use-voice';
+import { isReadyForCalls } from '@/features/voice/voice-registration-store';
 import { messageText } from '@/shared/i18n/api-error-message';
 import { useClock } from '@/shared/time/use-clock';
 import {
@@ -82,12 +84,17 @@ function AcwForm({ entry, now }: { entry: AcwEntry; now: number }) {
   const problems = fieldProblems(entry, now);
   const showProblems = entry.submitAttempted;
   const agentStatus = useAgentStatus().status;
-  // What a save will do to the status, as `statusAfterSave` decides it (S2).
+  // What a save will do to the status, as `statusAfterSave` decides it (S2): AVAILABLE when this
+  // phone takes the calls, else BREAK (MOB-010), and why.
+  const readyForCalls = isReadyForCalls(useVoice());
+  const target = postDispositionStatus(readyForCalls);
   const statusNote =
     agentStatus === null
       ? null
       : agentStatus === STATUS_BEFORE_POST_DISPOSITION
-        ? t('acw.save.statusNote', { status: t(`status.label.${POST_DISPOSITION_STATUS}`) })
+        ? t(readyForCalls ? 'acw.save.statusNoteReady' : 'acw.save.statusNoteNotReady', {
+            status: t(`status.label.${target}`),
+          })
         : t('acw.save.statusNoteKeep', { status: t(`status.label.${agentStatus}`) });
   const saveError = saveErrorText(t, entry.error);
   const fixFields =
@@ -269,11 +276,11 @@ const FAILED_TEXT = {
   disposition: 'acw.save.failed',
 } as const;
 
-/** Saved: what happened, what the status is now, and the way to change it (MOB-010: AVAILABLE). */
+/** Saved: what happened, what the status is now, and the way to change it. */
 function SavedView({ contactId, saved }: { contactId: string; saved: SavedAcw }) {
   const { t, i18n } = useTranslation();
   const colors = useThemeColors();
-  const status = t(`status.label.${POST_DISPOSITION_STATUS}`);
+  const status = t(`status.label.${saved.targetStatus}`);
   const current = saved.agentStatus ? t(`status.label.${saved.agentStatus}`) : null;
   const title = t('acw.saved.title');
   useEffect(() => {

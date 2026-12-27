@@ -4,8 +4,10 @@ import type { AppStateSource } from '@/services/realtime';
 import {
   AcwStore,
   EVENT_REFRESH_DELAY_MS,
-  POST_DISPOSITION_STATUS,
+  POST_DISPOSITION_STATUS_NOT_READY,
+  POST_DISPOSITION_STATUS_READY,
   STATUS_BEFORE_POST_DISPOSITION,
+  postDispositionStatus,
   fieldProblems,
 } from '@/features/disposition/acw-store';
 import { AgentStatusStore } from '@/features/status/agent-status-store';
@@ -60,6 +62,8 @@ let meStatus: AgentStatus;
 /** What `GET /api/contacts/{id}/related` answers (callbacks scheduled from the contact). */
 let related: unknown[];
 let store: AcwStore;
+/** The phone is the active voice channel and registered (MOB-010). */
+let readyForCalls: boolean;
 /** What `active-contacts` answers right now (FakeServer routes keep their first standing answer). */
 let listed: unknown[];
 
@@ -93,6 +97,7 @@ async function storeWithForm() {
 const entry = () => store.entry(CONTACT_ID);
 
 beforeEach(() => {
+  readyForCalls = false;
   jest.useFakeTimers({ now: NOW });
   server = new FakeServer();
   listed = [activeContact()];
@@ -137,6 +142,7 @@ beforeEach(() => {
     realtime,
     appState,
     agentStatus: statusStore,
+    readyForCalls: () => readyForCalls,
   });
 });
 
@@ -336,7 +342,7 @@ describe('note', () => {
 });
 
 describe('saving', () => {
-  it('sends the code and the note, then sets BREAK (MOB-010: AVAILABLE like web)', async () => {
+  it('sends the code and the note, then sets BREAK while calls do not come to this phone', async () => {
     await storeWithForm();
     server.on(dispositionRoute(), ok({}));
     store.setCode(CONTACT_ID, 'NOT_NOW');
@@ -348,7 +354,7 @@ describe('saving', () => {
       dispositionCode: 'NOT_NOW',
       notes: 'Prosi o kontakt w styczniu',
     });
-    expect(POST_DISPOSITION_STATUS).toBe('BREAK');
+    expect(POST_DISPOSITION_STATUS_NOT_READY).toBe('BREAK');
     expect(STATUS_BEFORE_POST_DISPOSITION).toBe('AFTER_CONTACT');
     expect(server.calls(STATUS_PATCH).map((r) => server.json(r))).toEqual([{ status: 'BREAK' }]);
     expect(statusStore.getSnapshot().status).toBe('BREAK');
@@ -358,12 +364,93 @@ describe('saving', () => {
       callbackAt: null,
       callbackEarlier: false,
       status: 'set',
+      targetStatus: 'BREAK',
       agentStatus: 'BREAK',
     });
     // A read that still lists the saved contact (sent before the save) does not bring it back.
     store.refresh();
     await flush();
     expect(store.getSnapshot().entries).toEqual([]);
+  });
+
+  it('sets AVAILABLE instead when this phone takes the calls (MOB-010, owner 2026-12-26)', async () => {
+    readyForCalls = true;
+    await storeWithForm();
+    server.on(dispositionRoute(), ok({}));
+    server.on(STATUS_PATCH, ok({ status: 'AVAILABLE', statusSince: '2026-12-25T09:12:00Z' }));
+    store.setCode(CONTACT_ID, 'NOT_NOW');
+
+    await store.save(CONTACT_ID);
+
+    expect(POST_DISPOSITION_STATUS_READY).toBe('AVAILABLE');
+    expect(server.calls(STATUS_PATCH).map((r) => server.json(r))).toEqual([
+      { status: 'AVAILABLE' },
+    ]);
+    expect(store.getSnapshot().saved[CONTACT_ID]).toMatchObject({
+      status: 'set',
+      targetStatus: 'AVAILABLE',
+      agentStatus: 'AVAILABLE',
+    });
+  });
+
+  it('maps "ready for calls" to the target status', () => {
+    expect(postDispositionStatus(true)).toBe('AVAILABLE');
+    expect(postDispositionStatus(false)).toBe('BREAK');
+    readyForCalls = true;
+    expect(store.postDispositionStatus()).toBe('AVAILABLE');
+    readyForCalls = false;
+    expect(store.postDispositionStatus()).toBe('BREAK');
+  });
+
+  it('decides the target right before the change, not at the save (ready, then not, S3)', async () => {
+    readyForCalls = true;
+    await storeWithForm();
+    server.on(dispositionRoute(), ok({}));
+    let release: (response: Response) => void = () => undefined;
+    server.once(STATUS_PATCH, () => new Promise<Response>((resolve) => (release = resolve)));
+    void statusStore.change('AVAILABLE');
+    store.setCode(CONTACT_ID, 'NOT_NOW');
+
+    const saving = store.save(CONTACT_ID);
+    await flush();
+    expect(store.getSnapshot().saved[CONTACT_ID]).toMatchObject({
+      status: 'changing',
+      targetStatus: 'AVAILABLE',
+    });
+    // While the save waits for the change in flight, calls stop coming to this phone (e.g. the
+    // microphone was taken away or the agent switched to web).
+    readyForCalls = false;
+    release(problem(503)());
+    await saving;
+
+    expect(server.calls(STATUS_PATCH).map((r) => server.json(r))).toEqual([
+      { status: 'AVAILABLE' },
+      { status: 'BREAK' },
+    ]);
+    expect(store.getSnapshot().saved[CONTACT_ID]).toMatchObject({
+      status: 'set',
+      targetStatus: 'BREAK',
+      agentStatus: 'BREAK',
+    });
+  });
+
+  it('AVAILABLE also only from After contact: another status stays', async () => {
+    readyForCalls = true;
+    meStatus = 'BUSY';
+    for (const listener of connectListeners) listener();
+    await flush();
+    await storeWithForm();
+    server.on(dispositionRoute(), ok({}));
+    store.setCode(CONTACT_ID, 'NOT_NOW');
+
+    await store.save(CONTACT_ID);
+
+    expect(server.calls(STATUS_PATCH)).toHaveLength(0);
+    expect(store.getSnapshot().saved[CONTACT_ID]).toMatchObject({
+      status: 'unchanged',
+      targetStatus: 'AVAILABLE',
+      agentStatus: 'BUSY',
+    });
   });
 
   it('a failed status change is reported, the disposition stays saved', async () => {
@@ -376,6 +463,7 @@ describe('saving', () => {
       callbackAt: null,
       callbackEarlier: false,
       status: 'failed',
+      targetStatus: 'BREAK',
       agentStatus: 'AFTER_CONTACT',
     });
   });
@@ -479,6 +567,7 @@ describe('status after the save (S2: Break only from After contact)', () => {
         callbackAt: null,
         callbackEarlier: false,
         status: 'unchanged',
+        targetStatus: 'BREAK',
         agentStatus: status,
       });
       expect(server.calls(STATUS_PATCH)).toHaveLength(0);

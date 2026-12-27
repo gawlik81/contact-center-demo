@@ -11,6 +11,14 @@ name: Mobile release build
 # move to a GitHub Environment (e.g. android-release) with required reviewers.
 #
 # ABIs: CC_ANDROID_ARCHS is not set, so the APK and AAB are arm64-v8a only (app-variant.js).
+#
+# Firebase (MOB-010, owner decision 2026-12-26): the real google-services.json never enters the
+# repository, CI or CI artifacts. This workflow builds with a fictitious placeholder
+# (scripts/write-placeholder-google-services.sh), so push and incoming calls do NOT work in its
+# APK / AAB: it checks the release build and its signature only. Until MOB-020 every artifact name
+# ends in "-no-push" and the job summary says it receives no calls (owner decision 2026-12-26),
+# so even an upload-signed build is never taken for a release. A build for agents gets the real
+# file outside CI (MOB-020 decides how).
 
 on:
   workflow_dispatch:
@@ -103,6 +111,12 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.keystore"
           echo "CC_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
 
+      - name: Write placeholder google-services.json
+        working-directory: mobile
+        run: |
+          bash scripts/write-placeholder-google-services.sh "$RUNNER_TEMP/google-services.json"
+          echo "CC_GOOGLE_SERVICES_FILE=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+
       - name: Build release APK and AAB
         working-directory: mobile
         env:
@@ -142,7 +156,8 @@ jobs:
             label="TEST-debug-signed"
             echo "::warning title=Test build::No upload key in GitHub Secrets: signed with the debug key, for tests only (not for Google Play or agents)"
           fi
-          name="kmn-agent-${VARIANT}-release-${COMMIT_SHA::8}-${label}"
+          # Placeholder Firebase (MOB-010): no push, no incoming calls, whatever the signature.
+          name="kmn-agent-${VARIANT}-release-${COMMIT_SHA::8}-${label}-no-push"
           mkdir -p "$RUNNER_TEMP/out"
           cp apk/release/app-release.apk "$RUNNER_TEMP/out/${name}.apk"
           cp bundle/release/app-release.aab "$RUNNER_TEMP/out/${name}.aab"
@@ -157,12 +172,16 @@ jobs:
               echo "> **TEST BUILD**: signed with the debug key of the Expo template (no upload key in GitHub Secrets). Not for Google Play or agents."
             fi
             echo
+            echo "> [!CAUTION]"
+            echo "> **NO PUSH**: built with a placeholder google-services.json (fictitious Firebase project). The app does not receive calls; not for Google Play or agents (until MOB-020)."
+            echo
             echo "- APK: ${apk_signer}"
             echo "- AAB: ${aab_signer}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Public repository: logged-in users can download artifacts, so keep the retention short.
-      # From MOB-010 on the build embeds google-services.json values: reconsider this then.
+      # The google-services.json values inside are the fictitious placeholder (no push), never the
+      # real Firebase project (MOB-010).
       - name: Upload release build
         uses: actions/upload-artifact@v4
         with:

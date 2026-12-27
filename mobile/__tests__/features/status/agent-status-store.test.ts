@@ -489,6 +489,95 @@ describe('AgentStatusStore: changing the status', () => {
   });
 });
 
+describe('AgentStatusStore: the agent\u2019s own OFFLINE and fresh reads (MOB-010 S4)', () => {
+  it('a hand-picked OFFLINE is remembered until another own pick', async () => {
+    await loaded('AVAILABLE');
+    request.mockResolvedValueOnce(me('OFFLINE', '2026-12-24T12:00:01Z'));
+    await store.choose('OFFLINE');
+    expect(store.manualOffline()).toBe(true);
+
+    request.mockResolvedValueOnce(me('BREAK', '2026-12-24T12:00:02Z'));
+    await store.choose('BREAK');
+    expect(store.manualOffline()).toBe(false);
+  });
+
+  it('an OFFLINE set by the server (presence timeout) or a plain change() is not the agent\u2019s own', async () => {
+    await loaded('AVAILABLE');
+    emit(statusChanged('OFFLINE', '2026-12-24T12:00:00Z', { reason: 'PRESENCE_TIMEOUT' }));
+    expect(snapshot().status).toBe('OFFLINE');
+    expect(store.manualOffline()).toBe(false);
+
+    request.mockResolvedValueOnce(me('AVAILABLE', '2026-12-24T12:00:01Z'));
+    await store.change('AVAILABLE');
+    request.mockResolvedValueOnce(me('OFFLINE', '2026-12-24T12:00:02Z'));
+    await store.change('OFFLINE');
+    expect(store.manualOffline()).toBe(false);
+  });
+
+  it('any other status seen after the own OFFLINE forgets it: a later server OFFLINE counts (R2)', async () => {
+    await loaded('AVAILABLE');
+    request.mockResolvedValueOnce(me('OFFLINE', '2026-12-24T12:00:01Z'));
+    await store.choose('OFFLINE');
+    expect(store.manualOffline()).toBe(true);
+
+    // The agent goes AVAILABLE on web (an event here; a re-read works the same way).
+    emit(statusChanged('AVAILABLE', '2026-12-24T12:05:00Z'));
+    expect(store.manualOffline()).toBe(false);
+    emit(statusChanged('OFFLINE', '2026-12-24T12:10:00Z', { reason: 'PRESENCE_TIMEOUT' }));
+    expect(snapshot().status).toBe('OFFLINE');
+    expect(store.manualOffline()).toBe(false);
+  });
+
+  it('a re-read showing another status also forgets the own OFFLINE (R2)', async () => {
+    await loaded('AVAILABLE');
+    request.mockResolvedValueOnce(me('OFFLINE', '2026-12-24T12:00:01Z'));
+    await store.choose('OFFLINE');
+    get.mockResolvedValueOnce(me('BREAK', '2026-12-24T12:05:00Z'));
+    reconnect();
+    await flush();
+    expect(snapshot().status).toBe('BREAK');
+    expect(store.manualOffline()).toBe(false);
+  });
+
+  it('a refused own OFFLINE is not remembered', async () => {
+    await loaded('AVAILABLE');
+    request.mockRejectedValueOnce(new HttpError('PATCH', '/api/users/me/status', 409, null, null));
+    await store.choose('OFFLINE');
+    expect(snapshot().status).toBe('AVAILABLE');
+    expect(store.manualOffline()).toBe(false);
+  });
+
+  it('a new session forgets the own OFFLINE', async () => {
+    await loaded('AVAILABLE');
+    request.mockResolvedValueOnce(me('OFFLINE', '2026-12-24T12:00:01Z'));
+    await store.choose('OFFLINE');
+    setSession({ kind: 'signedOut', notice: 'signedOut' });
+    expect(store.manualOffline()).toBe(false);
+  });
+
+  it('counts every read (GET, event, accepted change), also one that changes nothing', async () => {
+    const reads = jest.fn();
+    store.subscribeReads(reads);
+    await loaded('OFFLINE');
+    const afterGet = store.readCount();
+    expect(afterGet).toBeGreaterThan(0);
+
+    // The same status again: no snapshot change, but still a fresh read.
+    get.mockResolvedValueOnce(me('OFFLINE', '2026-12-24T11:30:00Z'));
+    reconnect();
+    await flush();
+    expect(store.readCount()).toBe(afterGet + 1);
+
+    emit(statusChanged('BREAK', '2026-12-24T11:59:00Z'));
+    expect(store.readCount()).toBe(afterGet + 2);
+
+    request.mockResolvedValueOnce(me('AVAILABLE', '2026-12-24T12:00:01Z'));
+    await store.change('AVAILABLE');
+    expect(store.readCount()).toBe(afterGet + 3);
+    expect(reads).toHaveBeenCalledTimes(afterGet + 3);
+  });
+});
+
 describe('AgentStatusStore: events', () => {
   it('applies AGENT_STATUS_CHANGED of the own agent (also from the web app or a supervisor)', async () => {
     await loaded('BREAK');

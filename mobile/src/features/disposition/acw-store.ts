@@ -32,13 +32,26 @@ import {
 import { FALLBACK_CODES, MAX_NOTES_LENGTH } from './disposition-codes';
 
 /**
- * Status the app sets after a saved disposition (owner decision 2026-12-25). Until MOB-010 the
- * phone cannot take calls, so AVAILABLE would send the next contact to a device that cannot
- * ring; BREAK keeps the agent out of routing and the Status tab offers the way back. Set only
- * when the agent is still in {@link STATUS_BEFORE_POST_DISPOSITION} (owner decision 2026-12-26).
- * MOB-010: switch to AVAILABLE like web.
+ * Status after a saved disposition when this phone takes the calls (MOB-010, owner decision
+ * 2026-12-26): the active voice channel is MOBILE and the Voice registration succeeded. AVAILABLE
+ * like web: the next contact rings here.
  */
-export const POST_DISPOSITION_STATUS: AgentStatus = 'BREAK';
+export const POST_DISPOSITION_STATUS_READY: AgentStatus = 'AVAILABLE';
+
+/**
+ * Status after a saved disposition when this phone does not take the calls (owner decision
+ * 2026-12-25): AVAILABLE would send the next contact to a device that cannot ring; BREAK keeps the
+ * agent out of routing and the Status tab offers the way back.
+ */
+export const POST_DISPOSITION_STATUS_NOT_READY: AgentStatus = 'BREAK';
+
+/**
+ * The status a save sets, decided at the moment of the save. Set only when the agent is still in
+ * {@link STATUS_BEFORE_POST_DISPOSITION} (owner decision 2026-12-26).
+ */
+export function postDispositionStatus(readyForCalls: boolean): AgentStatus {
+  return readyForCalls ? POST_DISPOSITION_STATUS_READY : POST_DISPOSITION_STATUS_NOT_READY;
+}
 
 /**
  * The only status a save changes. OFFLINE (e.g. presence lost after the app was killed), a status
@@ -123,10 +136,12 @@ export interface SavedAcw {
    */
   callbackEarlier: boolean;
   /**
-   * Status after the save: being decided or set, set to {@link POST_DISPOSITION_STATUS}, left as
-   * it was (not {@link STATUS_BEFORE_POST_DISPOSITION}), or the change failed.
+   * Status after the save: being decided or set, set to {@link SavedAcw.targetStatus}, left as it
+   * was (not {@link STATUS_BEFORE_POST_DISPOSITION}), or the change failed.
    */
   status: 'changing' | 'set' | 'unchanged' | 'failed';
+  /** What the save sets ({@link postDispositionStatus}, decided right before the change). */
+  targetStatus: AgentStatus;
   /** The agent's status once decided (null while unknown). */
   agentStatus: AgentStatus | null;
 }
@@ -168,6 +183,11 @@ export interface AcwStoreOptions {
   appState: AppStateSource;
   /** The agent's status: read and changed after a save. */
   agentStatus: AgentStatusPort;
+  /**
+   * This phone takes the calls now (MOB-010: MOBILE channel + Voice registered): a save then sets
+   * AVAILABLE instead of BREAK. Default: never.
+   */
+  readyForCalls?: () => boolean;
   now?: () => number;
 }
 
@@ -419,7 +439,7 @@ export class AcwStore {
 
   /**
    * Saves the disposition: first the callback (when planned and not created yet), then
-   * `PATCH .../disposition`, then the status {@link POST_DISPOSITION_STATUS}. Any failure keeps
+   * `PATCH .../disposition`, then the status {@link postDispositionStatus}. Any failure keeps
    * the form as it is, so the agent can retry; a callback created before a failed PATCH is not
    * sent again.
    */
@@ -480,6 +500,8 @@ export class AcwStore {
     if (generation !== this.generation) return;
 
     this.savedIds.add(contactId);
+    // A first guess for the "changing" view; decided again right before the change (S3).
+    const target = this.postDispositionStatus();
     this.set({
       ...this.snapshot,
       entries: this.snapshot.entries.filter((e) => e.acw.contactId !== contactId),
@@ -489,6 +511,7 @@ export class AcwStore {
           callbackAt: scheduled?.scheduledAt ?? null,
           callbackEarlier: scheduled !== null && !matchesDraft(scheduled, entry.callback),
           status: 'changing',
+          targetStatus: target,
           agentStatus: null,
         },
       },
@@ -505,32 +528,44 @@ export class AcwStore {
 
   // ---------------------------------------------------------------------------------------------
 
+  /** The status a save would set now (the form's note says it before the save). */
+  postDispositionStatus(): AgentStatus {
+    return postDispositionStatus(this.options.readyForCalls?.() ?? false);
+  }
+
   /**
-   * {@link POST_DISPOSITION_STATUS} only from {@link STATUS_BEFORE_POST_DISPOSITION} (S2, owner
+   * The post-disposition status only from {@link STATUS_BEFORE_POST_DISPOSITION} (S2, owner
    * decision 2026-12-26). A change in flight (e.g. the AFTER_CONTACT of the call that just ended,
    * or the agent's own pick) is waited for first, as web `returnToAvailable` does, because
-   * `change()` ignores a call while another runs. Null: the session ended meanwhile.
+   * `change()` ignores a call while another runs. The target (AVAILABLE or BREAK) is decided after
+   * that wait, right before the change: the phone may have stopped taking calls meanwhile (MOB-010
+   * S3). Null: the session ended meanwhile.
    */
   private async statusAfterSave(
     generation: number,
-  ): Promise<Pick<SavedAcw, 'status' | 'agentStatus'> | null> {
+  ): Promise<Pick<SavedAcw, 'status' | 'agentStatus' | 'targetStatus'> | null> {
     const port = this.options.agentStatus;
     if (!(await this.statusSettled(generation))) return null;
+    const target = this.postDispositionStatus();
     const before = port.getSnapshot().status;
     if (before !== STATUS_BEFORE_POST_DISPOSITION) {
-      return { status: 'unchanged', agentStatus: before };
+      return { status: 'unchanged', agentStatus: before, targetStatus: target };
     }
     try {
-      await port.change(POST_DISPOSITION_STATUS);
+      await port.change(target);
     } catch {
       // `change()` reports its own failures in the snapshot; nothing else to do.
     }
     if (generation !== this.generation) return null;
     const after = port.getSnapshot();
-    if (after.status === POST_DISPOSITION_STATUS) {
-      return { status: 'set', agentStatus: after.status };
+    if (after.status === target) {
+      return { status: 'set', agentStatus: after.status, targetStatus: target };
     }
-    return { status: after.changeFailed ? 'failed' : 'unchanged', agentStatus: after.status };
+    return {
+      status: after.changeFailed ? 'failed' : 'unchanged',
+      agentStatus: after.status,
+      targetStatus: target,
+    };
   }
 
   /** Resolves once no status change or first status read runs; false when cleared meanwhile. */

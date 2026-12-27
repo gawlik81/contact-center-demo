@@ -207,6 +207,15 @@ jobs:
         working-directory: mobile
         run: npm ci
 
+      # Owner decision 2026-12-26 (MOB-010): the real google-services.json never reaches CI or its
+      # artifacts. A fictitious placeholder (made-up project, app ids and API key for every
+      # application id) lets the build pass; push, and so incoming calls, never work in this APK.
+      - name: Write placeholder google-services.json
+        working-directory: mobile
+        run: |
+          bash scripts/write-placeholder-google-services.sh "$RUNNER_TEMP/google-services.json"
+          echo "CC_GOOGLE_SERVICES_FILE=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+
       - name: Build debug APK
         working-directory: mobile
         env:
@@ -223,9 +232,10 @@ jobs:
           done
           ls -lh "$apk"
 
-      # Development variant (API http://localhost:8080), debug-signed, no secrets inside. The repo
-      # is public, so logged-in users can download artifacts: keep the retention short. From MOB-010
-      # on the APK embeds google-services.json values: reconsider publishing this artifact then.
+      # Development variant (API http://localhost:8080), debug-signed, no secrets inside: the
+      # google-services.json values in it are the fictitious placeholder above, never the real
+      # Firebase project (MOB-010). The repo is public, so logged-in users can download artifacts:
+      # keep the retention short.
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

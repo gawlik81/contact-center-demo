@@ -8,6 +8,8 @@ export interface Choice {
   label: string;
   /** Colour of a small dot before the label (e.g. a disposition's tone); never the only cue. */
   marker?: string;
+  /** A second, muted line under the label (e.g. why an organization cannot be used here). */
+  description?: string;
 }
 
 export interface ChoiceListProps {
@@ -100,7 +102,9 @@ const ChoiceRow = memo(function ChoiceRow({
       onPress={() => onSelect(choice.id)}
       disabled={disabled}
       accessibilityRole="radio"
-      accessibilityLabel={choice.label}
+      accessibilityLabel={
+        choice.description ? `${choice.label}, ${choice.description}` : choice.label
+      }
       accessibilityHint={hint}
       accessibilityState={{ checked: selected, disabled }}
       android_ripple={{ color: colors.accentSoft }}
@@ -125,15 +129,28 @@ const ChoiceRow = memo(function ChoiceRow({
             style={[styles.marker, { backgroundColor: choice.marker }]}
           />
         ) : null}
-        <Text
-          style={[
-            styles.text,
-            { color: selected ? colors.onAccentSoft : colors.textStrong },
-            selected && styles.selectedText,
-          ]}
-        >
-          {choice.label}
-        </Text>
+        <View style={styles.texts}>
+          <Text
+            style={[
+              styles.text,
+              { color: selected ? colors.onAccentSoft : colors.textStrong },
+              selected && styles.selectedText,
+            ]}
+          >
+            {choice.label}
+          </Text>
+          {choice.description ? (
+            <Text
+              testID={testID ? `${testID}-description` : undefined}
+              style={[
+                styles.description,
+                { color: selected ? colors.onAccentSoft : colors.textMuted },
+              ]}
+            >
+              {choice.description}
+            </Text>
+          ) : null}
+        </View>
       </View>
     </Pressable>
   );
@@ -176,9 +193,15 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: radius.full,
   },
+  texts: {
+    flex: 1,
+    gap: space[1],
+  },
   text: {
     ...type.body,
-    flex: 1,
+  },
+  description: {
+    ...type.caption,
   },
   selectedText: {
     fontWeight: '600',

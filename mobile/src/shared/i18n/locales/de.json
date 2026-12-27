@@ -53,6 +53,39 @@
     "autoOfflineAction": "Status auf Verfügbar setzen",
     "foregroundOnly": "Der Server sieht Sie als anwesend, solange die App geöffnet ist. Nach kurzer Zeit im Hintergrund (ohne geöffnete Web-App) setzt er Ihren Status auf Offline."
   },
+  "voice": {
+    "heading": "Anrufe",
+    "preparing": "Telefon wird für Anrufe vorbereitet…",
+    "checking": "Es wird geprüft, wohin Anrufe gehen…",
+    "onPhone": "Anrufe kommen auf dieses Telefon.",
+    "onWeb": "Anrufe gehen gerade an die App im Browser.",
+    "takeCalls": "Auf diesem Gerät annehmen",
+    "takeCallsHint": "Fehlt der Zugriff auf Mikrofon und Benachrichtigungen, fragen wir danach.",
+    "useWeb": "Im Browser annehmen",
+    "retry": "Erneut versuchen",
+    "retryNow": "Jetzt versuchen",
+    "problem": {
+      "pushNotConfigured": "Das Telefon kann noch keine Anrufe annehmen: Anrufbenachrichtigungen sind für Ihre Organisation nicht eingerichtet. Bitten Sie Ihren Administrator, sie einzuschalten, und versuchen Sie es dann erneut.",
+      "telephonyNotConfigured": "Die Telefonie ist für Ihre Organisation nicht eingerichtet. Bitten Sie Ihren Administrator, sie einzurichten, und versuchen Sie es dann erneut.",
+      "forbidden": "Ihr Konto hat keinen Zugriff auf Anrufe in der mobilen App. Wenden Sie sich an Ihren Administrator.",
+      "unavailable": "Das Telefon konnte nicht für Anrufe vorbereitet werden. Wir versuchen es gleich erneut.",
+      "deviceRefused": "Der Server nimmt die Registrierung dieses Telefons nicht an. Melden Sie sich ab und wieder an; hilft das nicht, wenden Sie sich an Ihren Administrator.",
+      "failed": "Das Telefon konnte nicht für Anrufe vorbereitet werden. Versuchen Sie es erneut."
+    },
+    "switchError": {
+      "callInProgress": "Ein Anruf läuft. Sie können nach seinem Ende ändern, wohin Anrufe gehen.",
+      "noDevice": "Der Server sieht dieses Telefon nicht mehr. Wir registrieren es erneut, versuchen Sie es gleich noch einmal.",
+      "busy": "Der Server ist mit einer anderen Änderung beschäftigt. Versuchen Sie es gleich erneut.",
+      "permissions": "Ohne Zugriff auf Mikrofon und Benachrichtigungen klingelt das Telefon nicht, daher bleiben Anrufe im Browser.",
+      "failed": "Es konnte nicht geändert werden, wohin Anrufe gehen. Versuchen Sie es erneut."
+    },
+    "permissions": {
+      "missing": "Ohne Zugriff auf Mikrofon und Benachrichtigungen klingelt das Telefon bei einem Anruf nicht.",
+      "blocked": "Der Zugriff auf Mikrofon oder Benachrichtigungen ist ausgeschaltet. Schalten Sie ihn in den App-Einstellungen ein, sonst klingelt das Telefon nicht.",
+      "allow": "Erlauben",
+      "openSettings": "Einstellungen öffnen"
+    }
+  },
   "auth": {
     "email": {
       "title": "Anmelden",
@@ -67,7 +100,9 @@
       "description": "Diese E-Mail-Adresse gehört zu mehreren Organisationen. Wählen Sie die, für die Sie arbeiten.",
       "label": "Organisationen",
       "required": "Wählen Sie eine Organisation.",
-      "next": "Weiter"
+      "next": "Weiter",
+      "appDisabled": "Die mobile App ist in dieser Organisation ausgeschaltet. Wenden Sie sich an Ihren Administrator oder nutzen Sie die App im Browser.",
+      "appDisabledShort": "Mobile App ausgeschaltet"
     },
     "password": {
       "title": "Passwort eingeben",
@@ -114,7 +149,8 @@
       "wrongCode": "Falscher Code. Prüfen Sie den Code in Ihrer App und geben Sie ihn erneut ein.",
       "mfaUnavailable": "Der Code kann für dieses Konto nicht geprüft werden. Wenden Sie sich an Ihren Administrator.",
       "tooManySignIns": "Zu viele Anmeldeversuche. Das Limit zählt auch andere Personen im selben Netz, ein falsches Passwort muss es also nicht sein.",
-      "tooManyCodes": "Zu viele falsche Codes."
+      "tooManyCodes": "Zu viele falsche Codes.",
+      "tooManyLookups": "Zu viele Suchen nach Organisationen. Warten Sie einen Moment und versuchen Sie es erneut."
     },
     "retryInMinutes_one": "Versuchen Sie es in {{count}} Minute erneut.",
     "retryInMinutes_other": "Versuchen Sie es in {{count}} Minuten erneut.",
@@ -124,7 +160,8 @@
       "sessionExpired": "Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an.",
       "signedOut": "Sie sind abgemeldet.",
       "roleNotAllowed": "Diese App ist für Agenten. Andere Rollen nutzen die App im Browser.",
-      "signInTimedOut": "Die Anmeldung wurde nicht rechtzeitig abgeschlossen. Melden Sie sich erneut an."
+      "signInTimedOut": "Die Anmeldung wurde nicht rechtzeitig abgeschlossen. Melden Sie sich erneut an.",
+      "mobileRoleNotAllowed": "Ihr Konto ist in dieser Organisation kein aktives Agentenkonto und kann die mobile App daher nicht nutzen. Wenden Sie sich an Ihren Administrator."
     }
   },
   "session": {
@@ -276,7 +313,8 @@
     },
     "save": {
       "button": "Ergebnis speichern",
-      "statusNote": "Nach dem Speichern wird Ihr Status auf {{status}} gesetzt.",
+      "statusNoteReady": "Nach dem Speichern wird Ihr Status auf {{status}} gesetzt: Die nächsten Anrufe kommen auf dieses Telefon.",
+      "statusNoteNotReady": "Nach dem Speichern wird Ihr Status auf {{status}} gesetzt, weil Anrufe gerade nicht auf dieses Telefon kommen.",
       "fixFields": "Füllen Sie die markierten Felder aus.",
       "failed": "Das Ergebnis wurde nicht gespeichert. Ihre Eingaben bleiben im Formular.",
       "callbackFailed": "Der Rückruf wurde nicht geplant, daher wurde das Ergebnis nicht gespeichert. Ihre Eingaben bleiben im Formular.",

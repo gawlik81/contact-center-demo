@@ -50,3 +50,67 @@ jest.mock('@react-native-community/datetimepicker', () => ({
   default: () => null,
   DateTimePickerAndroid: { open: jest.fn(), dismiss: jest.fn(async () => true) },
 }));
+
+// expo-crypto has no native module under Jest: Node's UUID generator (the installation id).
+jest.mock('expo-crypto', () => ({
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock factories cannot import.
+  randomUUID: () => require('node:crypto').randomUUID(),
+}));
+
+// The Twilio Voice SDK has no native module under Jest (and tests never reach Twilio): a fake
+// with the SDK's enums. The app uses the mock VoiceClient in Jest (Platform.OS is ios);
+// TwilioVoiceClient is tested with this mock plus fake invites and calls in its own test
+// (__tests__/services/voice/twilio-voice-client.test.ts).
+jest.mock('@twilio/voice-react-native-sdk', () => {
+  class Emitter {
+    private readonly handlers = new Map<string, ((...args: unknown[]) => void)[]>();
+    on(event: string, handler: (...args: unknown[]) => void) {
+      this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
+      return this;
+    }
+    off(event: string, handler: (...args: unknown[]) => void) {
+      this.handlers.set(
+        event,
+        (this.handlers.get(event) ?? []).filter((h) => h !== handler),
+      );
+      return this;
+    }
+    emit(event: string, ...args: unknown[]) {
+      for (const handler of this.handlers.get(event) ?? []) handler(...args);
+      return true;
+    }
+  }
+  class Voice extends Emitter {
+    static Event = {
+      AudioDevicesUpdated: 'audioDevicesUpdated',
+      CallInvite: 'callInvite',
+      Error: 'error',
+      Registered: 'registered',
+      Unregistered: 'unregistered',
+    };
+    register = jest.fn(async () => undefined);
+    unregister = jest.fn(async () => undefined);
+    getCallInvites = jest.fn(async () => new Map());
+    getCalls = jest.fn(async () => new Map());
+  }
+  const Call = {
+    Event: {
+      Connected: 'connected',
+      ConnectFailure: 'connectFailure',
+      Reconnecting: 'reconnecting',
+      Reconnected: 'reconnected',
+      Disconnected: 'disconnected',
+      Ringing: 'ringing',
+    },
+  };
+  const CallInvite = {
+    Event: {
+      Accepted: 'accepted',
+      Rejected: 'rejected',
+      Cancelled: 'cancelled',
+      NotificationTapped: 'notificationTapped',
+      MessageReceived: 'messageReceived',
+    },
+  };
+  return { __esModule: true, Voice, Call, CallInvite, __Emitter: Emitter };
+});

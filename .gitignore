@@ -19,3 +19,6 @@ DEBUG*
 
 # Sekrety PoC ElevenLabs (EPIC-34)
 .env.elevenlabs.local
+
+# Firebase config of the mobile app (MOB-010): never in the repository, wherever it lands
+**/google-services.json

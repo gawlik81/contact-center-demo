@@ -13,12 +13,22 @@ import { useSession } from '@/features/auth/use-session';
 import { findTenantsByEmail } from '@/services/auth/auth-api';
 import { apiClient } from '@/services/api/client';
 import { appVersion } from '@/shared/config/env';
-import { Button, FormScreen, LanguagePicker, TextField, type, useThemeColors } from '@/shared/ui';
+import {
+  Button,
+  FormScreen,
+  LanguagePicker,
+  Notice,
+  TextField,
+  type,
+  useThemeColors,
+} from '@/shared/ui';
 
 /**
  * Step 1: the work e-mail. `tenants-by-email` finds the organizations; one is taken as is, several
  * go to the choice. An empty list still goes on to the password (the server does not say whether
- * the e-mail exists, and neither does the app). A platform SUPER_ADMIN account is stopped here.
+ * the e-mail exists, and neither does the app). A platform SUPER_ADMIN account is stopped here, so
+ * is a single organization with the mobile app turned off (MOB-010, before the password). A 429
+ * shows the wait and keeps the button locked until it ends (no retry by itself).
  */
 export default function SignInEmailScreen() {
   const { t } = useTranslation();
@@ -28,8 +38,9 @@ export default function SignInEmailScreen() {
   const [email, setEmail] = useState(() => getSignInDraft().email);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [roleBlocked, setRoleBlocked] = useState(false);
-  const { busy, failure, secondsLeft, run } = useAuthAction();
-  const notice = state.kind === 'signedOut' && !roleBlocked ? state.notice : null;
+  const [appDisabled, setAppDisabled] = useState(false);
+  const { busy, failure, locked, secondsLeft, run } = useAuthAction();
+  const notice = state.kind === 'signedOut' && !roleBlocked && !appDisabled ? state.notice : null;
 
   const submit = () => {
     const value = normalizeEmail(email);
@@ -37,20 +48,28 @@ export default function SignInEmailScreen() {
     if (!isEmailLike(value)) return setFieldError(t('auth.email.invalid'));
     setFieldError(null);
     setRoleBlocked(false);
-    void run(async () => {
-      const { tenants, superAdminAccount } = await findTenantsByEmail(apiClient, value);
-      if (superAdminAccount) {
-        setRoleBlocked(true);
-        return;
-      }
-      const list = Array.isArray(tenants) ? tenants : [];
-      updateSignInDraft({
-        email: value,
-        tenants: list,
-        tenantId: list.length === 1 ? (list[0]?.id ?? null) : null,
-      });
-      router.push(list.length > 1 ? '/sign-in/organization' : '/sign-in/password');
-    }, emailLookupFailure);
+    setAppDisabled(false);
+    void run(
+      async () => {
+        const { tenants, superAdminAccount } = await findTenantsByEmail(apiClient, value);
+        if (superAdminAccount) {
+          setRoleBlocked(true);
+          return;
+        }
+        const list = Array.isArray(tenants) ? tenants : [];
+        if (list.length === 1 && list[0]?.mobileAppEnabled === false) {
+          setAppDisabled(true);
+          return;
+        }
+        updateSignInDraft({
+          email: value,
+          tenants: list,
+          tenantId: list.length === 1 ? (list[0]?.id ?? null) : null,
+        });
+        router.push(list.length > 1 ? '/sign-in/organization' : '/sign-in/password');
+      },
+      (error) => emailLookupFailure(error, Date.now()),
+    );
   };
 
   return (
@@ -68,6 +87,15 @@ export default function SignInEmailScreen() {
       }
     >
       <SignedOutNotice reason={roleBlocked ? 'roleNotAllowed' : notice} />
+      {appDisabled ? (
+        <Notice
+          tone="warning"
+          testID="sign-in-app-disabled"
+          announcement={t('auth.organization.appDisabled')}
+        >
+          {t('auth.organization.appDisabled')}
+        </Notice>
+      ) : null}
       <FailureNotice failure={failure} secondsLeft={secondsLeft} />
       <TextField
         testID="sign-in-email-input"
@@ -76,6 +104,7 @@ export default function SignInEmailScreen() {
         onChangeText={(value) => {
           setEmail(value);
           if (fieldError) setFieldError(null);
+          if (appDisabled) setAppDisabled(false);
         }}
         error={fieldError}
         autoCapitalize="none"
@@ -96,6 +125,7 @@ export default function SignInEmailScreen() {
         label={t('auth.email.next')}
         block
         busy={busy}
+        disabled={locked}
         onPress={submit}
       />
     </FormScreen>

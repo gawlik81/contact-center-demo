@@ -10,7 +10,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { session, useSession } from '@/features/auth/use-session';
 import { acw } from '@/features/disposition/acw';
 import { startLiveStatus } from '@/features/status/agent-status';
-import type { SessionState } from '@/services/auth';
+import { startVoice } from '@/features/voice/voice';
+import { drainOnReconnect, type SessionState } from '@/services/auth';
+import { reactNativeNetwork } from '@/services/realtime/realtime';
 import { headerOptions, useThemeColors } from '@/shared/ui';
 
 /** The one screen each session state may show; any other screen redirects there. */
@@ -49,6 +51,13 @@ export default function RootLayout() {
     acw.start();
     return () => acw.stop();
   }, []);
+
+  // The phone's voice channel (MOB-010): device and Voice registration while signed in, incoming
+  // invites rejected while nobody is.
+  useEffect(() => startVoice(), []);
+
+  // Sign-outs made offline are closed on the server once the network is back (MOB-010).
+  useEffect(() => drainOnReconnect(reactNativeNetwork, () => session.drainRevocations()), []);
 
   return (
     <SafeAreaProvider>

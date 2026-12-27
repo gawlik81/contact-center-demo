@@ -986,6 +986,45 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 
+    /**
+     * BE-356 (M1): a MOBILE agent used the browser "Answer" endpoint. The phone is rung by the server-side ring-first
+     * leg and answered in the app - HTTP 409 with {@code code=ANSWER_ON_MOBILE}. Nothing was changed, the contact is
+     * not assigned by the controller.
+     */
+    @ExceptionHandler(TelephonyAdapter.AnswerOnMobileException.class)
+    public ResponseEntity<ProblemDetail> handleAnswerOnMobile(TelephonyAdapter.AnswerOnMobileException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        problem.setType(URI.create(ERROR_BASE_URI + "answer-on-mobile"));
+        problem.setTitle("Odbierz w aplikacji mobilnej");
+        problem.setDetail("Twój kanał głosowy to telefon - odbierz połączenie w aplikacji mobilnej.");
+        problem.setProperty("code", "ANSWER_ON_MOBILE");
+        problem.setProperty("timestamp", Instant.now());
+
+        log.info("[API][Telephony] Odbiór z przeglądarki odrzucony (kanał MOBILE): callId={}, agentId={}",
+                ex.getCallId(), ex.getAgentId());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * BE-356 (S-C): transfer to an agent on the MOBILE channel is not supported yet (BE-362/BE-417) - HTTP 409 with
+     * {@code code=TRANSFER_TO_MOBILE_UNSUPPORTED}. Refused before the customer is moved; nothing changed.
+     */
+    @ExceptionHandler(TelephonyAdapter.TransferToMobileUnsupportedException.class)
+    public ResponseEntity<ProblemDetail> handleTransferToMobile(
+            TelephonyAdapter.TransferToMobileUnsupportedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        problem.setType(URI.create(ERROR_BASE_URI + "transfer-to-mobile-unsupported"));
+        problem.setTitle("Transfer do agenta mobilnego niedostępny");
+        problem.setDetail("Ten agent odbiera połączenia w aplikacji mobilnej - transfer do niego nie jest jeszcze "
+                + "obsługiwany. Wybierz innego agenta lub kolejkę.");
+        problem.setProperty("code", "TRANSFER_TO_MOBILE_UNSUPPORTED");
+        problem.setProperty("timestamp", Instant.now());
+
+        log.info("[API][Telephony] Transfer do agenta MOBILE odrzucony: callId={}, agentId={}",
+                ex.getCallId(), ex.getAgentId());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
     /** BE-373: MFA reset refused by the state of the account - HTTP 409 with {@code code} (MFA_RESET_SELF, MFA_NOT_ENABLED). */
     @ExceptionHandler(MfaResetConflictException.class)
     public ResponseEntity<ProblemDetail> handleMfaResetConflict(MfaResetConflictException ex) {

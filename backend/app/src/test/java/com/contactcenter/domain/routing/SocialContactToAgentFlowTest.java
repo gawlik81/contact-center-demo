@@ -115,6 +115,7 @@ class SocialContactToAgentFlowTest {
                 new RoutingQueueLock(com.contactcenter.support.NoOpLockProvider.executor(),
                         new com.contactcenter.infrastructure.lock.LockSkipMetrics(
                                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), 0, 50, 60_000));
+        routingService.setRingFirstService(org.mockito.Mockito.mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
 
         // Repositories are package-private in domain.social: mocked reflectively with name-based answers
         Object integrationRepository = mock(Class.forName(

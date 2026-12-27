@@ -239,13 +239,20 @@ class ContactReleaseIntegrationTest {
         Class<?> routingClass = Class.forName("com.contactcenter.domain.routing.RoutingServiceImpl");
         Constructor<?> ctor = routingClass.getDeclaredConstructors()[0];
         ctor.setAccessible(true);
-        return ctor.newInstance(engine, queueService, mock(CustomerService.class), rabbitTemplate,
+        Object routing = ctor.newInstance(engine, queueService, mock(CustomerService.class), rabbitTemplate,
                 queueAssignmentService, mock(UserService.class), mock(WebSocketEventBroadcaster.class),
                 contactService, contactEventService, mock(SocialDefaultQueueResolver.class), exclusionStore,
                 new com.contactcenter.domain.routing.RoutingQueueLock(
                         com.contactcenter.support.NoOpLockProvider.executor(),
                         new com.contactcenter.infrastructure.lock.LockSkipMetrics(
                                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), 0, 50, 60_000));
+        // BE-356: ring-first is a required collaborator of routing (package-private setter, hence reflection); a mock
+        // = no ring-first leg, the contact stays as these scenarios expect
+        Method setRingFirst = routingClass.getDeclaredMethod("setRingFirstService",
+                com.contactcenter.domain.telephony.ringfirst.RingFirstService.class);
+        setRingFirst.setAccessible(true);
+        setRingFirst.invoke(routing, mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
+        return routing;
     }
 
     private void deliver(Object routing, Object message) throws Exception {

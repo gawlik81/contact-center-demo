@@ -1,5 +1,10 @@
 package com.contactcenter.domain.telephony;
 
+import com.contactcenter.domain.telephony.ringfirst.AgentLegEndMode;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegException;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegHandle;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegRequest;
+
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -85,6 +90,47 @@ public interface TelephonyAdapter {
      * @throws TelephonyException gdy połączenie nie istnieje lub jest w złym stanie
      */
     void answerCall(String callId, UUID agentId);
+
+    /**
+     * Ring-first (BE-356, ADR-17): creates the agent leg of a contact assigned to a MOBILE agent, to the identity in
+     * {@link AgentLegRequest#address()}, with the conference TwiML of the browser path and a status callback that
+     * carries {@link AgentLegRequest#attemptId()}. The leg only rings: the session and the contact are not touched
+     * until the agent answers ({@link #markAgentLegAnswered}). A single request, never retried (not idempotent).
+     *
+     * @throws AgentLegException.NotCreated     the leg certainly does not exist (refused, no customer call, no
+     *                                          connection)
+     * @throws AgentLegException.OutcomeUnknown no answer from the provider: the leg may exist
+     * @throws UnsupportedOperationException    the implementation has no ring-first support
+     */
+    default AgentLegHandle startAgentLeg(AgentLegRequest request) {
+        throw new UnsupportedOperationException("Ring-first nie jest obsługiwany przez ten adapter");
+    }
+
+    /**
+     * Ends an agent leg: {@code canceled} while it rings, {@code completed} once answered (spike W0: cancel has no
+     * effect on an answered leg).
+     *
+     * @return {@code true} when the provider accepted the request or the leg is already gone; {@code false} when it
+     *         may still be alive (the caller tries again on the next callback)
+     */
+    default boolean endAgentLeg(UUID tenantId, String legSid, AgentLegEndMode mode) {
+        return false;
+    }
+
+    /**
+     * The agent answered the ring-first leg: the telephony session of the contact becomes {@code ACTIVE} with the
+     * agent and the answer time (what {@link #answerCall} does for the browser path, minus dialling the agent).
+     */
+    default void markAgentLegAnswered(UUID tenantId, UUID contactId, UUID agentId) {
+    }
+
+    /**
+     * Records ONLY the answer time on the customer session (no ACTIVE, no agent, no event). For an answer that is
+     * learnt after the agent leg already ended (completed + SIP 200 with no earlier in-progress): the conversation
+     * took place, so the customer's hangup must classify the contact as COMPLETED, not ABANDONED.
+     */
+    default void recordAgentLegAnswerTime(UUID tenantId, UUID contactId) {
+    }
 
     /**
      * Rozłącza połączenie (hangup).
@@ -291,6 +337,46 @@ public interface TelephonyAdapter {
 
         public NoDialTargetException(String callId, UUID agentId) {
             super(callId, "Agent nie ma celu dzwonienia (kanał MOBILE bez żywego urządzenia): agentId=" + agentId);
+            this.agentId = agentId;
+        }
+
+        public UUID getAgentId() {
+            return agentId;
+        }
+    }
+
+    /**
+     * BE-356: a MOBILE agent tried to answer through the browser-style API. The phone is rung only by the ring-first
+     * leg created at assignment; the answer happens in the app. Thrown BEFORE any state change; the API answers 409
+     * {@code ANSWER_ON_MOBILE}.
+     */
+    class AnswerOnMobileException extends TelephonyException {
+
+        private final UUID agentId;
+
+        public AnswerOnMobileException(String callId, UUID agentId) {
+            super(callId, "Agent na kanale MOBILE odbiera połączenie w aplikacji mobilnej: agentId=" + agentId);
+            this.agentId = agentId;
+        }
+
+        public UUID getAgentId() {
+            return agentId;
+        }
+    }
+
+    /**
+     * BE-356 (S-C): a transfer (BLIND or ATTENDED) to an agent on the MOBILE channel. Ringing a transferred call on the
+     * phone belongs to BE-362/BE-417; until then it is refused BEFORE the customer is moved (a blind transfer would
+     * otherwise leave the customer waiting while nothing rings). The API answers 409
+     * {@code TRANSFER_TO_MOBILE_UNSUPPORTED} (distinct from ANSWER_ON_MOBILE: that one tells the agent to answer in the
+     * app, here the transfer itself cannot be done).
+     */
+    class TransferToMobileUnsupportedException extends TelephonyException {
+
+        private final UUID agentId;
+
+        public TransferToMobileUnsupportedException(String callId, UUID agentId) {
+            super(callId, "Transfer do agenta na kanale MOBILE nie jest jeszcze obsługiwany: agentId=" + agentId);
             this.agentId = agentId;
         }
 

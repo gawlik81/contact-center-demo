@@ -210,6 +210,24 @@ class AgentCallControllerAccessMvcTest {
 
     @Test
     @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-356 answer: agent na kanale MOBILE (noga ring-first dzwoni) -> 409 ANSWER_ON_MOBILE, assignAgent nie rusza")
+    void answerOnMobileIsConflict() throws Exception {
+        givenCall(ME, null, "ASSIGNED");
+        org.mockito.Mockito.doThrow(new TelephonyAdapter.AnswerOnMobileException(SID, ME))
+                .when(telephonyAdapter).answerCall(SID, ME);
+
+        mockMvc.perform(post(CALLS + SID + "/answer"))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.code").value("ANSWER_ON_MOBILE"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("answer-on-mobile")));
+
+        verify(contactService, never()).assignAgent(any(), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
     @DisplayName("answer: consultation target answers the leg without taking over the initiator's contact")
     void answerConsultationLeg() throws Exception {
         Contact original = Contact.builder().contactId(CONTACT).tenantId(TENANT).agentId(OTHER)
@@ -242,6 +260,25 @@ class AgentCallControllerAccessMvcTest {
                                 + "\"queueId\":\"" + UUID.randomUUID() + "\"}"))
                 .andExpect(status().isConflict());
         mockMvc.perform(post(CALLS + CONTACT + "/bridge/CA222")).andExpect(status().isConflict());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-356 transfer: target agent on the MOBILE channel -> 409 TRANSFER_TO_MOBILE_UNSUPPORTED (both types)")
+    void transferToMobileAgentIsConflict() throws Exception {
+        when(contactService.initiateTransfer(anyString(), any(), any(), any()))
+                .thenThrow(new TelephonyAdapter.TransferToMobileUnsupportedException(SID, OTHER));
+
+        for (String type : new String[] {"BLIND", "ATTENDED"}) {
+            mockMvc.perform(post(CALLS + CONTACT + "/transfer").contentType("application/json")
+                            .content("{\"targetType\":\"AGENT\",\"transferType\":\"" + type + "\","
+                                    + "\"agentId\":\"" + OTHER + "\"}"))
+                    .andExpect(status().isConflict())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                            .jsonPath("$.code").value("TRANSFER_TO_MOBILE_UNSUPPORTED"))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                            .jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("transfer-to-mobile-unsupported")));
+        }
     }
 
     @Test

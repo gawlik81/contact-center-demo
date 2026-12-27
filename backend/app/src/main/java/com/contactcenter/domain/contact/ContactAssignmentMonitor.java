@@ -4,6 +4,7 @@ import com.contactcenter.domain.customer.Customer;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.routing.ContactQueuedMessage;
+import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
 import com.contactcenter.domain.websocket.WebSocketEvent;
 import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
@@ -12,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -68,6 +70,20 @@ class ContactAssignmentMonitor {
     private final WebSocketEventBroadcaster broadcaster;
     private final RabbitTemplate rabbitTemplate;
     private final StringRedisTemplate redisTemplate;
+
+    /**
+     * BE-356: ring-first. A contact whose agent leg still rings (recent, not ended) is left alone: the WebSocket
+     * re-send is pointless for a phone that is already ringing and a reset would pull the contact from under it. The
+     * shield is BOUNDED ({@code RingFirstService#isLegInFlight}: ring timeout + grace), so a leg whose callbacks never
+     * arrive cannot hold the contact forever; BE-357 replaces the bound with its own no-callback timeout. Optional
+     * setter (positional constructor used by tests): absent = behaviour as before BE-356.
+     */
+    private RingFirstService ringFirst;
+
+    @Autowired(required = false)
+    void setRingFirstService(RingFirstService ringFirst) {
+        this.ringFirst = ringFirst;
+    }
 
     // =========================================================================
     // Główna pętla monitorująca
@@ -130,6 +146,11 @@ class ContactAssignmentMonitor {
         UUID contactId = contact.getContactId();
         UUID tenantId = contact.getTenantId();
         UUID agentId = contact.getAgentId();
+
+        if (isRingFirstLegInFlight(tenantId, contactId)) {
+            log.debug("[AssignmentMonitor] Noga agenta mobilnego jeszcze dzwoni - pomijam: contactId={}", contactId);
+            return;
+        }
 
         String retryKey = RETRY_KEY_PREFIX + contactId;
         int retryCount = getRetryCount(retryKey);
@@ -246,6 +267,9 @@ class ContactAssignmentMonitor {
             TenantContext.clear();
         }
 
+        // BE-356: a ring-first leg that outlived its shield must not be answered later on a contact that moved on
+        endRingFirstLeg(tenantId, contactId);
+
         // Usuń klucz retry z Redis
         try {
             redisTemplate.delete(retryKey);
@@ -276,6 +300,32 @@ class ContactAssignmentMonitor {
         } else {
             log.warn("[AssignmentMonitor] Kontakt bez queueId – nie można re-kolejkować: contactId={}",
                     contactId);
+        }
+    }
+
+    private boolean isRingFirstLegInFlight(UUID tenantId, UUID contactId) {
+        if (ringFirst == null) {
+            return false;
+        }
+        try {
+            return ringFirst.isLegInFlight(tenantId, contactId);
+        } catch (RuntimeException e) {
+            // an unreadable store must not freeze the monitor: it carries on exactly as before BE-356
+            log.warn("[AssignmentMonitor] Nie można sprawdzić nogi agenta mobilnego: contactId={}, error={}",
+                    contactId, e.getMessage());
+            return false;
+        }
+    }
+
+    private void endRingFirstLeg(UUID tenantId, UUID contactId) {
+        if (ringFirst == null) {
+            return;
+        }
+        try {
+            ringFirst.onContactReleased(tenantId, contactId);
+        } catch (RuntimeException e) {
+            log.warn("[AssignmentMonitor] Nie udało się zakończyć nogi agenta mobilnego: contactId={}, error={}",
+                    contactId, e.getMessage());
         }
     }
 

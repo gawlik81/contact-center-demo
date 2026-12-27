@@ -6,16 +6,26 @@ import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.customer.CliLookupService;
 import com.contactcenter.domain.customer.CustomerCliResult;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegCallback;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegEndMode;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegException;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegHandle;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegRequest;
+import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -57,6 +67,117 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
     private final ContactService contactService;
     private final CustomerService customerService;
     private final CliLookupService cliLookupService;
+
+    // =========================================================================
+    // Ring-first (BE-356): the agent leg of a MOBILE agent, driven by the test / dev code
+    // =========================================================================
+
+    /** An agent leg that {@link #startAgentLeg} "created". */
+    public record MockAgentLeg(String legSid, String customerCallId, AgentLegRequest request) { }
+
+    /** A request to end an agent leg. */
+    public record MockAgentLegEnd(String legSid, AgentLegEndMode mode) { }
+
+    private final List<MockAgentLeg> agentLegs = new CopyOnWriteArrayList<>();
+    private final List<MockAgentLegEnd> agentLegEnds = new CopyOnWriteArrayList<>();
+    private final AtomicLong agentLegCounter = new AtomicLong(1);
+    private volatile AgentLegException nextAgentLegFailure;
+    private volatile boolean agentLegEndAccepted = true;
+
+    /** Coordinator the simulated status callbacks and the customer hangup are delivered to; absent in unit tests. */
+    private RingFirstService ringFirst;
+
+    @Lazy
+    @Autowired(required = false)
+    public void setRingFirstService(RingFirstService ringFirst) {
+        this.ringFirst = ringFirst;
+    }
+
+    @Override
+    public AgentLegHandle startAgentLeg(AgentLegRequest request) {
+        AgentLegException failure = nextAgentLegFailure;
+        if (failure != null) {
+            nextAgentLegFailure = null;
+            throw failure;
+        }
+        String callId = contactIdToCallId.get(request.contactId());
+        CallSession session = callId == null ? null : sessions.get(callId);
+        if (session == null || session.getStatus() == CallSession.CallStatus.ENDED) {
+            throw new AgentLegException.NotCreated("Brak aktywnej sesji klienta dla kontaktu " + request.contactId(),
+                    null);
+        }
+        String legSid = "mock-leg-" + agentLegCounter.getAndIncrement();
+        agentLegs.add(new MockAgentLeg(legSid, callId, request));
+        sessions.put(callId, session.withAgentCallSid(legSid).withConferenceName("contact-" + request.contactId()));
+        log.info("[MockTelephony] Noga agenta utworzona: legSid={}, contactId={}, agentId={}, identity={}, label={}",
+                legSid, request.contactId(), request.agentId(), request.address().identity(), request.label());
+        return new AgentLegHandle(legSid, callId);
+    }
+
+    @Override
+    public boolean endAgentLeg(UUID tenantId, String legSid, AgentLegEndMode mode) {
+        agentLegEnds.add(new MockAgentLegEnd(legSid, mode));
+        return agentLegEndAccepted;
+    }
+
+    @Override
+    public void markAgentLegAnswered(UUID tenantId, UUID contactId, UUID agentId) {
+        String callId = contactIdToCallId.get(contactId);
+        CallSession session = callId == null ? null : sessions.get(callId);
+        if (session == null || session.getStatus() == CallSession.CallStatus.ENDED) {
+            return;
+        }
+        CallSession updated = session.withStatus(CallSession.CallStatus.ACTIVE).withAgentId(agentId)
+                .withAnsweredAt(session.getAnsweredAt() != null ? session.getAnsweredAt() : Instant.now());
+        sessions.put(callId, updated);
+        eventPublisher.publishAnswered(callId, tenantId, agentId, updated.getFrom(), updated.getTo());
+    }
+
+    @Override
+    public void recordAgentLegAnswerTime(UUID tenantId, UUID contactId) {
+        String callId = contactIdToCallId.get(contactId);
+        CallSession session = callId == null ? null : sessions.get(callId);
+        if (session == null || session.getStatus() == CallSession.CallStatus.ENDED || session.getAnsweredAt() != null) {
+            return;
+        }
+        sessions.put(callId, session.withAnsweredAt(Instant.now()));
+    }
+
+    /** Agent legs created so far, in creation order (for assertions). */
+    public List<MockAgentLeg> startedAgentLegs() {
+        return List.copyOf(agentLegs);
+    }
+
+    /** End requests received so far, in order (for assertions). */
+    public List<MockAgentLegEnd> agentLegEndRequests() {
+        return List.copyOf(agentLegEnds);
+    }
+
+    /** The next {@link #startAgentLeg} fails with this exception (one shot): simulates a refusal / a lost response. */
+    public void failNextAgentLegCreate(AgentLegException failure) {
+        this.nextAgentLegFailure = failure;
+    }
+
+    /** Whether {@link #endAgentLeg} reports the provider as having accepted the end request. */
+    public void setAgentLegEndAccepted(boolean accepted) {
+        this.agentLegEndAccepted = accepted;
+    }
+
+    /**
+     * Delivers a provider status callback of an agent leg to the ring-first coordinator, exactly as the webhook would.
+     *
+     * @return the coordinator's verdict, or {@code null} when no coordinator is wired
+     */
+    public RingFirstService.CallbackResult simulateAgentLegStatus(String legSid, String callStatus, Long sequence,
+                                                                  Integer sipCode) {
+        MockAgentLeg leg = agentLegs.stream().filter(l -> l.legSid().equals(legSid)).findFirst()
+                .orElseThrow(() -> new TelephonyException(legSid, "Nieznana noga agenta: " + legSid));
+        if (ringFirst == null) {
+            return null;
+        }
+        return ringFirst.onAgentLegStatus(new AgentLegCallback(leg.request().tenantId(), leg.request().attemptId(),
+                legSid, callStatus, sequence, sipCode));
+    }
 
     // =========================================================================
     // TelephonyAdapter implementation
@@ -215,6 +336,17 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
             String endStatus = session.getAnsweredAt() != null ? "COMPLETED" : "ABANDONED";
             contactService.updateContactStatusOnTelephonyEvent(
                     session.getContactId(), session.getTenantId(), endStatus, endedAt);
+        }
+
+        // BE-356: the call is over, so the agent leg of a MOBILE agent is ended (canceled while ringing, completed
+        // once answered) - the same coordinator call the Twilio adapter makes when the customer hangs up
+        if (ringFirst != null && session.getContactId() != null && !"CONSULTATION".equals(session.getDirection())) {
+            try {
+                ringFirst.onCustomerHangup(updated.getTenantId(), session.getContactId());
+            } catch (RuntimeException e) {
+                log.warn("[MockTelephony] Ring-first: błąd kończenia nogi po rozłączeniu: callId={}, error={}",
+                        callId, e.getMessage());
+            }
         }
 
         eventPublisher.publishHangup(

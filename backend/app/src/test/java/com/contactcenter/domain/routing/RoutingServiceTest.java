@@ -108,6 +108,7 @@ class RoutingServiceTest {
                 customerService, rabbitTemplate, queueAssignmentService, userService,
                 broadcaster, contactService, contactEventService, socialDefaultQueueResolver,
                 releaseExclusionStore, passThroughQueueLock());
+        routingService.setRingFirstService(org.mockito.Mockito.mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
         // Domyślnie: all_agents=TRUE (brak filtru) – zachowanie sprzed BE-047
         lenient().when(queueAssignmentService.isAllAgents(any(UUID.class), any(UUID.class)))
                 .thenReturn(true);
@@ -828,11 +829,14 @@ class RoutingServiceTest {
         }
 
         private RoutingServiceImpl serviceWithMeters(io.micrometer.core.instrument.simple.SimpleMeterRegistry meters) {
-            return new RoutingServiceImpl(routingEngine, queueService, customerService,
+            RoutingServiceImpl built = new RoutingServiceImpl(routingEngine, queueService, customerService,
                     rabbitTemplate, queueAssignmentService, userService, broadcaster, contactService,
                     contactEventService, socialDefaultQueueResolver, releaseExclusionStore,
                     new RoutingQueueLock(com.contactcenter.support.NoOpLockProvider.executor(),
                             new com.contactcenter.infrastructure.lock.LockSkipMetrics(meters), 0, 50, 60_000));
+            built.setRingFirstService(org.mockito.Mockito.mock(
+                    com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
+            return built;
         }
 
         @Test
@@ -867,6 +871,7 @@ class RoutingServiceTest {
                     contactEventService, socialDefaultQueueResolver, releaseExclusionStore,
                     new RoutingQueueLock(com.contactcenter.support.NoOpLockProvider.executor(),
                             new com.contactcenter.infrastructure.lock.LockSkipMetrics(meters), 0, 50, 60_000));
+        service.setRingFirstService(org.mockito.Mockito.mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
             UUID otherAgent = UUID.fromString("77777777-7777-7777-7777-777777777777");
             Contact phone = buildContact();
             phone.setChannel("PHONE");
@@ -1157,6 +1162,121 @@ class RoutingServiceTest {
     }
 
     /** Stands in for the conditional DB write that wins: mutates the entity like the real service does (BE-159). */
+    // =========================================================================
+    // BE-356: hook ring-first po przydziale
+    // =========================================================================
+
+    @Nested
+    @DisplayName("routeContact - hook ring-first (BE-356)")
+    class RingFirstHook {
+
+        private final com.contactcenter.domain.telephony.ringfirst.RingFirstService ringFirst =
+                org.mockito.Mockito.mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class);
+
+        @BeforeEach
+        void wire() {
+            routingService.setRingFirstService(ringFirst);
+        }
+
+        private Contact stubAssignment() {
+            Queue queue = buildQueue("FIRST_AVAILABLE", List.of());
+            Contact contact = buildContact();
+            when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(routingEngine.findBestAgent(any(), any()))
+                    .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
+            when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any()))
+                    .thenAnswer(inv -> assignWins(inv));
+            return contact;
+        }
+
+        @Test
+        @DisplayName("po przydziale wola onContactAssigned z kanalem, nazwa kolejki i numerem")
+        void callsHookAfterAssignment() {
+            Contact contact = stubAssignment();
+
+            Optional<UUID> result = routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
+
+            assertThat(result).contains(AGENT_ID);
+            verify(ringFirst).onContactAssigned(eq(TENANT_ID), eq(CONTACT_ID), eq(AGENT_ID),
+                    eq(contact.getChannel()), any(), eq(contact.getRemoteAddress()));
+        }
+
+        @Test
+        @DisplayName("bez przydzialu hook nie jest wolany")
+        void noHookWithoutAssignment() {
+            Queue queue = buildQueue("FIRST_AVAILABLE", List.of());
+            when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(buildContact()));
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.empty());
+
+            assertThat(routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID)).isEmpty();
+
+            verifyNoInteractions(ringFirst);
+        }
+
+        @Test
+        @DisplayName("S6: prawdziwy RingFirstServiceImpl, resolver rzuca (wątek listenera): routing konczy sie przydzialem, "
+                + "kontakt zostaje ASSIGNED, brak nogi")
+        void realCoordinatorWithThrowingResolverDoesNotFailRouting() {
+            var resolver = org.mockito.Mockito.mock(
+                    com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver.class);
+            when(resolver.resolve(any(), any())).thenThrow(new IllegalStateException("db down"));
+            var telephony = org.mockito.Mockito.mock(com.contactcenter.domain.telephony.TelephonyAdapter.class);
+            var real = new com.contactcenter.domain.telephony.ringfirst.RingFirstServiceImpl(
+                    new com.contactcenter.domain.telephony.ringfirst.InMemoryAgentLegStore(), telephony, resolver,
+                    org.mockito.Mockito.mock(com.contactcenter.domain.mobiledevice.MobileDeviceService.class),
+                    org.mockito.Mockito.mock(com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService.class),
+                    org.mockito.Mockito.mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
+                    contactService, userService, org.mockito.Mockito.mock(
+                            org.springframework.context.ApplicationEventPublisher.class),
+                    new com.contactcenter.domain.telephony.ringfirst.RingFirstProperties());
+            routingService.setRingFirstService(real);
+            Contact contact = buildContact();
+            contact.setChannel("PHONE");
+            Queue queue = buildQueue("FIRST_AVAILABLE", List.of());
+            when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(routingEngine.findBestAgent(any(), any()))
+                    .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
+            when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any()))
+                    .thenAnswer(inv -> assignWins(inv));
+
+            assertThat(routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID)).contains(AGENT_ID);
+
+            verify(contactService).assignQueuedContact(any(Contact.class), eq(AGENT_ID), any(), any());
+            verify(contactService, never()).assignAgent(any(), any(), any());
+            org.mockito.Mockito.verifyNoInteractions(telephony);
+        }
+
+        @Test
+        @DisplayName("M2: brak koordynatora nie jest cichy - setter odrzuca null, a niepodpiety serwis rzuca po przydziale")
+        void missingCoordinatorFailsLoudly() {
+            assertThatThrownBy(() -> routingService.setRingFirstService(null))
+                    .isInstanceOf(NullPointerException.class);
+
+            RoutingServiceImpl unwired = new RoutingServiceImpl(routingEngine, queueService,
+                    customerService, rabbitTemplate, queueAssignmentService, userService,
+                    broadcaster, contactService, contactEventService, socialDefaultQueueResolver,
+                    releaseExclusionStore, passThroughQueueLock());
+            stubAssignment();
+
+            assertThatThrownBy(() -> unwired.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("RingFirstService");
+        }
+
+        @Test
+        @DisplayName("wyjatek w hooku nie psuje routingu - agent nadal przydzielony")
+        void hookFailureDoesNotFailRouting() {
+            stubAssignment();
+            doThrow(new IllegalStateException("boom")).when(ringFirst)
+                    .onContactAssigned(any(), any(), any(), any(), any(), any());
+
+            assertThat(routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID)).contains(AGENT_ID);
+        }
+    }
+
     private static AssignmentResult assignWins(org.mockito.invocation.InvocationOnMock inv) {
         Contact c = inv.getArgument(0);
         c.setAgentId(inv.getArgument(1));

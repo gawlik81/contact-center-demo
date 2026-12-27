@@ -1,5 +1,17 @@
 package com.contactcenter.domain;
 
+import com.contactcenter.domain.mobiledevice.AgentVoiceAddress;
+import com.contactcenter.domain.mobiledevice.VoiceEndpoint;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegEndMode;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegException;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegHandle;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegRequest;
+import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
+import com.contactcenter.security.TenantContext;
+import com.twilio.exception.ApiConnectionException;
+import com.twilio.type.PhoneNumber;
+import org.junit.jupiter.api.AfterEach;
+import org.mockito.ArgumentCaptor;
 import com.contactcenter.domain.tenant.TwilioConfigChangedEvent;
 import com.contactcenter.domain.customer.Customer;
 import com.contactcenter.domain.tenant.Tenant;
@@ -187,6 +199,8 @@ class TwilioTelephonyAdapterTest {
                 com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver.webAddress(inv.getArgument(1))));
         adapter.setVoiceAddressResolver(voiceAddressResolver);
         adapter.setAgentVoiceEndpointService(agentVoiceEndpointService);
+        // BE-356: the ring-first coordinator is a required collaborator (a plain mock = no ring-first leg in flight)
+        adapter.setRingFirstService(mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
         // init() inicjalizuje Caffeine cache bez wywoływania Twilio.init() (usunięte w BE-058)
         // oraz bez konfigurowania statusCallbacków (tenantService zwraca pustą listę)
         adapter.init();
@@ -404,6 +418,29 @@ class TwilioTelephonyAdapterTest {
         }
 
         @Test
+        @DisplayName("BE-356 M1: answerCall agenta MOBILE (żywe urządzenie): 409 ANSWER_ON_MOBILE przed zmianą stanu, "
+                + "żadna druga noga (Call.creator) i brak przydziału")
+        void answerCallOnMobileCreatesNoSecondLeg() {
+            putSessionIntoRedis(ringingSession("INBOUND"));
+            when(voiceAddressResolver.resolve(TENANT_ID, AGENT_ID)).thenReturn(Optional.of(
+                    new com.contactcenter.domain.mobiledevice.AgentVoiceAddress(AGENT_ID,
+                            com.contactcenter.domain.mobiledevice.VoiceEndpoint.MOBILE,
+                            "agent_0123456789abcdef0123456789abcdef_89abcdef")));
+
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                assertThatThrownBy(() -> adapter.answerCall(CALL_SID, AGENT_ID))
+                        .isInstanceOf(TelephonyAdapter.AnswerOnMobileException.class);
+
+                call.verifyNoInteractions();
+            }
+            CallSession after = adapter.getCallSession(CALL_SID);
+            assertThat(after.getStatus()).isEqualTo(CallSession.CallStatus.RINGING);
+            assertThat(after.getAnsweredAt()).isNull();
+            verify(eventPublisher, never()).publishAnswered(anyString(), any(), any(), anyString(), anyString());
+            verifyNoInteractions(contactService);
+        }
+
+        @Test
         @DisplayName("S1: błąd naprawy kolumny nie zmienia wyniku (nadal NoDialTargetException)")
         void repairFailureIsSwallowed() {
             putSessionIntoRedis(ringingSession("INBOUND"));
@@ -502,6 +539,33 @@ class TwilioTelephonyAdapterTest {
                 }
                 call.verifyNoInteractions();
                 verify(agentVoiceEndpointService, times(2)).get(TENANT_ID, AGENT_ID);
+            } finally {
+                com.contactcenter.security.TenantContext.clear();
+            }
+        }
+
+        @Test
+        @DisplayName("BE-356 S-C: transfer do agenta MOBILE (BLIND i ATTENDED): odmowa przed ruszeniem klienta, bez Call.*")
+        void transferToMobileAgentRefusedForBothTypes() {
+            com.contactcenter.domain.user.UserService users = mock(com.contactcenter.domain.user.UserService.class);
+            when(users.findAgentByIdAndTenantId(AGENT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(new com.contactcenter.domain.user.AppUser()));
+            adapter.setUserService(users);
+            when(voiceAddressResolver.resolve(TENANT_ID, AGENT_ID)).thenReturn(Optional.of(
+                    new com.contactcenter.domain.mobiledevice.AgentVoiceAddress(AGENT_ID,
+                            com.contactcenter.domain.mobiledevice.VoiceEndpoint.MOBILE,
+                            "agent_0123456789abcdef0123456789abcdef_89abcdef")));
+            com.contactcenter.security.TenantContext.setTenantId(TENANT_ID);
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                for (TelephonyAdapter.TransferType type : TelephonyAdapter.TransferType.values()) {
+                    com.contactcenter.domain.telephony.TransferRequest request =
+                            new com.contactcenter.domain.telephony.TransferRequest(type,
+                                    com.contactcenter.domain.telephony.TransferTargetType.AGENT, null, AGENT_ID, null);
+                    assertThatThrownBy(() -> adapter.initiateTransfer(CALL_SID, request))
+                            .as("transfer %s", type)
+                            .isInstanceOf(TelephonyAdapter.TransferToMobileUnsupportedException.class);
+                }
+                call.verifyNoInteractions();
             } finally {
                 com.contactcenter.security.TenantContext.clear();
             }
@@ -1960,6 +2024,298 @@ class TwilioTelephonyAdapterTest {
 
                 assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
                         .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+            }
+        }
+    }
+
+    // =========================================================================
+    // Ring-first (BE-356)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("ring-first: noga agenta mobilnego (BE-356)")
+    class RingFirstLeg {
+
+        private static final String IDENTITY = "agent_0123456789abcdef0123456789abcdef_89abcdef";
+        private static final String LEG_SID = "CAleg0123456789abcdef0123456789ab";
+        private final UUID attemptId = UUID.fromString("dddddddd-0000-0000-0000-000000000009");
+        private CallCreator creator;
+        private Call createdCall;
+        private final java.util.List<Object[]> creatorArgs = new java.util.ArrayList<>();
+
+        @BeforeEach
+        void givenCustomerCall() {
+            TenantContext.setTenantId(TENANT_ID);
+            putSessionIntoRedis(CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).from(FROM).to(TO)
+                    .status(CallSession.CallStatus.RINGING).startedAt(java.time.Instant.now())
+                    .contactId(CONTACT_ID).build());
+            when(contactService.findCallSidByContactId(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(CALL_SID));
+            creator = mock(CallCreator.class);
+            createdCall = mock(Call.class);
+            when(createdCall.getSid()).thenReturn(LEG_SID);
+            when(creator.create(any(com.twilio.http.TwilioRestClient.class))).thenReturn(createdCall);
+        }
+
+        @AfterEach
+        void clearTenant() {
+            TenantContext.clear();
+        }
+
+        private AgentLegRequest request() {
+            return new AgentLegRequest(attemptId, TENANT_ID, CONTACT_ID, AGENT_ID,
+                    new AgentVoiceAddress(AGENT_ID, VoiceEndpoint.MOBILE, IDENTITY), "Sprzedaż · ••• ••• 123");
+        }
+
+        private MockedStatic<Call> stubCreator() {
+            MockedStatic<Call> call = mockStatic(Call.class);
+            call.when(() -> Call.creator(any(), any(), (Twiml) any())).thenAnswer(inv -> {
+                creatorArgs.add(inv.getArguments());
+                return creator;
+            });
+            return call;
+        }
+
+        @Test
+        @DisplayName("noga: To = client:<identity> z contactId i etykietą (bez imienia i numeru), callback z attemptId, timeout, TwiML konferencji")
+        void createsTheLegWithParametersAndCallback() {
+            try (MockedStatic<Call> call = stubCreator()) {
+                AgentLegHandle handle = adapter.startAgentLeg(request());
+
+                assertThat(handle).isEqualTo(new AgentLegHandle(LEG_SID, CALL_SID));
+            }
+
+            Object[] args = creatorArgs.get(0);
+            String to = args[0].toString();
+            assertThat(to).startsWith("client:" + IDENTITY + "?contactId=" + CONTACT_ID + "&label=");
+            assertThat(java.net.URLDecoder.decode(to.substring(to.indexOf("label=") + 6),
+                    java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("Sprzedaż · ••• ••• 123");
+            assertThat(to).doesNotContain("+").doesNotContain(" ");
+            assertThat(args[1].toString()).isEqualTo("+48111000111");
+            String twiml = args[2].toString();
+            assertThat(twiml).contains("<Conference").contains("contact-" + CONTACT_ID)
+                    .contains("startConferenceOnEnter=\"true\"");
+            ArgumentCaptor<URI> callback = ArgumentCaptor.forClass(URI.class);
+            verify(creator).setStatusCallback(callback.capture());
+            assertThat(callback.getValue().toString()).isEqualTo("https://example.com/api/telephony/webhook/twilio"
+                    + "/agent-leg?tenantId=" + TENANT_ID + "&attemptId=" + attemptId);
+            verify(creator).setStatusCallbackEvent(List.of("initiated", "ringing", "answered", "completed"));
+            verify(creator).setStatusCallbackMethod(com.twilio.http.HttpMethod.POST);
+            verify(creator).setTimeout(30);
+        }
+
+        @Test
+        @DisplayName("noga tylko dzwoni: sesja i kontakt bez zmian (RINGING, brak odebrania), SID nogi zapisany w sesji")
+        void legOnlyLinksTheSession() {
+            try (MockedStatic<Call> call = stubCreator()) {
+                adapter.startAgentLeg(request());
+            }
+
+            CallSession session = adapter.getCallSession(CALL_SID);
+            assertThat(session.getStatus()).isEqualTo(CallSession.CallStatus.RINGING);
+            assertThat(session.getAnsweredAt()).isNull();
+            assertThat(session.getAgentCallSid()).isEqualTo(LEG_SID);
+            assertThat(session.getConferenceName()).isEqualTo("contact-" + CONTACT_ID);
+            verify(contactService, never()).updateContactStatusOnTelephonyEvent(any(), any(), any(), any());
+            verify(contactService, never()).assignAgent(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("błąd sieci (ApiException bez kodu, ApiConnectionException): wynik NIEZNANY, jedno żądanie, bez ponowienia")
+        void networkErrorIsUnknownAndNeverRetried() {
+            when(creator.create(any(com.twilio.http.TwilioRestClient.class)))
+                    .thenThrow(new ApiException("timeout", new java.net.SocketTimeoutException("read")));
+            try (MockedStatic<Call> call = stubCreator()) {
+                assertThatThrownBy(() -> adapter.startAgentLeg(request()))
+                        .isInstanceOf(AgentLegException.OutcomeUnknown.class);
+            }
+            verify(creator, times(1)).create(any(com.twilio.http.TwilioRestClient.class));
+
+            when(creator.create(any(com.twilio.http.TwilioRestClient.class)))
+                    .thenThrow(new ApiConnectionException("reset", new java.io.IOException("reset")));
+            try (MockedStatic<Call> call = stubCreator()) {
+                assertThatThrownBy(() -> adapter.startAgentLeg(request()))
+                        .isInstanceOf(AgentLegException.OutcomeUnknown.class);
+            }
+            assertThat(adapter.getCallSession(CALL_SID).getAgentCallSid()).as("no SID, no link").isNull();
+        }
+
+        @Test
+        @DisplayName("odmowa Twilio (4xx) i brak połączenia z hostem to pewne niepowodzenie, nie wynik nieznany")
+        void refusalIsCertain() {
+            when(creator.create(any(com.twilio.http.TwilioRestClient.class)))
+                    .thenThrow(new ApiException("invalid", 21211, null, 400, null));
+            try (MockedStatic<Call> call = stubCreator()) {
+                assertThatThrownBy(() -> adapter.startAgentLeg(request()))
+                        .isInstanceOf(AgentLegException.NotCreated.class);
+            }
+
+            when(creator.create(any(com.twilio.http.TwilioRestClient.class)))
+                    .thenThrow(new ApiConnectionException("no route", new java.net.ConnectException("refused")));
+            try (MockedStatic<Call> call = stubCreator()) {
+                assertThatThrownBy(() -> adapter.startAgentLeg(request()))
+                        .isInstanceOf(AgentLegException.NotCreated.class);
+            }
+        }
+
+        @Test
+        @DisplayName("5xx Twilio: wynik nieznany (żądanie mogło się wykonać)")
+        void serverErrorIsUnknown() {
+            when(creator.create(any(com.twilio.http.TwilioRestClient.class)))
+                    .thenThrow(new ApiException("boom", 20500, null, 503, null));
+            try (MockedStatic<Call> call = stubCreator()) {
+                assertThatThrownBy(() -> adapter.startAgentLeg(request()))
+                        .isInstanceOf(AgentLegException.OutcomeUnknown.class);
+            }
+        }
+
+        @Test
+        @DisplayName("bez skonfigurowanego callbacku statusu nie dzwonimy w ciemno")
+        void noCallbackUrlNoLeg() {
+            twilioProperties.setStatusCallbackUrl(null);
+            try (MockedStatic<Call> call = stubCreator()) {
+                assertThatThrownBy(() -> adapter.startAgentLeg(request()))
+                        .isInstanceOf(AgentLegException.NotCreated.class);
+                call.verify(() -> Call.creator(any(), any(), (Twiml) any()), never());
+            }
+        }
+
+        @Test
+        @DisplayName("brak sesji klienta albo zakończona: noga nie powstaje")
+        void noCustomerCall() {
+            redisStore.clear();
+            try (MockedStatic<Call> call = stubCreator()) {
+                assertThatThrownBy(() -> adapter.startAgentLeg(request()))
+                        .isInstanceOf(AgentLegException.NotCreated.class);
+                call.verify(() -> Call.creator(any(), any(), (Twiml) any()), never());
+            }
+        }
+
+        @Test
+        @DisplayName("endAgentLeg: canceled gdy dzwoni, completed po odebraniu; 404 = już zakończona")
+        void endsTheLegWithTheRightStatus() {
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                when(updater.setStatus(any())).thenReturn(updater);
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenReturn(mock(Call.class));
+                call.when(() -> Call.updater(LEG_SID)).thenReturn(updater);
+
+                assertThat(adapter.endAgentLeg(TENANT_ID, LEG_SID, AgentLegEndMode.CANCEL)).isTrue();
+                assertThat(adapter.endAgentLeg(TENANT_ID, LEG_SID, AgentLegEndMode.COMPLETE)).isTrue();
+                verify(updater).setStatus(Call.UpdateStatus.CANCELED);
+                verify(updater).setStatus(Call.UpdateStatus.COMPLETED);
+
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new ApiException("gone", 20404, null, 404, null));
+                assertThat(adapter.endAgentLeg(TENANT_ID, LEG_SID, AgentLegEndMode.CANCEL)).isTrue();
+            }
+        }
+
+        @Test
+        @DisplayName("endAgentLeg: odmowa (np. noga już nie dzwoni) i błąd sieci = nie przyjęto, bez wyjątku")
+        void refusedEndIsReportedNotThrown() {
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                when(updater.setStatus(any())).thenReturn(updater);
+                call.when(() -> Call.updater(LEG_SID)).thenReturn(updater);
+
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new ApiException("not ringing", 21220, null, 400, null));
+                assertThat(adapter.endAgentLeg(TENANT_ID, LEG_SID, AgentLegEndMode.CANCEL)).isFalse();
+
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new ApiException("timeout", new java.net.SocketTimeoutException("read")));
+                assertThat(adapter.endAgentLeg(TENANT_ID, LEG_SID, AgentLegEndMode.COMPLETE)).isFalse();
+            }
+        }
+
+        @Test
+        @DisplayName("markAgentLegAnswered: sesja ACTIVE z agentem i czasem odebrania, event CALL_ANSWERED")
+        void answeredMarksTheSession() {
+            adapter.markAgentLegAnswered(TENANT_ID, CONTACT_ID, AGENT_ID);
+
+            CallSession session = adapter.getCallSession(CALL_SID);
+            assertThat(session.getStatus()).isEqualTo(CallSession.CallStatus.ACTIVE);
+            assertThat(session.getAgentId()).isEqualTo(AGENT_ID);
+            assertThat(session.getAnsweredAt()).isNotNull();
+            verify(eventPublisher).publishAnswered(CALL_SID, TENANT_ID, AGENT_ID, FROM, TO);
+        }
+
+        @Test
+        @DisplayName("BE-356 S-A: recordAgentLegAnswerTime zapisuje tylko answeredAt; potem completed klienta = COMPLETED, nie ABANDONED")
+        void impliedAnswerTimeMakesTheContactCompleted() {
+            adapter.recordAgentLegAnswerTime(TENANT_ID, CONTACT_ID);
+
+            CallSession after = adapter.getCallSession(CALL_SID);
+            assertThat(after.getAnsweredAt()).isNotNull();
+            assertThat(after.getStatus()).as("not ACTIVE").isEqualTo(CallSession.CallStatus.RINGING);
+            verifyNoInteractions(eventPublisher);
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "inbound");
+
+            verify(contactService).updateContactStatusIfNotTerminal(eq(CONTACT_ID), eq(TENANT_ID), eq("COMPLETED"),
+                    any());
+            verify(contactService, never()).updateContactStatusIfNotTerminal(any(), any(), eq("ABANDONED"), any());
+        }
+
+        @Test
+        @DisplayName("klient rozłącza, a noga jest ring-first: kończy ją koordynator, stara ścieżka (completed) NIE jest użyta")
+        void customerHangupDelegatesToRingFirst() {
+            RingFirstService ringFirst = mock(RingFirstService.class);
+            when(ringFirst.onCustomerHangup(TENANT_ID, CONTACT_ID)).thenReturn(true);
+            adapter.setRingFirstService(ringFirst);
+            putSessionIntoRedis(CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).from(FROM).to(TO)
+                    .status(CallSession.CallStatus.RINGING).startedAt(java.time.Instant.now())
+                    .contactId(CONTACT_ID).agentCallSid(LEG_SID).build());
+
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "inbound");
+
+                call.verify(() -> Call.updater(anyString()), never());
+            }
+            verify(ringFirst).onCustomerHangup(TENANT_ID, CONTACT_ID);
+        }
+
+        @Test
+        @DisplayName("klient rozłącza, noga NIE jest ring-first (agent WEB): stara ścieżka bez zmian (completed na nodze agenta)")
+        void customerHangupForWebAgentIsUnchanged() {
+            RingFirstService ringFirst = mock(RingFirstService.class);
+            when(ringFirst.onCustomerHangup(TENANT_ID, CONTACT_ID)).thenReturn(false);
+            adapter.setRingFirstService(ringFirst);
+            putSessionIntoRedis(CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).from(FROM).to(TO)
+                    .status(CallSession.CallStatus.ACTIVE).startedAt(java.time.Instant.now())
+                    .contactId(CONTACT_ID).agentCallSid(AGENT_CALL_SID).build());
+
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                when(updater.setStatus(any())).thenReturn(updater);
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenReturn(mock(Call.class));
+                call.when(() -> Call.updater(AGENT_CALL_SID)).thenReturn(updater);
+
+                adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "inbound");
+
+                verify(updater).setStatus(Call.UpdateStatus.COMPLETED);
+            }
+        }
+
+        @Test
+        @DisplayName("błąd koordynatora przy rozłączeniu klienta: wraca stara ścieżka, telefon nie dzwoni dalej")
+        void coordinatorFailureFallsBackToLegacy() {
+            RingFirstService ringFirst = mock(RingFirstService.class);
+            when(ringFirst.onCustomerHangup(any(), any())).thenThrow(new IllegalStateException("redis down"));
+            adapter.setRingFirstService(ringFirst);
+            putSessionIntoRedis(CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).from(FROM).to(TO)
+                    .status(CallSession.CallStatus.RINGING).startedAt(java.time.Instant.now())
+                    .contactId(CONTACT_ID).agentCallSid(LEG_SID).build());
+
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                when(updater.setStatus(any())).thenReturn(updater);
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenReturn(mock(Call.class));
+                call.when(() -> Call.updater(LEG_SID)).thenReturn(updater);
+
+                adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "inbound");
+
+                verify(updater).setStatus(Call.UpdateStatus.COMPLETED);
             }
         }
     }

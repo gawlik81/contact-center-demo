@@ -87,6 +87,7 @@ class QueuelessPhoneContactRoutingIntegrationTest {
                 mock(ReleaseExclusionStore.class),
                 new RoutingQueueLock(NoOpLockProvider.executor(),
                         new LockSkipMetrics(new SimpleMeterRegistry()), 0, 50, 60_000));
+        routing.setRingFirstService(org.mockito.Mockito.mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
     }
 
     @AfterEach

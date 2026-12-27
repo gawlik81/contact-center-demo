@@ -3,7 +3,14 @@ package com.contactcenter.domain.telephony;
 import com.contactcenter.domain.mobiledevice.AgentVoiceAddress;
 import com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver;
 import com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService;
+import com.contactcenter.domain.mobiledevice.VoiceEndpoint;
 import com.contactcenter.domain.tenant.TwilioConfigChangedEvent;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegEndMode;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegException;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegHandle;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegRequest;
+import com.contactcenter.domain.telephony.ringfirst.RingFirstProperties;
+import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
 import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.infrastructure.cache.CacheInvalidationBus;
 import com.contactcenter.infrastructure.cache.CacheInvalidationChannel;
@@ -184,6 +191,34 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
   @Autowired
   public void setAgentVoiceEndpointService(AgentVoiceEndpointService agentVoiceEndpointService) {
     this.agentVoiceEndpointService = agentVoiceEndpointService;
+  }
+
+  /**
+   * BE-356: ring-first coordinator, told when the customer's call ends so that it ends the agent leg of a MOBILE agent
+   * with the right Twilio status. REQUIRED in production ({@code @Lazy} setter, because the coordinator itself needs
+   * this adapter): a missing coordinator would silently leave a ringing phone nobody ends. Tests that build the adapter
+   * by hand must call the setter; {@link #requireRingFirst()} fails loudly otherwise.
+   */
+  private RingFirstService ringFirst;
+
+  @Lazy
+  @Autowired
+  public void setRingFirstService(RingFirstService ringFirst) {
+    this.ringFirst = java.util.Objects.requireNonNull(ringFirst, "ringFirst");
+  }
+
+  private RingFirstService requireRingFirst() {
+    if (ringFirst == null) {
+      throw new IllegalStateException("RingFirstService is not wired into TwilioTelephonyAdapter (BE-356)");
+    }
+    return ringFirst;
+  }
+
+  private RingFirstProperties ringFirstProperties = new RingFirstProperties();
+
+  @Autowired(required = false)
+  public void setRingFirstProperties(RingFirstProperties ringFirstProperties) {
+    this.ringFirstProperties = ringFirstProperties;
   }
 
   private void repairStaleVoiceEndpoint(String callId, UUID tenantId, UUID agentId) {
@@ -938,6 +973,16 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         repairStaleVoiceEndpoint(callId, session.getTenantId(), effectiveAgentId);
         throw new NoDialTargetException(callId, effectiveAgentId);
       }
+      // BE-356 (M1): a MOBILE agent's phone is rung ONLY by the server-side ring-first leg (assignment) - never by the
+      // browser "Answer" button. Dialling here would ring the same device a second time and the controller would make
+      // the contact ACTIVE regardless of the leg. Refused BEFORE any state change (409 ANSWER_ON_MOBILE); the
+      // controller does not run assignAgent. A refusal rather than an idempotent no-op: a no-op 200 would make the
+      // web UI show an answered call that nobody has answered.
+      if (agentAddress.channel() == VoiceEndpoint.MOBILE) {
+        log.info("[TwilioAdapter] answerCall odrzucony - agent na kanale MOBILE odbiera w aplikacji: callId={}, "
+            + "agentId={}, contactId={}", callId, effectiveAgentId, session.getContactId());
+        throw new AnswerOnMobileException(callId, effectiveAgentId);
+      }
     }
 
     // Uzupełnij agentId w sesji – może być null dla połączeń przychodzących przed przydziałem
@@ -1062,19 +1107,11 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
   }
 
   /**
-   * Inicjuje połączenie Twilio do agenta (Twilio Client SDK) i wchodzi go do konferencji.
-   *
-   * <p>Agent dołącza jako moderator ({@code startConferenceOnEnter="true"}), co powoduje
-   * start konferencji i zestawienie audio z klientem czekającym z parametrem
-   * {@code startConferenceOnEnter="false"}.
-   *
-   * @param session      aktywna sesja połączenia z ustawionym contactId i agentId
-   * @param agentAddress adres agenta już rozstrzygnięty przez {@link AgentVoiceAddressResolver} (nigdy null)
+   * TwiML of the agent leg: the agent joins the customer's conference {@code contact-{contactId}} as its moderator
+   * (the same for the browser path, {@link #dialAgentIntoConference}, and for the ring-first leg, BE-356). Recording
+   * is optional ({@code twilio.recording-enabled}).
    */
-  private void dialAgentIntoConference(CallSession session, AgentVoiceAddress agentAddress) {
-    String conferenceName = "contact-" + session.getContactId().toString();
-    String agentClientId = agentAddress.identity();
-
+  private String buildAgentConferenceTwiml(UUID tenantId, String conferenceName) {
     // Buduj atrybuty <Conference> dynamicznie – nagrywanie jest opcjonalne.
     // record="record-from-start" powoduje że Twilio nagrywa całą konferencję
     // i po jej zakończeniu wysyła POST na recordingStatusCallback z ConferenceSid (CF...)
@@ -1085,11 +1122,11 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
     if (twilioProperties.isRecordingEnabled()) {
       conferenceAttrs.append(" record=\"record-from-start\"");
-      String callbackBase = buildRawWebhookBaseUrl(session.getTenantId());
+      String callbackBase = buildRawWebhookBaseUrl(tenantId);
       if (StringUtils.hasText(callbackBase)) {
         // URL musi zawierać tenantId – controller parsuje go z query param
         String recordingCallbackUrl = callbackBase + "/recording?tenantId="
-            + session.getTenantId().toString();
+            + tenantId.toString();
         conferenceAttrs.append(" recordingStatusCallback=\"")
             .append(recordingCallbackUrl)
             .append("\"");
@@ -1103,12 +1140,29 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
     }
 
-    String agentTwiml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
         + "<Response><Dial>"
         + "<Conference " + conferenceAttrs + ">"
         + conferenceName
         + "</Conference>"
         + "</Dial></Response>";
+  }
+
+  /**
+   * Inicjuje połączenie Twilio do agenta (Twilio Client SDK) i wchodzi go do konferencji.
+   *
+   * <p>Agent dołącza jako moderator ({@code startConferenceOnEnter="true"}), co powoduje
+   * start konferencji i zestawienie audio z klientem czekającym z parametrem
+   * {@code startConferenceOnEnter="false"}.
+   *
+   * @param session      aktywna sesja połączenia z ustawionym contactId i agentId
+   * @param agentAddress adres agenta już rozstrzygnięty przez {@link AgentVoiceAddressResolver} (nigdy null)
+   */
+  private void dialAgentIntoConference(CallSession session, AgentVoiceAddress agentAddress) {
+    String conferenceName = "contact-" + session.getContactId().toString();
+    String agentClientId = agentAddress.identity();
+
+    String agentTwiml = buildAgentConferenceTwiml(session.getTenantId(), conferenceName);
 
     log.info("[TwilioAdapter] Dzwonię do agenta przez Twilio Client: agentClientId={}, conference={}",
         agentClientId, conferenceName);
@@ -1155,6 +1209,140 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
                 "agentClientId={}, conference={}, error={}",
           agentClientId, conferenceName, e.getMessage(), e);
     }
+  }
+
+  // =========================================================================
+  // Ring-first (BE-356, ADR-17): noga agenta mobilnego przy przydziale
+  // =========================================================================
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>The leg is created with {@code To = client:<identity>?contactId=..&label=..} (the spike confirmed that the query
+   * reaches the app as {@code customParameters}); the label is built by
+   * {@link com.contactcenter.domain.telephony.ringfirst.CallerLabel} (queue name + number masked to the last 3
+   * digits, owner decision Q-4). The status callback goes to {@code <callback base>/agent-leg} and carries our attempt
+   * id, so even a leg whose create response was lost is correlated. The request is sent ONCE: a second
+   * {@code Calls.create} would ring the agent twice.
+   *
+   * <p>The conference TwiML is the browser path's ({@link #buildAgentConferenceTwiml}); the session is only linked to
+   * the leg ({@code agentCallSid}, {@code conferenceName}) - status, answer time and the contact are untouched until
+   * {@link #markAgentLegAnswered}.
+   */
+  @Override
+  public AgentLegHandle startAgentLeg(AgentLegRequest request) {
+    UUID tenantId = request.tenantId();
+    CallSession session;
+    try {
+      session = requireSession(request.contactId().toString());
+    } catch (TelephonyException e) {
+      throw new AgentLegException.NotCreated("Brak sesji połączenia klienta dla kontaktu " + request.contactId(), e);
+    }
+    if (session.getStatus() == CallSession.CallStatus.ENDED) {
+      throw new AgentLegException.NotCreated("Połączenie klienta już zakończone: " + session.getCallId(), null);
+    }
+    String callbackBase = buildRawWebhookBaseUrl(tenantId);
+    if (!StringUtils.hasText(callbackBase)) {
+      // without the callback nobody would learn that the phone rang or was answered: do not ring blind
+      throw new AgentLegException.NotCreated("Brak twilio.status-callback-url - ring-first bez callbacków jest "
+          + "niemożliwy", null);
+    }
+    String conferenceName = "contact-" + request.contactId();
+    TwilioRestClient client;
+    com.twilio.rest.api.v2010.account.CallCreator creator;
+    try {
+      client = resolveRestClient(tenantId);
+      String to = request.address().dialTarget() + "?contactId=" + request.contactId()
+          + "&label=" + java.net.URLEncoder.encode(request.label(), java.nio.charset.StandardCharsets.UTF_8)
+              .replace("+", "%20");
+      creator = Call.creator(new PhoneNumber(to), new PhoneNumber(resolvePhoneNumber(tenantId)),
+          new Twiml(buildAgentConferenceTwiml(tenantId, conferenceName)));
+    } catch (RuntimeException e) {
+      throw new AgentLegException.NotCreated("Nie można przygotować nogi agenta: " + e.getMessage(), e);
+    }
+    creator.setStatusCallback(URI.create(callbackBase + "/agent-leg?tenantId=" + tenantId
+        + "&attemptId=" + request.attemptId()));
+    creator.setStatusCallbackMethod(com.twilio.http.HttpMethod.POST);
+    creator.setStatusCallbackEvent(List.of("initiated", "ringing", "answered", "completed"));
+    creator.setTimeout(ringFirstProperties.getRingTimeoutSeconds());
+
+    String legSid;
+    try {
+      legSid = creator.create(client).getSid();
+    } catch (ApiException | ApiConnectionException e) {
+      // BE-311 / BE-377: a network error (no code / status, IOException cause, lost response) is NOT a rejection
+      if (TwilioErrors.certainlyNotApplied(e)) {
+        throw new AgentLegException.NotCreated("Twilio odrzuciło utworzenie nogi agenta: " + e.getMessage(), e);
+      }
+      throw new AgentLegException.OutcomeUnknown("Brak odpowiedzi Twilio przy tworzeniu nogi agenta: "
+          + e.getMessage(), e);
+    }
+    log.info("[TwilioAdapter] Noga agenta mobilnego utworzona: legSid={}, contactId={}, agentId={}, attemptId={}",
+        maskSid(legSid), request.contactId(), request.agentId(), request.attemptId());
+    try {
+      CallSession fresh = loadSessionFromRedis(session.getCallId());
+      saveSession((fresh != null ? fresh : session).withAgentCallSid(legSid).withConferenceName(conferenceName));
+    } catch (RuntimeException e) {
+      // the leg exists: never fail the caller after a successful create (it would be taken for "not created")
+      log.warn("[TwilioAdapter] Noga {} utworzona, ale zapis sesji w Redis nie powiódł się: {}", legSid,
+          e.getMessage());
+    }
+    return new AgentLegHandle(legSid, session.getCallId());
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>{@code canceled} on a ringing leg, {@code completed} on an answered one (spike W0: cancel is a no-op after the
+   * answer). A refusal of a cancel because the leg is no longer ringing is reported as "not accepted": the answer
+   * callback that follows ends it with {@code completed}.
+   */
+  @Override
+  public boolean endAgentLeg(UUID tenantId, String legSid, AgentLegEndMode mode) {
+    Call.UpdateStatus status = mode == AgentLegEndMode.CANCEL ? Call.UpdateStatus.CANCELED
+        : Call.UpdateStatus.COMPLETED;
+    try {
+      Call.updater(legSid).setStatus(status).update(resolveRestClient(tenantId));
+      log.info("[TwilioAdapter] Noga agenta zakończona ({}): legSid={}", status, maskSid(legSid));
+      return true;
+    } catch (ApiException e) {
+      if (TwilioErrors.isNotFound(e)) {
+        return true; // already gone
+      }
+      log.warn("[TwilioAdapter] Twilio nie przyjęło zakończenia nogi agenta ({}): legSid={}, code={}, status={}",
+          status, maskSid(legSid), e.getCode(), e.getStatusCode());
+      return false;
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Błąd przy kończeniu nogi agenta ({}): legSid={}, error={}", status,
+          maskSid(legSid), e.getMessage());
+      return false;
+    }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void markAgentLegAnswered(UUID tenantId, UUID contactId, UUID agentId) {
+    CallSession session = requireSession(contactId.toString());
+    if (session.getStatus() == CallSession.CallStatus.ENDED) {
+      log.info("[TwilioAdapter] Agent odebrał nogę, ale połączenie klienta już zakończone: callId={}",
+          session.getCallId());
+      return;
+    }
+    CallSession updated = session.withStatus(CallSession.CallStatus.ACTIVE).withAgentId(agentId)
+        .withAnsweredAt(session.getAnsweredAt() != null ? session.getAnsweredAt() : Instant.now());
+    saveSession(updated);
+    eventPublisher.publishAnswered(updated.getCallId(), updated.getTenantId(), agentId, updated.getFrom(),
+        updated.getTo());
+  }
+
+  /** {@inheritDoc} Only {@code answeredAt}; status, agent and events are left alone. */
+  @Override
+  public void recordAgentLegAnswerTime(UUID tenantId, UUID contactId) {
+    CallSession session = requireSession(contactId.toString());
+    if (session.getStatus() == CallSession.CallStatus.ENDED || session.getAnsweredAt() != null) {
+      return;
+    }
+    saveSession(session.withAnsweredAt(Instant.now()));
   }
 
   /**
@@ -1585,6 +1773,12 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       repairStaleVoiceEndpoint(callId, tenantId, agentId);
       return new NoDialTargetException(callId, agentId);
     });
+    // BE-356 (S-C): ringing a TRANSFERRED call on a phone is not built yet (BE-362/BE-417); refused before the customer
+    // is moved, for BLIND and ATTENDED alike
+    if (address.channel() == VoiceEndpoint.MOBILE) {
+      log.info("[TwilioAdapter] Transfer odrzucony - agent na kanale MOBILE: callId={}, agentId={}", callId, agentId);
+      throw new TransferToMobileUnsupportedException(callId, agentId);
+    }
 
     if (request.transferType() == TransferType.BLIND) {
       return transferToAgentViaConference(callId, agentId, agent, tenantId);
@@ -2546,7 +2740,20 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       // Bug 1b: Gdy klient rozłącza się zanim agent odebrał (softfon dzwoni), noga agenta
       // (agentCallSid) musi być aktywnie rozłączona przez Twilio REST API.
       // Bez tego softfon agenta pozostaje w stanie RINGING w nieskończoność.
-      if (eventType == CallEvent.EventType.CALL_HANGUP && existing.getAgentCallSid() != null) {
+      // BE-356: the agent leg of a MOBILE agent (ring-first) is ended by the coordinator with the right status
+      // (canceled while ringing, completed once answered); the legacy "completed" below is for the browser path.
+      boolean ringFirstLeg = false;
+      if (eventType == CallEvent.EventType.CALL_HANGUP && existing.getContactId() != null
+          && effectiveTenantId != null && !"CONSULTATION".equals(existing.getDirection())) {
+        try {
+          ringFirstLeg = requireRingFirst().onCustomerHangup(effectiveTenantId, existing.getContactId());
+        } catch (RuntimeException e) {
+          log.error("[TwilioAdapter] Ring-first: błąd kończenia nogi po rozłączeniu klienta: callSid={}, error={}",
+              callSid, e.getMessage(), e);
+          // falls back to the legacy end: a leg that keeps ringing on a phone is worse than a doubled end request
+        }
+      }
+      if (eventType == CallEvent.EventType.CALL_HANGUP && existing.getAgentCallSid() != null && !ringFirstLeg) {
         try {
           Call.updater(existing.getAgentCallSid())
               .setStatus(Call.UpdateStatus.COMPLETED)

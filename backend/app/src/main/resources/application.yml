@@ -506,6 +506,14 @@ telephony:
   # wymaga havingValue="mock"). Nadpisywalne przez ENV var TELEPHONY_PROVIDER=mock
   # np. w testach integracyjnych bez dostępu do Twilio API.
   provider: ${TELEPHONY_PROVIDER:twilio}
+  # EPIC-36 ring-first (BE-356): agent leg of a MOBILE agent created at assignment
+  ring-first:
+    # seconds the provider rings the phone before no-answer (set on the created leg)
+    ring-timeout-seconds: ${TELEPHONY_RING_FIRST_RING_TIMEOUT_SECONDS:30}
+    # extra time after the ring timeout during which ContactAssignmentMonitor leaves the contact alone
+    monitor-skip-grace: ${TELEPHONY_RING_FIRST_MONITOR_SKIP_GRACE:PT30S}
+    # how long an attempt stays in Redis (covers a late callback)
+    attempt-ttl: ${TELEPHONY_RING_FIRST_ATTEMPT_TTL:PT2H}
   webhook:
     # Shared secret weryfikowany w nagłówku X-Webhook-Secret przez TelephonyWebhookController
     # W prod WYMAGANY wlasny secret (min. 32 znaki, `openssl rand -hex 32`): TelephonyWebhookSecretGuard (BE-386)

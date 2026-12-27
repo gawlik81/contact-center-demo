@@ -589,6 +589,20 @@ class FullApplicationContextStartupTest {
         assertThat(rest.postForEntity(streamEnd, Map.of(), String.class).getStatusCode().value()).isEqualTo(403);
     }
 
+    @Test
+    @DisplayName("BE-355: adapter Twilio ma wpiety AgentVoiceAddressResolver (bez cichego fallbacku na WEB)")
+    void twilioAdapterHasVoiceAddressResolver() {
+        var adapters = context.getBeansOfType(com.contactcenter.domain.telephony.TwilioTelephonyAdapter.class);
+        assertThat(adapters).as("TwilioTelephonyAdapter is active (twilio.enabled=true)").hasSize(1);
+        adapters.values().forEach(adapter -> assertThat(unwrap(adapter)).extracting("voiceAddressResolver")
+                .isInstanceOf(com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver.class));
+    }
+
+    private static Object unwrap(Object bean) {
+        Object target = org.springframework.aop.framework.AopProxyUtils.getSingletonTarget(bean);
+        return target != null ? target : bean;
+    }
+
     private static boolean hasSchedulerLockMethod(Class<?> type) {
         boolean[] found = {false};
         ReflectionUtils.doWithMethods(type, m -> found[0] = true,

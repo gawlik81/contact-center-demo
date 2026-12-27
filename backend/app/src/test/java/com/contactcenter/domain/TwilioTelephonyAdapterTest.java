@@ -110,6 +110,14 @@ class TwilioTelephonyAdapterTest {
     @Mock
     private com.contactcenter.domain.customer.CliLookupService cliLookupService;
 
+    /** BE-355: the adapter requires a resolver; by default every agent is on the WEB channel (as before). */
+    @Mock
+    private com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver voiceAddressResolver;
+
+    /** BE-355 (S1): best-effort repair of a stale MOBILE column on the no-target paths. */
+    @Mock
+    private com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService agentVoiceEndpointService;
+
     private TwilioProperties twilioProperties;
     private TwilioTelephonyAdapter adapter;
 
@@ -175,6 +183,10 @@ class TwilioTelephonyAdapterTest {
                 tenantTwilioConfigService, contactEventService,
                 queueService, rabbitTemplate, cliLookupService);
         adapter.setContactService(contactService);
+        when(voiceAddressResolver.resolve(any(), any())).thenAnswer(inv -> Optional.of(
+                com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver.webAddress(inv.getArgument(1))));
+        adapter.setVoiceAddressResolver(voiceAddressResolver);
+        adapter.setAgentVoiceEndpointService(agentVoiceEndpointService);
         // init() inicjalizuje Caffeine cache bez wywoływania Twilio.init() (usunięte w BE-058)
         // oraz bez konfigurowania statusCallbacków (tenantService zwraca pustą listę)
         adapter.init();
@@ -357,6 +369,142 @@ class TwilioTelephonyAdapterTest {
         void shouldThrowForUnknownCallId() {
             assertThatThrownBy(() -> adapter.answerCall("NIEISTNIEJACY_SID", null))
                     .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+        }
+    }
+
+    // =========================================================================
+    // BE-355: agent bez celu dzwonienia (MOBILE bez żywego urządzenia)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-355: brak celu dzwonienia")
+    class NoDialTarget {
+
+        private CallSession ringingSession(String direction) {
+            return CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).agentId(AGENT_ID)
+                    .contactId(CONTACT_ID).from(FROM).to(TO).direction(direction)
+                    .status(CallSession.CallStatus.RINGING).build();
+        }
+
+        @Test
+        @DisplayName("answerCall INBOUND: wyjątek PRZED zmianą stanu (sesja bez zmian, brak CALL_ANSWERED)")
+        void answerCallRefusedBeforeStateChange() {
+            putSessionIntoRedis(ringingSession("INBOUND"));
+            when(voiceAddressResolver.resolve(TENANT_ID, AGENT_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> adapter.answerCall(CALL_SID, AGENT_ID))
+                    .isInstanceOf(TelephonyAdapter.NoDialTargetException.class);
+
+            CallSession after = adapter.getCallSession(CALL_SID);
+            assertThat(after.getStatus()).isEqualTo(CallSession.CallStatus.RINGING);
+            assertThat(after.getAnsweredAt()).isNull();
+            verify(eventPublisher, never()).publishAnswered(anyString(), any(), any(), anyString(), anyString());
+            verifyNoInteractions(contactService);
+            verify(agentVoiceEndpointService).get(TENANT_ID, AGENT_ID);       // S1: column repair, outside the resolver
+        }
+
+        @Test
+        @DisplayName("S1: błąd naprawy kolumny nie zmienia wyniku (nadal NoDialTargetException)")
+        void repairFailureIsSwallowed() {
+            putSessionIntoRedis(ringingSession("INBOUND"));
+            when(voiceAddressResolver.resolve(TENANT_ID, AGENT_ID)).thenReturn(Optional.empty());
+            when(agentVoiceEndpointService.get(TENANT_ID, AGENT_ID)).thenThrow(new RuntimeException("db down"));
+
+            assertThatThrownBy(() -> adapter.answerCall(CALL_SID, AGENT_ID))
+                    .isInstanceOf(TelephonyAdapter.NoDialTargetException.class);
+        }
+
+        @Test
+        @DisplayName("S3: wyjątek resolvera w webhooku OUTBOUND = ta sama ścieżka awaryjna, nie 500 dla Twilio")
+        void outboundWebhookResolverFailureAborts() {
+            putSessionIntoRedis(ringingSession("OUTBOUND"));
+            when(voiceAddressResolver.resolve(TENANT_ID, AGENT_ID)).thenThrow(new RuntimeException("db down"));
+
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                when(updater.setStatus(any())).thenReturn(updater);
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenReturn(mock(Call.class));
+                call.when(() -> Call.updater(CALL_SID)).thenReturn(updater);
+
+                assertThatNoException().isThrownBy(() ->
+                        adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "in-progress", TENANT_ID, "outbound-api"));
+
+                verify(updater).setStatus(Call.UpdateStatus.COMPLETED);
+                call.verify(() -> Call.creator(any(), any(), (Twiml) any()), never());
+            }
+            verify(contactService).updateContactStatusOnTelephonyEvent(eq(CONTACT_ID), eq(TENANT_ID), eq("ERROR"), any());
+            verify(agentVoiceEndpointService, never()).get(any(), any());     // failure is not "no target"
+        }
+
+        @Test
+        @DisplayName("answerCall OUTBOUND (klient jeszcze dzwoni): odrzucone od razu, tak samo")
+        void answerCallOutboundRefusedEarly() {
+            putSessionIntoRedis(ringingSession("OUTBOUND"));
+            when(voiceAddressResolver.resolve(TENANT_ID, AGENT_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> adapter.answerCall(CALL_SID, AGENT_ID))
+                    .isInstanceOf(TelephonyAdapter.NoDialTargetException.class);
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.RINGING);
+        }
+
+        @Test
+        @DisplayName("answerCall z celem: ścieżka WEB nadal przechodzi na ACTIVE")
+        void answerCallWithTargetStillWorks() {
+            putSessionIntoRedis(ringingSession("INBOUND"));
+
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                adapter.answerCall(CALL_SID, AGENT_ID);
+            }
+
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.ACTIVE);
+            verify(voiceAddressResolver).resolve(TENANT_ID, AGENT_ID);
+        }
+
+        @Test
+        @DisplayName("webhook OUTBOUND in-progress bez celu: kontakt ERROR, noga klienta zakończona, bez dialu agenta")
+        void outboundWebhookEndsCustomerLegAndFailsContact() {
+            putSessionIntoRedis(ringingSession("OUTBOUND"));
+            when(voiceAddressResolver.resolve(TENANT_ID, AGENT_ID)).thenReturn(Optional.empty());
+
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                when(updater.setStatus(any())).thenReturn(updater);
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenReturn(mock(Call.class));
+                call.when(() -> Call.updater(CALL_SID)).thenReturn(updater);
+
+                adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "in-progress", TENANT_ID, "outbound-api");
+
+                call.verify(() -> Call.updater(CALL_SID));
+                call.verify(() -> Call.creator(any(), any(), (Twiml) any()), never());
+                verify(updater).setStatus(Call.UpdateStatus.COMPLETED);
+            }
+            verify(contactService).updateContactStatusOnTelephonyEvent(eq(CONTACT_ID), eq(TENANT_ID), eq("ERROR"), any());
+            verify(agentVoiceEndpointService).get(TENANT_ID, AGENT_ID);
+        }
+
+        @Test
+        @DisplayName("transfer do agenta bez celu: BLIND i ATTENDED rzucają przed ruszeniem klienta")
+        void transferRefusedForBothTypes() {
+            com.contactcenter.domain.user.UserService users = mock(com.contactcenter.domain.user.UserService.class);
+            when(users.findAgentByIdAndTenantId(AGENT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(new com.contactcenter.domain.user.AppUser()));
+            adapter.setUserService(users);
+            when(voiceAddressResolver.resolve(TENANT_ID, AGENT_ID)).thenReturn(Optional.empty());
+            com.contactcenter.security.TenantContext.setTenantId(TENANT_ID);
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                for (TelephonyAdapter.TransferType type : TelephonyAdapter.TransferType.values()) {
+                    com.contactcenter.domain.telephony.TransferRequest request =
+                            new com.contactcenter.domain.telephony.TransferRequest(type,
+                                    com.contactcenter.domain.telephony.TransferTargetType.AGENT, null, AGENT_ID, null);
+                    assertThatThrownBy(() -> adapter.initiateTransfer(CALL_SID, request))
+                            .as("transfer %s", type)
+                            .isInstanceOf(TelephonyAdapter.NoDialTargetException.class);
+                }
+                call.verifyNoInteractions();
+                verify(agentVoiceEndpointService, times(2)).get(TENANT_ID, AGENT_ID);
+            } finally {
+                com.contactcenter.security.TenantContext.clear();
+            }
         }
     }
 

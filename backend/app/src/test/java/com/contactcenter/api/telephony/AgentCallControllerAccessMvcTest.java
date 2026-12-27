@@ -192,6 +192,24 @@ class AgentCallControllerAccessMvcTest {
 
     @Test
     @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-355 answer: MOBILE agent without a live device -> 409 NO_DIAL_TARGET, assignAgent never runs")
+    void answerWithoutDialTargetIsConflict() throws Exception {
+        givenCall(ME, null, "ASSIGNED");
+        org.mockito.Mockito.doThrow(new TelephonyAdapter.NoDialTargetException(SID, ME))
+                .when(telephonyAdapter).answerCall(SID, ME);
+
+        mockMvc.perform(post(CALLS + SID + "/answer"))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.code").value("NO_DIAL_TARGET"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("no-dial-target")));
+
+        verify(contactService, never()).assignAgent(any(), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
     @DisplayName("answer: consultation target answers the leg without taking over the initiator's contact")
     void answerConsultationLeg() throws Exception {
         Contact original = Contact.builder().contactId(CONTACT).tenantId(TENANT).agentId(OTHER)

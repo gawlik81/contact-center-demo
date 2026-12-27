@@ -81,6 +81,7 @@ public interface TelephonyAdapter {
      *
      * @param callId  identyfikator sesji połączenia
      * @param agentId UUID agenta odbierającego (wymagany do zestawienia audio w Twilio Conference)
+     * @throws NoDialTargetException gdy agent (kanał MOBILE) nie ma żywego urządzenia; stan bez zmian (BE-355)
      * @throws TelephonyException gdy połączenie nie istnieje lub jest w złym stanie
      */
     void answerCall(String callId, UUID agentId);
@@ -277,6 +278,24 @@ public interface TelephonyAdapter {
 
         public String getCallId() {
             return callId;
+        }
+    }
+
+    /**
+     * BE-355: the agent chose the MOBILE channel but has no live device, so there is nobody to ring (no fallback to the
+     * browser). Thrown BEFORE any state change; the API answers 409 {@code NO_DIAL_TARGET}.
+     */
+    class NoDialTargetException extends TelephonyException {
+
+        private final UUID agentId;
+
+        public NoDialTargetException(String callId, UUID agentId) {
+            super(callId, "Agent nie ma celu dzwonienia (kanał MOBILE bez żywego urządzenia): agentId=" + agentId);
+            this.agentId = agentId;
+        }
+
+        public UUID getAgentId() {
+            return agentId;
         }
     }
 

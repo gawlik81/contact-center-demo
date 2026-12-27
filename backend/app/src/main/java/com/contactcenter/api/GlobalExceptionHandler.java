@@ -967,6 +967,25 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 
+    /**
+     * BE-355: the agent is on the MOBILE channel without a live device, so a call (answer, transfer) cannot be put
+     * through - HTTP 409 with {@code code=NO_DIAL_TARGET}. More specific than the {@link TelephonyAdapter.TelephonyException}
+     * handler (404). Nothing was changed before the refusal.
+     */
+    @ExceptionHandler(TelephonyAdapter.NoDialTargetException.class)
+    public ResponseEntity<ProblemDetail> handleNoDialTarget(TelephonyAdapter.NoDialTargetException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        problem.setType(URI.create(ERROR_BASE_URI + "no-dial-target"));
+        problem.setTitle("Brak celu dzwonienia");
+        problem.setDetail("Nie masz aktywnego urządzenia mobilnego - zaloguj się w aplikacji mobilnej albo "
+                + "przełącz kanał na przeglądarkę.");
+        problem.setProperty("code", "NO_DIAL_TARGET");
+        problem.setProperty("timestamp", Instant.now());
+
+        log.info("[API][Telephony] Brak celu dzwonienia: callId={}, agentId={}", ex.getCallId(), ex.getAgentId());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
     /** BE-373: MFA reset refused by the state of the account - HTTP 409 with {@code code} (MFA_RESET_SELF, MFA_NOT_ENABLED). */
     @ExceptionHandler(MfaResetConflictException.class)
     public ResponseEntity<ProblemDetail> handleMfaResetConflict(MfaResetConflictException ex) {

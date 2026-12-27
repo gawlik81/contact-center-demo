@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -69,12 +70,10 @@ public class TwilioVoiceController {
      * Generuje Twilio Access Token z {@link VoiceGrant} dla zalogowanego agenta.
      *
      * <p>Token jest wymagany przez Twilio Voice JS SDK do rejestracji urządzenia
-     * ({@code Device.register()}) i odbioru połączeń przychodzących do identity
-     * {@code agent-{userId}}.
+     * ({@code Device.register()}) i odbioru połączeń przychodzących do identity webowej agenta.
      *
-     * <p>Identity agenta to {@code agent-{userId}} – musi być zgodne z wartością
-     * używaną przez {@code TwilioTelephonyAdapter.dialAgentIntoConference()},
-     * który tworzy połączenie do {@code client:agent-{userId}}.
+     * <p>Identity buduje wyłącznie {@code AgentVoiceAddressResolver#webIdentity} (BE-355) - ta sama wartość
+     * jest celem {@code TwilioTelephonyAdapter.dialAgentIntoConference()} dla agenta na kanale WEB.
      *
      * @return JSON z polami {@code token} (JWT) i {@code identity} (agent identity)
      */
@@ -99,7 +98,7 @@ public class TwilioVoiceController {
                     Zwraca Twilio Access Token z VoiceGrant dla zalogowanego agenta.
                     Token jest wymagany przez Twilio Voice JS SDK w przeglądarce agenta
                     do rejestracji urządzenia i odbioru połączeń przychodzących.
-                    Identity agenta: agent-{userId}.
+                    Identity webowa agenta (AgentVoiceAddressResolver).
                     TTL tokenu: 3600 sekund (1 godzina).
                     """,
             responses = {
@@ -111,7 +110,7 @@ public class TwilioVoiceController {
     public ResponseEntity<Map<String, String>> getVoiceToken() {
         UUID userId = TenantContext.getUserId();
         UUID tenantId = TenantContext.getTenantId();
-        String identity = "agent-" + userId.toString();
+        String identity = AgentVoiceAddressResolver.webIdentity(userId);
 
         log.debug("[TwilioVoice] Generowanie Access Token dla identity={}, tenant={}", identity, tenantId);
 

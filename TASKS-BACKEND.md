@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423 ⬜ 2026-12-27) | 18 | 0 | 16 | 0 | 34 | — |
-| **RAZEM** | | **321** | **2** | **101** | **3** | **427** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424 ⬜ 2026-12-27) | 18 | 0 | 17 | 0 | 35 | — |
+| **RAZEM** | | **321** | **2** | **102** | **3** | **428** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -321,6 +321,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-421 | Odpowiedź e-mail (`/reply`): ponowienie po błędzie może wysłać ją klientowi drugi raz (Should Have) | ⬜ Do zrobienia |
 | BE-422 | Dialer: po rozmowie dłuższej niż 30 minut klient może dostać kolejny telefon (Must Have) | ⬜ Do zrobienia |
 | BE-423 | Oddzwonienia kampanijne wykonują się mimo wstrzymania lub zatrzymania kampanii (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-424 | Przerwa z planu przepada, gdy zacznie się w trakcie rozmowy, i obejmuje wylogowanych agentów (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -18044,3 +18045,51 @@ Oddzwonienie kampanijne ma `dialing_agent_id = NULL`, więc rozlicza je inna reg
 **Definicja ukończenia (DoD):** decyzje zapisane, kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` decyzja właściciela; `Blokuje` brak.
+
+---
+
+### BE-424 – Przerwa z planu przepada, gdy zacznie się w trakcie rozmowy, i obejmuje wylogowanych agentów
+
+**Typ:** Bug (statusy agenta, przerwy)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie statusów agenta; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-052 ✅ (scheduler przerw)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `AgentBreakActivator` przy starcie przerwy ustawia agentowi `BREAK` bez względu na bieżący status (`changeAgentStatus`). Wniosek z kodu, nie odtworzony na żywo.
+
+**Przebieg błędu, rozmowa:**
+1. Agent rozmawia (`BUSY`), mija początek przerwy, a serwer ustawia `BREAK` w trakcie rozmowy.
+2. Po zakończeniu rozmowy panel ustawia `AFTER_CONTACT` (`call-lifecycle.service.ts`), a po zapisaniu dyspozycji `AVAILABLE` (`disposition-save.service.ts`).
+3. Przerwa ma nadal stan `ACTIVE`, ale agent dostaje nowe kontakty. Nic nie przywraca `BREAK`, bo aktywacja dotyczy tylko przerw `PLANNED`.
+
+To samo dzieje się, gdy przerwa zacznie się w `AFTER_CONTACT`: zapis dyspozycji ustawia `AVAILABLE`.
+
+**Przebieg błędu, wylogowany agent:** agent w `OFFLINE` dostaje `BREAK` i wraca do `OFFLINE` dopiero przez `AgentPresenceSweeper`, po około 90 s. Jeśli przerwa skończy się wcześniej, dostanie `AVAILABLE`, choć nie pracuje.
+
+**Proponowane rozwiązanie:**
+- Start przerwy zmienia status od razu tylko z `AVAILABLE`. Przy `BUSY` i `AFTER_CONTACT` przerwa czeka na koniec obsługi, a `OFFLINE` zostaje bez zmian.
+- Gdy agent przechodzi z `BUSY` lub `AFTER_CONTACT` na `AVAILABLE`, a jego przerwa jeszcze trwa, serwer ustawia `BREAK`. Reguła jest po stronie serwera, więc działa tak samo dla panelu i aplikacji mobilnej.
+- Przejście `BREAK` → `AVAILABLE` wybrane przez agenta nadal kończy przerwę wcześniej i nie jest cofane.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie
+- [ ] Przerwa zaczynająca się w `BUSY` lub `AFTER_CONTACT` nie zmienia statusu przed końcem obsługi kontaktu
+- [ ] Po zapisaniu dyspozycji w czasie trwania przerwy agent ma `BREAK` i nie dostaje nowych kontaktów, także chwilowo
+- [ ] Jeśli przerwa skończyła się przed zapisaniem dyspozycji, agent przechodzi na `AVAILABLE`
+- [ ] Agent może ręcznie wrócić z przerwy przed czasem, a serwer nie ustawia mu ponownie `BREAK` dla tej samej przerwy
+- [ ] Agent w `OFFLINE` zostaje w `OFFLINE` przy starcie i końcu przerwy
+- [ ] Zdecydowane i pokryte testem: status agenta, który loguje się w trakcie swojej przerwy
+- [ ] Odpowiedź `PATCH /users/{id}/status` i event zmiany statusu podają status faktycznie ustawiony; sprawdzić, że panel i aplikacja mobilna pokazują status z odpowiedzi, a nie wysłany (jeśli nie, założyć zadanie FE lub MOB)
+- [ ] Javadoc `AgentBreakActivator` zgodny z nowym zachowaniem
+
+**Testy:** Jednostkowe `AgentBreakActivator` dla każdego statusu przy starcie i końcu przerwy; jednostkowe `UserServiceImpl.updateStatus` z trwającą przerwą i bez niej; integracyjny: rozmowa, start przerwy, dyspozycja, koniec przerwy.
+
+**Nie wchodzi w zakres:** przesuwanie lub wydłużanie przerwy o czas rozmowy; zmiany w kalendarzu przerw.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.

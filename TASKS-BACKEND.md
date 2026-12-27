@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421 ⬜ 2026-12-27) | 18 | 0 | 14 | 0 | 32 | — |
-| **RAZEM** | | **321** | **2** | **99** | **3** | **425** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423 ⬜ 2026-12-27) | 18 | 0 | 16 | 0 | 34 | — |
+| **RAZEM** | | **321** | **2** | **101** | **3** | **427** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -319,6 +319,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-419 | Social: brak zakończenia kontaktu (endpoint `COMPLETED`) (Must Have, jeśli kanał social ma być używany; blokuje FE-211) | ⬜ Do zrobienia |
 | BE-420 | E-mail przychodzący może nie trafić do żadnego agenta (brak kontaktu po zapisie wiadomości) (Must Have) | ⬜ Do zrobienia |
 | BE-421 | Odpowiedź e-mail (`/reply`): ponowienie po błędzie może wysłać ją klientowi drugi raz (Should Have) | ⬜ Do zrobienia |
+| BE-422 | Dialer: po rozmowie dłuższej niż 30 minut klient może dostać kolejny telefon (Must Have) | ⬜ Do zrobienia |
+| BE-423 | Oddzwonienia kampanijne wykonują się mimo wstrzymania lub zatrzymania kampanii (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -17965,3 +17967,80 @@ Nie znaleziono zadania cyklicznego, które ponawiałoby routing takich wiadomoś
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-422 – Dialer: po rozmowie dłuższej niż 30 minut klient może dostać kolejny telefon
+
+**Typ:** Bug (dialer, zbędny telefon do klienta)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie kampanii wychodzącej; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-282 ⬜ (utracony webhook rozłączenia), BE-266 ✅ (nieznany wynik nie powoduje ponownego dzwonienia)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** Wynik połączenia dialera jest rozliczany na podstawie klucza Redis `dialer:call:{callSid}`, który wygasa po 30 minutach (`CALL_STATE_TTL_SECONDS = 1800`; tyle samo w `ScheduledCallbackExecutor`). Nic go nie przedłuża w trakcie rozmowy. Wniosek z kodu, nie odtworzony na żywo.
+
+**Przebieg błędu:**
+1. Rozmowa trwa dłużej niż 30 minut, klucz wygasa.
+2. `DialerCallbackHandlerImpl.onCallHangup` nie znajduje klucza i pomija rozłączenie jako „nie z dialera”. Rekord zostaje w `DIALING`, a agent nie dostaje `AFTER_CONTACT` z tej ścieżki.
+3. `OrphanedDialingReaper` widzi stary `DIALING` z zamkniętym kontaktem i ustawia `NO_ANSWER` z odstępem kampanii albo `NOT_REACHED`, gdy próby są wyczerpane.
+4. Przy `NO_ANSWER` dialer dzwoni do klienta ponownie. Do czasu sprzątania agent jest też widziany jako zajęty.
+
+Oddzwonienie kampanijne ma `dialing_agent_id = NULL`, więc rozlicza je inna reguła tego samego zadania, z takim samym wynikiem.
+
+**Uwaga przy naprawie:** flaga `dialer:answered:{callSid}` wygasa po 60 minutach. Jeśli klucz połączenia będzie żył dłużej niż ona, `checkRingTimeouts` uzna trwającą rozmowę za nieodebraną i ją rozłączy. Oba czasy trzeba zmienić razem.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie
+- [ ] Rozłączenie po rozmowie dłuższej niż 30 i niż 60 minut ustawia rekord na `COMPLETED`, a agenta na `AFTER_CONTACT`
+- [ ] `checkRingTimeouts` nigdy nie rozłącza odebranej rozmowy, niezależnie od jej długości
+- [ ] Działa dla wszystkich trzech źródeł: dialer PROGRESSIVE, wybieranie ręczne i oddzwonienie kampanijne
+- [ ] Czas życia kluczy jest w jednym miejscu, z zapisaną zależnością między nimi, i przekracza najdłuższą dopuszczalną rozmowę (sprawdzić limit czasu połączenia w Twilio)
+- [ ] Reguły „nieznany wynik” (BE-265, BE-266) bez zmian
+
+**Testy:** Jednostkowe `DialerCallbackHandlerImpl` (wygasły klucz, wygasła flaga odebrania); integracyjny z bazą: rozłączenie po wygaśnięciu i przebieg `OrphanedDialingReaper`.
+
+**Nie wchodzi w zakres:** utracony webhook rozłączenia (BE-282).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-423 – Oddzwonienia kampanijne wykonują się mimo wstrzymania lub zatrzymania kampanii
+
+**Typ:** Decyzja produktowa / Bug (dialer, oddzwonienia)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** decyzja właściciela (pierwszy krok)
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu przy diagramie kampanii wychodzącej; zatwierdzony przez właściciela 2026-12-27)
+**Powiązane:** BE-379 (status tenanta w dialerze i routingu)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ScheduledCallbackExecutor` pobiera oddzwonienia tylko po statusie `PENDING` i terminie (`ScheduledCallbackRepository.findDueCallbacks`). Nie sprawdza statusu kampanii ani jej okna dni i godzin, a wstrzymanie i zatrzymanie kampanii nie zmienia zaplanowanych oddzwonień. System zadzwoni więc do klienta z kampanii `PAUSED`, `STOPPED` lub `COMPLETED`. Może to być celowe, bo termin umówiono z klientem, ale nie znaleziono zapisanej decyzji. Wniosek z kodu, nie odtworzony na żywo.
+
+**Do decyzji właściciela:**
+1. Kampania `PAUSED`: czy oddzwonienia czekają na wznowienie, czy są wykonywane? Propozycja: czekają.
+2. Kampania `STOPPED`: czy oddzwonienia są anulowane, czy wykonywane? Propozycja: wykonywane tylko po świadomym potwierdzeniu przy zatrzymywaniu, domyślnie anulowane.
+3. Kampania `COMPLETED` po dacie końcowej: propozycja, żeby wykonać, bo termin umówiono wcześniej.
+4. Termin poza oknem godzin kampanii: propozycja, żeby wykonać, bo godzinę wybrał klient.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje zapisane w „Wynik”; jeśli obecne zachowanie zostaje, zadanie kończy się opisem w dokumentacji i testem, który je utrwala
+- [ ] Wykonywanie oddzwonień jest zgodne z decyzją dla każdego statusu kampanii
+- [ ] Po wznowieniu kampanii zaległe oddzwonienia nie ruszają wszystkie naraz do tego samego agenta (obecna blokada zajętego agenta działa)
+- [ ] Anulowane oddzwonienie nie zostawia rekordu kampanii na stałe w `CALLBACK`
+- [ ] Oddzwonienia bez kampanii działają bez zmian
+
+**Testy:** Integracyjne z bazą dla `findDueCallbacks` i każdego statusu kampanii; jednostkowe `ScheduledCallbackExecutor`; zatrzymanie i wznowienie kampanii z zaplanowanym oddzwonieniem.
+
+**Nie wchodzi w zakres:** zmiany w panelu; jeśli decyzja 2 wymaga potwierdzenia przy zatrzymywaniu, założyć osobne zadanie FE.
+
+**Definicja ukończenia (DoD):** decyzje zapisane, kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` decyzja właściciela; `Blokuje` brak.

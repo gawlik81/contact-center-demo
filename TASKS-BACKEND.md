@@ -14892,7 +14892,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23), BE-352 ✅ (2026-12-24; wymaganie O1)
 **Status:** ✅ Zrobione (2026-12-28; założony 2026-12-12; gałąź `feature/epic36-mobile-presence`, razem z DB-134; CR 4/5 → poprawki → re-review 4,5/5 bez must-fix, wszystkie uwagi „should” poprawione, `CR-BACKEND.md`; pełny `mvn verify`: BUILD SUCCESS (7156 testów, 0 błędów, 2 pominięte; 2026-12-28))
-**Blokuje:** MOB-007, BE-365, BE-399, MOB-011, MOB-029; powiązane: BE-359 ✅ (`BUSY`/`AFTER_CONTACT` dla telefonu), DB-134 ✅, FE-219 ⬜
+**Blokuje:** MOB-007, BE-365, BE-399, MOB-011, MOB-029 ✅; powiązane: BE-359 ✅ (`BUSY`/`AFTER_CONTACT` dla telefonu), DB-134 ✅, FE-219 ⬜
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14941,7 +14941,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - **Origin WebSocket:** `WebSocketOriginHandshakeE2ETest`: brak `Origin` 101, origin API 101, obcy 403, `http://localhost:8080` 403. Bez zmiany kodu; `DEPLOYMENT.md`: na staging/prod `WEBSOCKET_ALLOWED_ORIGINS` musi zawierać origin API (domyślna wartość z yml `http://localhost:4200,http://localhost:3000` zablokowałaby aplikację).
 - **Code review:** 4/5 → re-review 4,5/5, bez must-fix; wszystkie uwagi „should” poprawione (fallback asynchroniczny, sweeper pomija tylko agentów MOBILE, wyścig ponownego odczytu, rozdzielone przyczyny). Celowane testy zielone. Pełny `mvn verify`: BUILD SUCCESS (7156 testów, 0 błędów, 2 pominięte; 2026-12-28).
 - **Znana luka, przekazana dalej:** `onDirectAgentAssignment`, lista celów transferu i wybór agenta przez dialer nie stosują jeszcze `AgentChannelEligibility` ani kryterium „osiągalny” (javadoc w kodzie odsyła do BE-433 / BE-360). Przekazane do BE-433, BE-360 i BE-362 (zob. ich dopiski).
-- **Przekazane dalej:** MOB-029 (heartbeat z aplikacji przy powrocie na pierwszy plan; bez tego aplikacja w tle odpada po limicie), MOB-011 (test na telefonie: brak `OFFLINE` przed limitem, `OFFLINE` po limicie), FE-219 (ustawienie limitu), BE-359 (`BUSY`/`AFTER_CONTACT` dla telefonu), BE-433 / BE-360 / BE-362 (kwalifikacja agenta poza routingiem kolejki).
+- **Przekazane dalej:** MOB-029 ✅ 2026-12-28 (heartbeat z aplikacji przy powrocie na pierwszy plan; bez tego aplikacja w tle odpada po limicie), MOB-011 (test na telefonie: brak `OFFLINE` przed limitem, `OFFLINE` po limicie), FE-219 (ustawienie limitu), BE-359 (`BUSY`/`AFTER_CONTACT` dla telefonu), BE-433 / BE-360 / BE-362 (kwalifikacja agenta poza routingiem kolejki).
 
 **Zależności po realizacji:** `Zależy od` BE-350 ✅, BE-353 ✅, BE-352 ✅; `Blokuje` MOB-007 (zależność ✅ spełniona), BE-365, BE-399, MOB-011, MOB-029; powiązane BE-359 ✅, DB-134 ✅, FE-219 ⬜.
 

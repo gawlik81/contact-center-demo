@@ -5402,3 +5402,55 @@ _None identified._ Brak nowych logów ani trwałych kopii tokenów; kolejka odwo
 
 ### Summary
 ⭐⭐⭐⭐½ (4,5/5) — F1 i F2 są wąskie, dobrze ograniczone i przetestowane (debounce tłumi tylko powrót na pierwszy plan, a każda droga rejestracji z powodu błędu lub nowej sesji go omija; AVAILABLE po przejęciu przechodzi przez te same bramki co wejście). Brak must-fix.
+
+---
+
+## Review: MOB-029 — sygnał obecności (heartbeat) przy powrocie na pierwszy plan — 2026-12-28
+
+Zakres: `mobile/src/features/voice/presence-heartbeat.ts` (nowy), `voice-registration-store.ts`, `voice.ts`, `device-api.ts` + testy. Jest `presence-heartbeat` + `voice-registration-store`: 98 zielonych; `npm run lint` i `typecheck` czyste.
+
+**Werdykt: ZATWIERDZONE z poprawkami, bez must-fix. Ocena: 4/5.**
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Kształt błędu zgodny z backendem (`GlobalExceptionHandler` → 403 + `code` = `MOBILE_DEVICE_NOT_ACTIVE`, parsowanie przez `hasProblemCode`). Generacja, single-flight i czyszczenie przy zmianie sesji/stopie są poprawne; opóźnione odpowiedzi po wylogowaniu są odrzucane.
+
+### ⚠️ Security Concerns
+- Brak logowania, brak tokenów i `installationId` w logach; test pilnuje spy na `console.*`. OK.
+
+### 🏗️ Architecture / Pattern Violations
+- **S1 (SHOULD-FIX) `voice-registration-store.ts:616` + `heartbeatRefused` (≈L480)** — licznik N1 (`deviceRefusals`) zeruje się przy każdej udanej rejestracji, a po `heartbeatRefused` kolejna próba (`retry`) kończy się sukcesem (PUT + token), więc licznik nigdy nie dojdzie do `DEVICE_REFUSED_LIMIT=5`. Jeśli serwer stale odpowiada heartbeatowi 403 `NOT_ACTIVE` mimo świeżego PUT, powstaje nieskończony cykl (heartbeat 403 → PUT → heartbeat 403 → backoff → PUT + token Voice), tempo ograniczone tylko powrotami i timerem 5 min. Nie jest to ciasna pętla, ale zapowiedziany stop N1 nie działa dla tej ścieżki. Fix: osobny licznik odmów heartbeatu zerowany dopiero po przyjętym heartbeacie (nie po PUT), albo nie zerować `deviceRefusals` w ścieżce `retry` wywołanej przez `heartbeatRefused`; dodać test „5 kolejnych odmów → `deviceRefused`”.
+- **S2 (SHOULD-FIX) `voice-registration-store.ts` `onForeground` (L524–541) + `heartbeatRefused`** — po podwójnej odmowie PUT jest świeży (`lastDevicePutAt`), `retryTimer` jest anulowany w tle, więc powrót w ciągu 30 s (debounce F1) nie rejestruje urządzenia, a rejestracja jest nadal `registered` (nie `retrying`) → `deviceRegistered=false`, brak timera i brak heartbeatu do czasu kolejnego powrotu po 30 s. Test „after a refusal the returns send no heartbeat…” opisuje to wprost jako zamierzone. Skutek jest ograniczony (następny powrót > 30 s lub timer ponownej próby na pierwszym planie), ale agent w tym oknie nie odświeża obecności. Fix: w `heartbeatRefused` wyzerować `lastDevicePutAt = null`, żeby debounce F1 nie tłumił rejestracji po odmowie.
+
+### 🔧 Improvements & Suggestions
+- **N1 (NIT) `presence-heartbeat.ts:onAppState` (≈L109)** — heartbeat traktuje `inactive` jak nie-aktywny (anuluje timer, a powrót do `active` wysyła kolejny), a store uznaje `inactive` za pierwszy plan (`state !== 'background'`). Na Androidzie `inactive` praktycznie nie występuje, więc to kosmetyka; ujednolić albo skomentować. Okna uprawnień (własne dialogi) też generują powroty i po heartbeacie każdy — serwer tłumi zapis do 60 s, więc tylko koszt żądania.
+- **N2 (NIT) `presence-heartbeat.ts:beat` catch (≈L146)** — `catch {}` połyka także nieoczekiwane wyjątki (np. z `registerDeviceAgain`, mimo kontraktu „never rejects”). Komentarz mówi tylko o `installationId`; rozszerzyć albo zawęzić try wokół `installationId.get()`.
+- **N3 (NIT) `presence-heartbeat.ts:schedule`** — `lastSentAt` jest ustawiane przy każdej próbie (także nieudanej), więc nieudany heartbeat po powrocie (np. brak sieci) opóźnia tick o ≥60 s wg `MIN_GAP`; przy interwale 5 min bez znaczenia. OK.
+- **N4 (NIT) test `presence-heartbeat.test.ts` `flush()`** — 15 × realny `setTimeout(0)`: deterministyczne, ale zależne od liczby mikrotasków; stabilniejsze byłoby czekanie na warunek (`waitFor`/licznik wywołań serwera). Brak flaky w kilku przebiegach.
+- **N5 (brakujące testy)** — brak testu: 403 z innym kodem (np. `MOBILE_APP_DISABLED`/`SESSION_MISMATCH`) nie wywołuje `registerDeviceAgain` (obecnie tylko niejawnie przez `isNotActive`); tick timera przy `isDeviceRegistered()=false` nic nie wysyła; heartbeat w locie przy zmianie użytkownika A→B (nie A→wylogowany).
+- **Timer 5 min vs limit ciszy 15 min / throttle 60 s** — sensowny: 3 okresy zapasu do minimalnego limitu, ≥5× throttle serwera (każdy tick realnie zapisuje `last_seen_at`). Koszt: 1 żądanie/5 min tylko z aplikacją na pierwszym planie, brak budzenia w tle. W tle (ekran zablokowany, Android zatrzymuje JS) obecność odświeża dopiero powrót — to zamierzone w BE-358/ticketie (domyślny limit 8 h); minimalny limit 15 min dotyczy tenantów, którzy świadomie go skrócili.
+- **Zakres** — minimalny; `putDevice`/`devicePut` w store to małe, uzasadnione dołożenie (dołączenie do PUT w locie), `registerDeviceAgain` poprawnie wyzerowuje `deviceRegistered`, a `refreshEndpoint` po nowej rejestracji pokazuje stan serwera.
+
+### ✅ Positive Observations
+- Wstrzyknięte porty (`HeartbeatDevicePort`, `AppStateSource`, zegar i timery), więc testy nie używają fałszywych timerów Jest, a `stop()` w `afterEach` oraz asercja „nic nie zalogowano” sprzątają i pilnują prywatności.
+- Dołączanie do PUT w locie (`devicePut`) zamyka wyścig z własnym PUT store'a przy powrocie; wynik joinu sprawdza generację i `deviceRegistered`.
+- Dokładnie jedna ponowna próba, brak ponowień przy sieci/5xx/429, odmowa druga trafia na ścieżkę błędu MOB-010 (backoff) zamiast własnej pętli; inne 403 zostają obserwatorowi sesji (wylogowanie) — brak podwójnej obsługi.
+- Domyślny timeout HTTP 15 s chroni single-flight przed zawieszeniem na martwym żądaniu.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — poprawna, wąska i dobrze przetestowana implementacja z bezpiecznym 403 bez pętli; do poprawy dwie słabsze strony ścieżki odmowy (N1 nie zadziała dla odmów heartbeatu, okno 30 s bez rejestracji) i kilka brakujących testów brzegowych.
+
+### Re-review: MOB-029 — poprawki S1/S2 i NIT — 2026-12-28
+
+**Werdykt: ZATWIERDZONE, bez must-fix. Ocena: 4,5/5.** Testy `presence-heartbeat` + `voice-registration-store`: 105 zielonych; lint i typecheck czyste.
+
+- **S1 zamknięte.** Stop jest osiągalny: `heartbeatRefusals` zeruje tylko `heartbeatAccepted()` (204), `retry()` i `reset()`; udany PUT/token go nie zeruje (`voice-registration-store.ts` ok. L255, L494–506), więc po 5 kolejnych podwójnych odmowach `stopRefused()` daje `blocked/deviceRefused`, a `isDeviceRegistered()` zwraca false, więc heartbeaty ustają. `retry()` z `deviceRefused` wraca czysto: liczniki 0, `register('manual')` → PUT + token → `registered` (guard nie odpala).
+- **Guard w `attempt()` bez wyścigu:** `stopRefused` jest idempotentne, a brak `await` między sprawdzeniem a `set`. Odmowa nr 5 w trakcie trwającej próby: stop ustawia `blocked`, a jej sukces go ponawia zamiast nadpisać `registered`. Stale `beat` po `retry()` doliczy co najwyżej 1 do wyzerowanego licznika.
+- **S2 zamknięte:** `lastDevicePutAt = null` w `heartbeatRefused` — powrót w oknie 30 s rejestruje od razu; ograniczone licznikiem do 5.
+- **NIT-y zamknięte:** `isForeground` spójne ze store, try zawężony do `installationId.get()`, `.catch(() => false)` na porcie, nowe testy brzegowe.
+
+Pozostałe (nic nie blokuje):
+- **NIT `voice-registration-store.ts` `stopRefused` (ok. L511):** anuluje tylko `retryTimer`, nie `renewTimer`. Zaplanowane odnowienie tokenu odpali jeszcze `register('renew')` (PUT + token + Voice), po czym guard znów ustawi stop. To samo zachowanie ma istniejąca ścieżka `fail()` → `blocked`, więc spójne, ale w stanie „stopped” telefon przez jakiś czas dalej odświeża `last_seen_at` i rejestruje Voice. Rozważyć `cancelTimers()` zamiast `cancelRetry()` w `stopRefused` (i ewentualnie w `fail`).
+- **NIT:** zero-cost, ale `heartbeatRefused` nadal wywołuje `fail()` (które liczy też `deviceRefusals`); oba liczniki są niezależne i zgodne, więc bez skutku — warto jednym zdaniem w komentarzu.
+
+### Summary
+⭐⭐⭐⭐½ (4,5/5) — stop N1 dla odmów heartbeatu jest osiągalny, odwracalny przez „try again” i odporny na wyścig z trwającą próbą; zostaje drobna uwaga z niecancelowanym `renewTimer` po stopie.

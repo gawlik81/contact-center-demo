@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434, BE-435, BE-436 ⬜ 2026-12-28) | 18 | 0 | 28 | 0 | 46 | — |
-| **RAZEM** | | **322** | **2** | **113** | **3** | **440** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-440 ⬜ 2026-12-28) | 18 | 0 | 32 | 0 | 50 | — |
+| **RAZEM** | | **322** | **2** | **117** | **3** | **444** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -333,6 +333,10 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-434 | Węzeł VOICEBOT bez działającego bota nagrywa dzwoniącego na próżno (Should Have) | ⬜ Do zrobienia |
 | BE-435 | RODO: pliki nieusunięte z S3 przy anonimizacji zostają bez ponowienia (Must Have) | ⬜ Do zrobienia |
 | BE-436 | RODO: dane klienta w Twilio i ElevenLabs po anonimizacji (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-437 | Nagranie rozmowy przepada po chwilowym błędzie Twilio, S3 lub bazy (Must Have) | ⬜ Do zrobienia |
+| BE-438 | Pliki nagrań zostają w S3 po okresie retencji (Must Have) | ⬜ Do zrobienia |
+| BE-439 | `TWILIO_RECORDING_ENABLED=false` nie wyłącza nagrywania połączeń z IVR (Should Have) | ⬜ Do zrobienia |
+| BE-440 | Podsumowanie AI generowane bez treści rozmowy (Should Have; para z FE-216) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -18606,3 +18610,140 @@ Wniosek z kodu; ustawień retencji na kontach dostawców nie sprawdzano.
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` decyzja właściciela; `Blokuje` brak.
+
+---
+
+### BE-437 – Nagranie rozmowy przepada po chwilowym błędzie Twilio, S3 lub bazy
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie nagrania rozmowy; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-314 ✅ (spóźnione nagranie po anonimizacji), BE-436 ⬜ (usuwanie kopii w Twilio dopiero po zapisie w S3)
+**Epic:** Bez epiku (nagrania)
+**Agent:** `backend-dev-expert`
+
+**Opis:** PRD US-03-05 (Must Have) wymaga nagrywania i przechowywania wszystkich rozmów. Wnioski z kodu, nie odtworzone na żywo:
+- `TwilioWebhookController#handleRecordingCallback` odpowiada 204 przed pobraniem pliku, więc Twilio nie wyśle sygnału ponownie;
+- `TwilioRecordingDownloadServiceImpl#downloadAndStore` każdy błąd (Twilio inny niż 200, S3, baza) tylko loguje; nie ma ponowienia ani trwałego śladu;
+- nieznaleziony kontakt (np. błąd zapytania o konferencję w Twilio) także kończy się samym wpisem w logu;
+- zapasowe sprawdzenie po 90 s (`TwilioTelephonyAdapter#scheduleRecordingFallback`) jest planowane tylko w `hangupCall`, czyli gdy rozmowę kończy nasza aplikacja, a nie klient. Działa w pamięci, więc restart je gubi, i też próbuje raz.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie (jednorazowa awaria S3)
+- [ ] Zlecenie pobrania jest zapisane trwale przed odpowiedzią 204; gdy zapis się nie uda, odpowiedź to 5xx
+- [ ] Nieudane pobranie i zapis są ponawiane z rosnącym odstępem, także po restarcie aplikacji
+- [ ] Sprawdzenie zapasowe działa niezależnie od tego, kto zakończył rozmowę, i przetrwa restart
+- [ ] Sprawdzone na żywo, czy zapytanie po `CallSid` zwraca nagranie konferencji; jeśli nie, szukanie po konferencji
+- [ ] Powtórzony callback nie tworzy drugiego transkryptu ani drugiego powiadomienia
+- [ ] Po wyczerpaniu prób zlecenie zostaje widoczne (metryka i alert) i można je ponowić ręcznie
+- [ ] Kontakt zanonimizowany nadal nie odzyskuje nagrania (BE-314)
+- [ ] Używane są dane dostępowe właściwego tenanta; pobieranie nadal przez `TwilioMediaAccess`
+- [ ] Ewentualne zadanie cykliczne z ShedLock (`SchedulerLockCoverageTest`); ewentualna tabela z `tenant_id` i RLS w osobnym zadaniu DB
+
+**Testy:** Integracyjne z atrapą Twilio i S3: 404 i 5xx, awaria i powrót S3, restart między odpowiedzią a pobraniem, brak callbacku, podwójny callback, anonimizacja w trakcie.
+
+**Nie wchodzi w zakres:** odzyskanie nagrań utraconych przed wdrożeniem (do oceny osobno, dopóki są w Twilio); usuwanie kopii w Twilio (BE-436).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-438 – Pliki nagrań zostają w S3 po okresie retencji
+
+**Typ:** Bug (retencja, RODO)
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie nagrania rozmowy; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-124 ✅ (ryzyko (a), sekcja 5 notatki), BE-126 ✅ (punkt (b) odłożony), BE-143 ✅ (allow-lista kluczy gotowa), BE-196 ✅, BE-435 ⬜ (pliki po anonimizacji)
+**Epic:** Bez epiku (nagrania)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Trzy znane luki opisane w BE-124 i BE-126 nie miały własnego zadania. Potwierdzone ponownie czytaniem kodu, nie odtworzone na żywo:
+1. `RecordingService#deleteFromS3` nie zgłasza błędu, więc `RecordingRetentionJob#deleteRecording` czyści `recording_url` także po nieudanym usunięciu. Plik zostaje bez wskazania w bazie, a log liczy go jako usunięty.
+2. Zadanie bierze jedną paczkę 100 nagrań na tenanta na dobę (`BATCH_SIZE`), tak samo dla kontaktów z samym EML. Przy większym ruchu zaległości rosną.
+3. Usuwanie starych kontaktów (`RetentionPurgeServiceImpl#purgeContactInteractions`) nie rusza obiektu z `contact.recording_url`. Gdy kontakt znika przed nagraniem, plik (mp3 lub EML) zostaje w S3 na stałe.
+
+**Kryteria akceptacji:**
+- [ ] Testy odtwarzają trzy przypadki na obecnym kodzie
+- [ ] Po nieudanym usunięciu z S3 `recording_url` zostaje, błąd jest liczony, a następny przebieg ponawia; brak obiektu w S3 to sukces
+- [ ] Zadanie przetwarza paczki do wyczerpania, z limitem czasu krótszym niż blokada ShedLock (2 h)
+- [ ] Trwale nieusuwalne pliki nie blokują młodszych nagrań ani nie zapętlają zadania
+- [ ] Usuwanie kontaktów najpierw kasuje obiekt z `recording_url`, potem wiersz; błąd S3 zostawia kontakt do następnego przebiegu
+- [ ] Obie ścieżki usuwania kontaktów (z usuwaniem wiadomości i starsza) są objęte
+- [ ] Klucz spoza `{tenantId}/…` nie jest usuwany (`EmailAttachmentKeys#isRecordingKeyOwnedByTenant`) i jest zgłaszany
+- [ ] Metryka liczby nagrań po terminie i nieudanych usunięć
+
+**Testy:** Integracyjne: awaria S3 i sieci, ponad 100 nagrań, retencja kontaktów krótsza niż nagrań i równa, dwóch tenantów, EML pierwszej wiadomości.
+
+**Nie wchodzi w zakres:** blokada ustawienia retencji nagrań dłuższej niż retencja kontaktów (decyzja produktowa z BE-124); wyszukanie plików już osieroconych.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-439 – `TWILIO_RECORDING_ENABLED=false` nie wyłącza nagrywania połączeń z IVR
+
+**Typ:** Bug (konfiguracja, prywatność)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie nagrania rozmowy; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-434 ⬜ (węzeł VOICEBOT bez bota nagrywa dzwoniącego)
+**Epic:** Bez epiku (nagrania)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `TwilioTelephonyAdapter` sprawdza `twilio.recording-enabled` przy każdej konferencji, a `IvrEngineServiceImpl#buildWaitInConferenceTwiml` wpisuje `record="record-from-start"` na stałe. Połączenie przychodzące kierowane z IVR do kolejki jest więc nagrywane także przy wyłączonym nagrywaniu, a callback zapisuje plik w S3. Domyślnie nagrywanie jest włączone, więc problem ujawnia się dopiero po jego wyłączeniu. Wniosek z kodu, nie sprawdzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd: przy `recording-enabled=false` TwiML z IVR nie zawiera `record` ani `recordingStatusCallback`
+- [ ] Przy `true` TwiML bez zmian
+- [ ] Atrybuty nagrywania buduje jedno wspólne miejsce dla IVR i adaptera
+- [ ] Callback `/recording` przy wyłączonym nagrywaniu nie pobiera pliku i zapisuje ostrzeżenie; ustalone, co z nagraniami rozmów zaczętych przed wyłączeniem
+- [ ] Pozostałe miejsca z `<Record>` lub `record=` sprawdzone i wymienione w notatce wykonania
+
+**Testy:** Jednostkowe TwiML (IVR, przydział, transfer do agenta i do kolejki, konsultacja) dla obu wartości; MockMvc callbacku.
+
+**Nie wchodzi w zakres:** wyłącznik osobno dla tenanta lub kolejki; zapowiedź o nagrywaniu.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-440 – Podsumowanie AI generowane bez treści rozmowy
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie nagrania rozmowy; zatwierdzony przez właściciela 2026-12-28)
+**Blokuje:** FE-216; powiązane: BE-307 ✅ (uwaga P3-3: podsumowanie z samej części botowej), BE-313 ✅, BE-315 ✅
+**Epic:** Bez epiku (nagrania)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `AiSummaryServiceImpl#extractContent` przy braku treści zwraca tekst zastępczy („[Brak transkrypcji rozmowy]”, „[Brak treści emaila]”, „[Brak treści kontaktu]”), a `generateSummary` wysyła go do płatnego dostawcy AI i zapisuje wynik jako podsumowanie, nadpisując poprzednie. Dla rozmów to częsty przypadek: transkrypcja nagrań działa tylko przy `voicebot.enabled=true`, a domyślnie jest wyłączona. Wniosek z kodu, nie sprawdzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Bez treści API zwraca 422 z osobnym kodem błędu, odróżnialnym od braku konfiguracji AI
+- [ ] Dostawca AI nie jest wtedy wywoływany, a wcześniejsze podsumowanie zostaje
+- [ ] Reguła obejmuje telefon, e-mail i social; sprawdzenie właściciela nadal jest pierwsze (BE-315)
+- [ ] Odpowiedź kontaktu mówi, czy jest treść do streszczenia, bez ujawniania transkryptu
+- [ ] Gdy jest tylko transkrypt bota, a rozmowę prowadził też konsultant, odpowiedź podsumowania to oznacza
+- [ ] Inne miejsca używające `extractContent` sprawdzone (przestarzała wersja jednoargumentowa usunięta lub zgodna)
+- [ ] OpenAPI i `documentation/tech/04-backend.md` zaktualizowane
+
+**Testy:** Jednostkowe dla każdego kanału z treścią, bez treści i z samymi spacjami; MockMvc 422 i 409; brak wywołania dostawcy.
+
+**Nie wchodzi w zakres:** włączenie transkrypcji lub zmiana jej dostawcy.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` FE-216.

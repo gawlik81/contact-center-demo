@@ -58,13 +58,13 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 13 | 0 | 4 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28) | 0 | 0 | 6 | 0 | 6 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217 ⬜ 2026-12-28) | 0 | 0 | 6 | 0 | 6 | — |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27) | 1 | 0 | 2 | 0 | 3 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **35** | **1** | **221** |
+| **Razem** | | **184** | **1** | **37** | **1** | **223** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -159,6 +159,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-197 – Edytor IVR: zmienne bota `bot_*` (deklaracja w węźle, podpowiadanie `$`, `IF`, `SWITCH`; po BE-337, BE-340, FE-196; Must, M) — ✅ (Ukończone 2026-12-13)
 - FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie (po BE-345; Should, S) — ✅ (Ukończone 2026-12-14)
 - FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy (Should, S) — ✅ (Ukończone 2026-12-17)
+
+**EPIC-36 – Mobilna aplikacja agenta (nowe z BE-357)**
+
+- FE-218 – Powód przerwy po nieodebranym połączeniu na telefonie (agent i supervisor) (Should Have, S; zależy od BE-357 ✅) — ⬜ (założony 2026-12-28)
+- FE-219 – Panel administratora: czas dzwonienia na telefon agenta (Should Have, S; zależy od BE-357 ✅) — ⬜ (założony 2026-12-28)
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -8764,7 +8769,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety FE web)
 
-**Ukończone 0/4** (nowy FE-208 ze spike'u W0, 2026-12-22) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅; potem FE-204 ✅, FE-205 ✅) są w sekcji „Bez epiku”.
+**Ukończone 0/6** (nowy FE-208 ze spike'u W0, 2026-12-22; nowe FE-218, FE-219, 2026-12-28, z BE-357) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅; potem FE-204 ✅, FE-205 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Tickety FE web bez zmian zakresu (FE-202: status poświadczeń push dotyczy tylko FCM).
 
@@ -8879,6 +8884,64 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Testy:** Vitest (serwis statusu, komponent, golden fixture zdarzenia); `npm run lint`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### FE-218 – Powód przerwy po nieodebranym połączeniu na telefonie (agent i supervisor)
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-357 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z BE-357)
+**Blokuje:** brak; powiązane: MOB-011 (aplikacja mobilna pokazuje powód osobno), FE-208 ⬜ (powód `UNREACHABLE` z BE-400), BE-357 ✅
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W2
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `clarify` dla tekstów, `harden` dla brzegowych stanów)
+
+**Opis:** Po nieodebranym albo odrzuconym połączeniu na telefonie agent przechodzi na `BREAK` z powodem `NO_ANSWER` (dzwoniło, nikt nie odebrał; także przy „Nie przeszkadzać”), `REJECTED` (odrzucił na telefonie) lub `UNREACHABLE` (brak odpowiedzi bez dzwonienia: wymuszone zatrzymanie, brak sieci, brak zarejestrowanego urządzenia). Pokazać powód czytelnym polskim tekstem we wskaźniku statusu agenta i na liście agentów supervisora. Źródła: `UserResponse.statusReason` (REST) i pole `payload.statusReason` zdarzenia WS `AGENT_STATUS_CHANGED` (pole jest pomijane, gdy powodu nie ma). Powód znika przy następnej zmianie statusu. Backend ujawnia go tylko samemu agentowi, ADMIN i SUPERVISOR.
+
+**Kryteria akceptacji:**
+- [ ] Agent na `BREAK` z powodem widzi we wskaźniku statusu czytelny komunikat dla `NO_ANSWER`, `REJECTED` i `UNREACHABLE` (po polsku; `pl`, `en`, `de`, `uk`)
+- [ ] Supervisor widzi ten sam powód przy agencie na liście agentów, na żywo (zdarzenie WS), bez przeładowania
+- [ ] Powód znika po zmianie statusu (zdarzenie bez `statusReason`) i po przeładowaniu strony nie wraca, jeśli backend go nie zwraca
+- [ ] Brak powodu (pole pominięte) i nieznana wartość powodu: bez błędu, bez pustej etykiety; bez zmian dla ręcznego `BREAK` i agentów `WEB`
+- [ ] Dostępność: tekst powodu dostępny dla czytników ekranu, nie tylko kolorem
+
+**Testy:** Vitest (serwis statusu, golden fixture zdarzenia z `statusReason` i bez, komponenty wskaźnika i listy); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-357 ✅; `Blokuje` brak; powiązane MOB-011, FE-208.
+
+---
+
+### FE-219 – Panel administratora: czas dzwonienia na telefon agenta
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-357 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z BE-357)
+**Blokuje:** brak; powiązane: FE-202 (flaga aplikacji mobilnej w panelu platformy), BE-357 ✅
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W2
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden` dla walidacji i błędów, `clarify` dla opisu ustawienia)
+
+**Opis:** Ustawienie czasu dzwonienia na telefon agenta (sekundy, 10–60, domyślnie 30), dostępne dla ADMIN (własny tenant) i SUPER_ADMIN (decyzja właściciela 2026-12-28). Aktualna wartość z `TenantResponse.mobileRingTimeoutSeconds`, zapis przez `PATCH /api/tenants/{id}/mobile-ring-timeout` (body `{"mobileRingTimeoutSeconds": n}`); błąd walidacji backendu to 422, obsłużyć go przy polu. Ustawienie widoczne tylko wtedy, gdy tenant ma włączoną aplikację mobilną (`mobileAppEnabled`); włączanie samej aplikacji zostaje wyłącznie dla SUPER_ADMIN (FE-202).
+
+**Kryteria akceptacji:**
+- [ ] Pole z aktualną wartością i zapisem; zakres 10–60 s walidowany po stronie klienta, domyślnie 30
+- [ ] Odpowiedź 422 pokazana przy polu (komunikat serwera), bez utraty wpisanej wartości
+- [ ] Widoczne dla ADMIN (własny tenant) i SUPER_ADMIN; niewidoczne dla innych ról i gdy tenant nie ma włączonej aplikacji mobilnej
+- [ ] Po zapisie wartość odświeżona z odpowiedzi; stan ładowania i błędu sieci obsłużone
+- [ ] `pl`, `en`, `de`, `uk`; dostępność z klawiatury
+
+**Testy:** Vitest (serwis tenanta, komponent: walidacja zakresu, 422, widoczność wg roli i flagi); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-357 ✅; `Blokuje` brak; powiązane FE-202.
 
 ---
 

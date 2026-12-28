@@ -101,6 +101,21 @@ public class Tenant {
     @Builder.Default
     private int mobilePresenceMaxSilenceMinutes = DEFAULT_MOBILE_PRESENCE_MAX_SILENCE_MINUTES;
 
+    /**
+     * After-call work time (seconds) of an agent on the mobile channel: after a phone call ends the server keeps the
+     * agent in AFTER_CONTACT this long, then returns them to AVAILABLE automatically (EPIC-36, BE-359, V176;
+     * owner decision 2026-12-28). 0-600 (DB CHECK), default 30; 0 = straight to AVAILABLE. Changed by SUPER_ADMIN or by
+     * the ADMIN of the own tenant through {@code PATCH /api/tenants/{id}/mobile-after-contact-seconds}.
+     */
+    @Column(name = "mobile_after_contact_seconds", nullable = false)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.SMALLINT)
+    @Builder.Default
+    private int mobileAfterContactSeconds = DEFAULT_MOBILE_AFTER_CONTACT_SECONDS;
+
+    public static final int DEFAULT_MOBILE_AFTER_CONTACT_SECONDS = 30;
+    public static final int MIN_MOBILE_AFTER_CONTACT_SECONDS = 0;
+    public static final int MAX_MOBILE_AFTER_CONTACT_SECONDS = 600;
+
     public static final int DEFAULT_MOBILE_PRESENCE_MAX_SILENCE_MINUTES = 480;
     public static final int MIN_MOBILE_PRESENCE_MAX_SILENCE_MINUTES = 15;
     public static final int MAX_MOBILE_PRESENCE_MAX_SILENCE_MINUTES = 1440;

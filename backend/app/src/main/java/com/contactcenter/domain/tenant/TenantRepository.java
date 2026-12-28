@@ -127,7 +127,7 @@ interface TenantRepository extends JpaRepository<Tenant, UUID> {
      * @return lista pasujących tenantów posortowana po name ASC
      */
     @Query(value = """
-            SELECT tenant_id, ai_agents_enabled, mobile_app_enabled, mobile_ring_timeout_seconds, mobile_presence_max_silence_minutes, config, created_at, name, status, updated_at
+            SELECT tenant_id, ai_agents_enabled, mobile_app_enabled, mobile_ring_timeout_seconds, mobile_presence_max_silence_minutes, mobile_after_contact_seconds, config, created_at, name, status, updated_at
             FROM   tenant
             WHERE  (CAST(:name AS TEXT) IS NULL OR LOWER(name) LIKE LOWER('%' || CAST(:name AS TEXT) || '%'))
               AND  (CAST(:status AS TEXT) IS NULL OR status::TEXT = CAST(:status AS TEXT))
@@ -142,7 +142,7 @@ interface TenantRepository extends JpaRepository<Tenant, UUID> {
      * Paginowana wersja {@link #findAllByOptionalFilters} – do użycia przez list endpoint API.
      */
     @Query(value = """
-            SELECT tenant_id, ai_agents_enabled, mobile_app_enabled, mobile_ring_timeout_seconds, mobile_presence_max_silence_minutes, config, created_at, name, status, updated_at
+            SELECT tenant_id, ai_agents_enabled, mobile_app_enabled, mobile_ring_timeout_seconds, mobile_presence_max_silence_minutes, mobile_after_contact_seconds, config, created_at, name, status, updated_at
             FROM   tenant
             WHERE  (CAST(:name AS TEXT) IS NULL OR LOWER(name) LIKE LOWER('%' || CAST(:name AS TEXT) || '%'))
               AND  (CAST(:status AS TEXT) IS NULL OR status::TEXT = CAST(:status AS TEXT))

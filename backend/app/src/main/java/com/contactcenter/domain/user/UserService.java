@@ -150,6 +150,38 @@ public interface UserService {
     boolean markBreakAfterUnansweredCall(UUID userId, UUID tenantId, AgentStatusReason reason);
 
     /**
+     * BE-359: the phone call of a MOBILE agent is over: moves them from {@code BUSY} to {@code target}
+     * ({@code AFTER_CONTACT}, or {@code AVAILABLE} when the tenant's ACW time is 0) as ONE compare-and-set stamped
+     * with {@code at}. Nothing is changed when the agent is no longer {@code BUSY} (went BREAK / OFFLINE by hand or by
+     * a planned break, already moved on): the call does not own their state any more. After the commit the Redis
+     * session entry is written and exactly one {@code agent.status.changed} is published. The caller runs with the
+     * tenant's {@code TenantContext}.
+     *
+     * @param at the moment of the transition (microsecond precision); becomes {@code status_changed_at}, i.e. the
+     *           {@code since} that the auto-return is pinned to
+     * @return {@code true} when the agent was moved
+     */
+    boolean endMobileCall(UUID userId, UUID tenantId, UserStatus target, Instant at);
+
+    /**
+     * BE-359: the after-call work time of a MOBILE agent elapsed: {@code AFTER_CONTACT -> AVAILABLE}, only while the
+     * agent is still in the AFTER_CONTACT period that started at {@code since} (compare-and-set on status AND
+     * {@code status_changed_at}). A manual change, BREAK, OFFLINE, or a later call and its own AFTER_CONTACT make it a
+     * no-op. After the commit the Redis session entry is written and exactly one {@code agent.status.changed} is
+     * published. The caller runs with the tenant's {@code TenantContext}.
+     *
+     * <p>Deliberately NOT {@code updateStatus(AVAILABLE)}: that path is a read-modify-write (no compare-and-set) and also
+     * runs {@code terminateStaleQueuedContacts} and the unchanged-AVAILABLE routing retry. Neither is needed here: the
+     * published {@code AFTER_CONTACT -> AVAILABLE} event is what triggers the routing retry of queued contacts (like
+     * any other real transition), and the stale-contact cleanup is housekeeping that every ordinary AVAILABLE
+     * transition repeats anyway.
+     *
+     * @param at the moment of the transition (the caller's clock); becomes the new {@code status_changed_at}
+     * @return {@code true} when the agent was returned to AVAILABLE
+     */
+    boolean returnFromAfterContact(UUID userId, UUID tenantId, Instant since, Instant at);
+
+    /**
      * Publishes {@code agent.status.changed} (RabbitMQ; the WS relay forwards it to the agent and
      * supervisors) for a status change done outside {@link #updateStatus} (e.g. native dialer UPDATE).
      * Publishes after commit when a transaction is active, otherwise immediately. Failures are logged,

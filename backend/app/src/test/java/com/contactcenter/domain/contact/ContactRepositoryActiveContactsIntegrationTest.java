@@ -291,4 +291,17 @@ class ContactRepositoryActiveContactsIntegrationTest {
 
         assertThat(visible).hasSize(1).doesNotContain(ofB);
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("BE-359: zaległa dyspozycja zależy od kontaktu, nie od statusu agenta (BUSY / AFTER_CONTACT / AVAILABLE po powrocie)")
+    void pendingDispositionIsIndependentOfTheAgentStatus() {
+        UUID pending = insert(tenantA, agentA1, "PHONE", "COMPLETED", NOW.minus(10, ChronoUnit.MINUTES),
+                NOW.minus(1, ChronoUnit.MINUTES), null, NOW.minus(10, ChronoUnit.MINUTES));
+
+        for (String status : new String[] {"BUSY", "AFTER_CONTACT", "AVAILABLE", "BREAK", "OFFLINE"}) {
+            superJdbc.update("UPDATE app_user SET status = ? WHERE user_id = ?", status, agentA1);
+
+            assertThat(ids(agentA1, tenantA, 20)).as("agent " + status).containsExactly(pending);
+        }
+    }
 }

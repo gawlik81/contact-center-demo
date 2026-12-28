@@ -103,7 +103,7 @@ class TenantPresenceMaxSilenceSecurityMvcTest {
 
     private static TenantResponse response() {
         return new TenantResponse(TENANT_ID, "Acme", TenantStatus.ACTIVE, Map.of(),
-                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), false, true, 30, 90,
+                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), false, true, 30, 90, 30,
                 Instant.now(), Instant.now());
     }
 

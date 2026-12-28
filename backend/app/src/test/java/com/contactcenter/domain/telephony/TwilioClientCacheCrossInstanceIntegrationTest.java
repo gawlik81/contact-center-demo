@@ -145,6 +145,9 @@ class TwilioClientCacheCrossInstanceIntegrationTest {
         // BE-356: required ring-first coordinator
         ctx.registerBean("ringFirstService", com.contactcenter.domain.telephony.ringfirst.RingFirstService.class,
                 () -> mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
+        // BE-359: required mobile after-contact collaborator
+        ctx.registerBean("mobileAfterContactService", com.contactcenter.domain.aftercontact.MobileAfterContactService.class,
+                () -> mock(com.contactcenter.domain.aftercontact.MobileAfterContactService.class));
         ctx.registerBean("twilioAdapter", TwilioTelephonyAdapter.class, () -> {
             TwilioTelephonyAdapter a = new TwilioTelephonyAdapter(props, mock(TelephonyEventPublisher.class),
                     mock(com.contactcenter.domain.customer.CustomerService.class), tenantService,

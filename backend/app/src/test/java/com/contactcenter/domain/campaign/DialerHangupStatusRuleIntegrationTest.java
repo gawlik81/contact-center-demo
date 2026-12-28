@@ -114,7 +114,7 @@ class DialerHangupStatusRuleIntegrationTest {
         when(ops.get("dialer:call:" + CALL_SID))
                 .thenReturn(recordId + "," + campaignId + "," + agentId + "," + tenantId);
         handler = new DialerCallbackHandlerImpl(mock(ScheduledCallbackRepository.class),
-                mock(CampaignRepository.class), redis, jdbc, mock(TelephonyAdapter.class), mock(UserService.class));
+                mock(CampaignRepository.class), redis, jdbc, mock(TelephonyAdapter.class), mock(UserService.class), mock(com.contactcenter.domain.aftercontact.MobileAfterContactService.class));
         handler.onCallHangup(CallEvent.builder()
                 .eventType(CallEvent.EventType.CALL_HANGUP)
                 .callId(CALL_SID).tenantId(tenantId).agentId(agentId).contactId(eventContactId)
@@ -247,7 +247,7 @@ class DialerHangupStatusRuleIntegrationTest {
         jdbc.update("UPDATE campaign_contact SET next_attempt_at = NULL WHERE record_id = ?", released);
         handler = new DialerCallbackHandlerImpl(mock(ScheduledCallbackRepository.class),
                 mock(CampaignRepository.class), mock(StringRedisTemplate.class), jdbc,
-                mock(TelephonyAdapter.class), mock(UserService.class));
+                mock(TelephonyAdapter.class), mock(UserService.class), mock(com.contactcenter.domain.aftercontact.MobileAfterContactService.class));
 
         handler.handleNoAnswer(CALL_SID, tenantId, campaignId, dialing, agentId, 3, 60);
         handler.handleNoAnswer(CALL_SID, tenantId, campaignId, released, agentId, 3, 60);

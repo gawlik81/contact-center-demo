@@ -420,8 +420,10 @@ public class RingFirstServiceImpl implements RingFirstService {
                     : Optional.of(l.toBuilder().assignPending(true).build()));
         }
         if (legAlreadyEnded) {
-            // S1: the conversation is over - no session ACTIVE, no BUSY (nothing would release them; AFTER_CONTACT is
-            // BE-359). The contact IS assigned above on purpose: the ordinary hangup path closes an ACTIVE contact of
+            // S1: the conversation is over - no session ACTIVE, no BUSY. BE-359 does NOT move this agent to AFTER_CONTACT
+            // either: its compare-and-set starts from BUSY, so the COMPLETED event that follows finds the agent AVAILABLE
+            // and changes nothing (counted in mobile.aftercontact.not_busy); the agent stays AVAILABLE and the
+            // disposition waits in active-contacts. The contact IS assigned above on purpose: the ordinary hangup path closes an ACTIVE contact of
             // the agent, while an ASSIGNED one would be bounced back to the queue by the monitor for a finished call.
             // S-A: the answer time IS written to the customer session, so that the customer's hangup classifies the
             // contact as COMPLETED (resolveContactEndStatus), not ABANDONED.

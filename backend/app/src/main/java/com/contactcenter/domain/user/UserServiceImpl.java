@@ -2,6 +2,7 @@ package com.contactcenter.domain.user;
 
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.user.dto.*;
+import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.user.AppUser.UserRole;
 import com.contactcenter.domain.user.AppUser.UserStatus;
@@ -24,6 +25,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -36,6 +38,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -649,6 +652,87 @@ class UserServiceImpl implements UserService {
         log.info("[UserService] Agent -> BREAK po nieodebranym połączeniu mobilnym: userId={}, reason={}", userId,
                 reason);
         return true;
+    }
+
+    @Transactional
+    @Override
+    public boolean endMobileCall(UUID userId, UUID tenantId, UserStatus target, Instant at) {
+        assertContextTenant(userId, tenantId, "koniec rozmowy agenta mobilnego");
+        if (target != UserStatus.AFTER_CONTACT && target != UserStatus.AVAILABLE) {
+            throw new BusinessValidationException("Niedozwolony status docelowy po rozmowie: " + target);
+        }
+        Instant stamp = at.truncatedTo(ChronoUnit.MICROS);
+        // Compare-and-set: only an agent still BUSY (the state the answered call left them in)
+        int updated = appUserRepository.changeStatusIfCurrent(userId, tenantId, UserStatus.BUSY, target, stamp);
+        if (updated == 0) {
+            log.info("[UserService] Koniec rozmowy mobilnej pominięty - agent nie jest już BUSY: userId={}, target={}",
+                    userId, target);
+            return false;
+        }
+        runAfterCommit(() -> {
+            writeAgentSessionIfStillCurrent(userId, tenantId, target);
+            publishStatusChangedEvent(userId, tenantId, UserStatus.BUSY, target, stamp);
+        });
+        log.info("[UserService] Agent mobilny BUSY -> {} po zakończonej rozmowie: userId={}", target, userId);
+        return true;
+    }
+
+    // REQUIRES_NEW: besides the job (no transaction) this is also the "return at once" fallback that the dialer path runs
+    // from an afterCommit callback; a REQUIRED call would join the already COMMITTED transaction and lose its UPDATE
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Override
+    public boolean returnFromAfterContact(UUID userId, UUID tenantId, Instant since, Instant at) {
+        assertContextTenant(userId, tenantId, "powrót agenta mobilnego po ACW");
+        Instant now = at.truncatedTo(ChronoUnit.MICROS);
+        int updated = appUserRepository.changeStatusIfCurrentSince(
+                userId, tenantId, UserStatus.AFTER_CONTACT, since.truncatedTo(ChronoUnit.MICROS),
+                UserStatus.AVAILABLE, now);
+        if (updated == 0) {
+            log.debug("[UserService] Automatyczny powrót po ACW pominięty - status zmieniony od {}: userId={}",
+                    since, userId);
+            return false;
+        }
+        runAfterCommit(() -> {
+            writeAgentSessionIfStillCurrent(userId, tenantId, UserStatus.AVAILABLE);
+            publishStatusChangedEvent(userId, tenantId, UserStatus.AFTER_CONTACT, UserStatus.AVAILABLE, now);
+        });
+        log.info("[UserService] Agent mobilny AFTER_CONTACT -> AVAILABLE po czasie ACW: userId={}", userId);
+        return true;
+    }
+
+    /**
+     * BE-359 (review S4): the Redis session entry is what routing reads, so it must not run ahead of the database. Between
+     * the commit of a server-side transition and this after-commit write the agent may already have changed status by
+     * hand (BREAK), and that change has written its own session entry; a blind write would then put the OLD status back.
+     * The status is therefore re-read and the entry written only while the database still holds {@code expected}
+     * (otherwise the later writer's entry stands). A narrower window remains (change landing between this re-read and
+     * the write); it is milliseconds, and the same unconditional-write window exists for every other status path.
+     * Best-effort: a failing re-read falls back to the plain write, the transition itself is already committed.
+     */
+    private void writeAgentSessionIfStillCurrent(UUID userId, UUID tenantId, UserStatus expected) {
+        try {
+            Optional<UserStatus> current = appUserRepository
+                    .findByIdAndTenantIdAndDeletedFalse(userId, tenantId).map(AppUser::getStatus);
+            if (current.isPresent() && current.get() != expected) {
+                log.info("[UserService] Zapis sesji Redis pominięty - status zmieniony od commitu: userId={}, "
+                        + "expected={}, current={}", userId, expected, current.get());
+                return;
+            }
+        } catch (RuntimeException e) {
+            log.warn("[UserService] Nie udało się ponownie odczytać statusu przed zapisem sesji Redis: userId={}, "
+                    + "error={}", userId, e.getMessage());
+        }
+        writeAgentSessionToRedis(userId, tenantId, expected, "");
+    }
+
+    /** Defense in depth (service-level equivalent of assertSameTenant): the compare-and-sets trust the parameter. */
+    private void assertContextTenant(UUID userId, UUID tenantId, String operation) {
+        UUID contextTenantId = TenantContext.getTenantIdOrNull();
+        if (!tenantId.equals(contextTenantId)) {
+            log.warn("[UserService][Security] {} odrzucony - tenant spoza kontekstu: userId={}, contextTenant={}, "
+                    + "requestedTenant={}", operation, userId, contextTenantId, tenantId);
+            throw new CrossTenantAccessException(userId, contextTenantId, tenantId);
+        }
     }
 
     /**

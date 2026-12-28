@@ -48,7 +48,7 @@ Legenda: ✅ ukończone · 🔧 w toku · ⬜ nie rozpoczęte · 🚫 N/A (zamkn
 | EPIC-32 | UX i dostępność stanowiska agenta (tylko tickety DB) | 4 | 0 | 2 | 0 | 6 | 🔧 W toku (DB-089, DB-096, DB-097, DB-099 ✅; DB-088 i DB-098 ⬜ backlog, bramkowane wolumenem; DB-088 częściowo pokryty przez V148) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy (tylko tickety DB) | 5 | 0 | 6 | 0 | 11 | 🔧 W toku (poprawka po turze 83, BE-272 (2026-12-05): nowy DB-107 ⬜ — indeks wyrażeniowy `(tenant_id, (channel_metadata->>'sip_call_id'))` na `contact` pod `findContactIdByCallSid`, bramkowany wolumenem; następny wolny DB-108; wcześniej poprawka po turze 83, BE-265 (2026-12-03): nowy DB-106 ⬜ — indeks `scheduled_callback (tenant_id, campaign_contact_record_id)` pod `EXISTS` reguły BE-265, bramkowany wolumenem, migracja V155 w chwili realizacji; poprzednio poprawka po turze 83, BE-237 (2026-12-03): DB-105 ✅ — V154 `chk_scheduled_callback_status` z `FAILED`, razem z BE-237 ✅, numer nadany i zamknięty w tej samej turze; DB-101 NIEPOTRZEBNY dla BE-237 (nie zamknięty); DB-103 ✅ — V153 `degraded_reason` pod BE-245/BE-246, numer nadany i zamknięty w turze 83; DB-104 ⬜ — zaostrzenie CHECK po wdrożeniu na wszystkie instancje; DB-090 ✅ P0, DB-100 ✅ P0 — V151 pod BE-173, numer nadany i zamknięty w turze 78; DB-102 ✅ — V152 pod BE-249, numer nadany i zamknięty w turze 82; DB-091 P1, DB-092/DB-093 P2 ⬜) |
 | EPIC-35 | Konfiguracja voicebota per tenant (tylko tickety DB) | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony (DB-108 → V156, DB-109 → V157) |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety DB) | 4 | 0 | 3 | 0 | 7 | 🔧 W toku (DB-125 → V171, DB-126 → V172 ✅ 2026-12-23; DB-133 → V174 ✅ 2026-12-28; DB-134 → V175 ✅ 2026-12-28; DB-127, DB-128, DB-131 ⬜) |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety DB) | 5 | 0 | 3 | 0 | 8 | 🔧 W toku (DB-125 → V171, DB-126 → V172 ✅ 2026-12-23; DB-133 → V174 ✅ 2026-12-28; DB-134 → V175 ✅ 2026-12-28; DB-135 → V176 ✅ 2026-12-28; DB-127, DB-128, DB-131 ⬜) |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36) | 1 | 0 | 0 | 0 | 1 | ✅ Zakończony (DB-124 → V161) |
 | Bez epiku | Bez epiku (tematy poza numerowanymi epikami; DB-130 ✅ 2026-12-22; nowy DB-132 ⬜ 2026-12-28) | 24 | 0 | 1 | 0 | 25 | 🔧 W toku |
 | **RAZEM** | | **101** | **0** | **15** | **3** | **119** | |
@@ -5074,7 +5074,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety DB)
 
-**Ukończone 4/7** (DB-125, DB-126 ✅ 2026-12-23; DB-133 ✅ 2026-12-28 (V174, nowy ticket zrealizowany razem z BE-357); DB-134 ✅ 2026-12-28 (V175, nowy ticket zrealizowany razem z BE-358); DB-127, DB-128, DB-131 ⬜) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅ V161, BE-347 ✅, FE-200 ✅) są w sekcji „Bez epiku”.
+**Ukończone 5/8** (DB-125, DB-126 ✅ 2026-12-23; DB-133 ✅ 2026-12-28 (V174, nowy ticket zrealizowany razem z BE-357); DB-134 ✅ 2026-12-28 (V175, nowy ticket zrealizowany razem z BE-358); DB-135 ✅ 2026-12-28 (V176, nowy ticket zrealizowany razem z BE-359); DB-127, DB-128, DB-131 ⬜) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅ V161, BE-347 ✅, FE-200 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone: DB-125 (bez `push_environment`), DB-126 (tylko FCM); żaden ticket DB nie odłożony w całości.
 
@@ -5196,6 +5196,33 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 ---
 
+### DB-135 – `tenant.mobile_after_contact_seconds` (czas pracy po rozmowie agenta mobilnego)
+
+**Typ:** Schema (migracja DDL)
+**Priorytet:** Must Have
+**Złożoność:** XS
+**Zależy od:** brak (numeracja po V175 z DB-134 ✅)
+**Status:** ✅ Zrobione (2026-12-28; nowy ticket zrealizowany razem z BE-359; migracja V176; gałąź `feature/epic36-mobile-acw`; CR 4/5 → re-review 4/5, `CR-BACKEND.md`)
+**Blokuje:** BE-359 (DB-135 ✅)
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W2
+**Agent:** `db-schema-architect`
+
+**Opis:** Migracja `V176__tenant_mobile_after_contact_seconds.sql`: `tenant.mobile_after_contact_seconds SMALLINT NOT NULL DEFAULT 30` z ograniczeniem `chk_tenant_mobile_after_contact_seconds` (`BETWEEN 0 AND 600`). Czas pracy po rozmowie agenta mobilnego per tenant: po tylu sekundach od zakończenia rozmowy na telefonie serwer sam przywraca agenta z `AFTER_CONTACT` na `AVAILABLE`; 0 = od razu `AVAILABLE` (decyzja właściciela 2026-12-28, zob. BE-359). Istniejący tenanci dostają 30 s. `tenant` jest tabelą globalną (bez RLS), więc bez polityk i bez zmian w `TenantContext`.
+
+**Kryteria akceptacji:**
+- [x] Nowy plik Flyway V176; `ddl-auto: validate` przechodzi
+- [x] `tenant.mobile_after_contact_seconds`: `NOT NULL DEFAULT 30`, `CHECK chk_tenant_mobile_after_contact_seconds` 0..600; istniejący tenanci dostają 30
+- [x] Test migracji `Be359AfterContactSecondsMigrationTest`
+
+**Testy:** Test migracji (`Be359AfterContactSecondsMigrationTest`).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+**Zależności po realizacji:** `Zależy od` brak; `Blokuje` BE-359 (jego zależność DB-135 ✅ spełniona); powiązane FE-219 ⬜ (ustawienie w panelu).
+
+---
+
 ### DB-127 – Rezerwacja preview na `campaign_contact` i tabela `campaign_record_skip`
 
 **Typ:** Schema (migracja DDL)
@@ -5262,7 +5289,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Fala:** W2 (albo najpóźniej przed wydaniem aplikacji; wcześniej taniej: mniej wierszy do uzupełnienia)
 **Agent:** `db-schema-architect`
 
-**Opis:** Migracja (numer nadany w dniu realizacji: pierwszy wolny, na 2026-12-28 V176 (V174 zajęła DB-133, BE-357; V175 zajęła DB-134, BE-358) — rezerwacja V173 zniesiona, bo V173 zajęła BE-406 `refresh_token_rotation_grace`; sprawdzić `origin/develop` i żywą bazę tuż przed startem): `ALTER TABLE refresh_token ADD COLUMN family_started_at TIMESTAMPTZ NOT NULL DEFAULT now()` z uzupełnieniem istniejących wierszy: `min(created_at)` w obrębie rodziny (po `session_id`, dla wierszy sprzed V152 z `session_id IS NULL` po `token_id`), a gdy rodziny nie da się ustalić — własne `created_at` wiersza. Wynik jest dolną granicą początku rodziny, bo `RefreshTokenCleanupJob` usuwa unieważnione wiersze po 7 dniach, więc najstarsze wiersze rodziny mogą już nie istnieć (dla BE-405 to bezpieczne: limit liczy się od najstarszego znanego wiersza, nie może wypaść wcześniej niż w rzeczywistości). Bez nowego indeksu (odczyty idą po `token_hash`). Przy dużej tabeli rozważyć uzupełnienie wsadowe i `lock_timeout` jak w V161 (`V161__refresh_token_mfa_verified.sql`). Zgodność w trakcie wdrożenia rolling: stare instancje wstawiają wiersze bez tej kolumny (zadziała `DEFAULT now()`); BE-405 traktuje taką wartość jako początek rodziny tylko dla nowych logowań.
+**Opis:** Migracja (numer nadany w dniu realizacji: pierwszy wolny, na 2026-12-28 V177 (V174 zajęła DB-133, BE-357; V175 zajęła DB-134, BE-358; V176 zajęła DB-135, BE-359) — rezerwacja V173 zniesiona, bo V173 zajęła BE-406 `refresh_token_rotation_grace`; sprawdzić `origin/develop` i żywą bazę tuż przed startem): `ALTER TABLE refresh_token ADD COLUMN family_started_at TIMESTAMPTZ NOT NULL DEFAULT now()` z uzupełnieniem istniejących wierszy: `min(created_at)` w obrębie rodziny (po `session_id`, dla wierszy sprzed V152 z `session_id IS NULL` po `token_id`), a gdy rodziny nie da się ustalić — własne `created_at` wiersza. Wynik jest dolną granicą początku rodziny, bo `RefreshTokenCleanupJob` usuwa unieważnione wiersze po 7 dniach, więc najstarsze wiersze rodziny mogą już nie istnieć (dla BE-405 to bezpieczne: limit liczy się od najstarszego znanego wiersza, nie może wypaść wcześniej niż w rzeczywistości). Bez nowego indeksu (odczyty idą po `token_hash`). Przy dużej tabeli rozważyć uzupełnienie wsadowe i `lock_timeout` jak w V161 (`V161__refresh_token_mfa_verified.sql`). Zgodność w trakcie wdrożenia rolling: stare instancje wstawiają wiersze bez tej kolumny (zadziała `DEFAULT now()`); BE-405 traktuje taką wartość jako początek rodziny tylko dla nowych logowań.
 
 **Uwaga o numeracji (zmiana 2026-12-25, decyzja właściciela):** DB-131 NIE ma już rezerwacji V173 — zajęła ją BE-406 (review: produkcyjny Flyway ma `out-of-order: false`, więc V174 zastosowana jako pierwsza uniemożliwiłaby późniejszą V173 i wyłożyłaby start aplikacji). Pierwotnie rezerwacja V173 działała tylko wtedy, gdy DB-131 była następną zmergowaną migracją; numer trzeba przesunąć (numer nadaje się w dniu realizacji po sprawdzeniu `origin/develop`, jak w pozostałych ticketach DB).
 
@@ -5960,7 +5987,7 @@ Rodzic `contact` po V093 też bez redundancji prefiksowej.
 
 **Kryteria akceptacji:**
 - [ ] Decyzja zapisana w „Wynik”
-- [ ] Nowa migracja (numer nadany w dniu realizacji, na 2026-12-28 pierwszy wolny to V176; V174 zajęła DB-133, V175 DB-134); zastosowane migracje bez zmian
+- [ ] Nowa migracja (numer nadany w dniu realizacji, na 2026-12-28 pierwszy wolny to V177; V174 zajęła DB-133, V175 DB-134, V176 DB-135); zastosowane migracje bez zmian
 - [ ] Dopasowanie bez rozróżniania wielkości liter, dla wielu adresów i spacji; sprawdzone, czy adres może być zapisany z nazwą („Jan <jan@…>”), także w `to_address`
 - [ ] Po anonimizacji adresu klienta nie ma w `cc_address` ani `bcc_address` żadnej wiadomości tenanta; pozostałe adresy zostają
 - [ ] Eksport obejmuje te wiadomości zgodnie z decyzją i nie ujawnia klientowi UDW innych osób

@@ -50,7 +50,7 @@ class DialerAfterContactStatusSinceIntegrationTest {
         jdbc = new JdbcTemplate(pool);
         handler = new DialerCallbackHandlerImpl(mock(ScheduledCallbackRepository.class),
                 mock(CampaignRepository.class), mock(StringRedisTemplate.class), jdbc, mock(TelephonyAdapter.class),
-                userService);
+                userService, mock(com.contactcenter.domain.aftercontact.MobileAfterContactService.class));
     }
 
     @BeforeEach

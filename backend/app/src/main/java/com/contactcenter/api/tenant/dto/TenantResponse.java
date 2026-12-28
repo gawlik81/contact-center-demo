@@ -57,6 +57,13 @@ public record TenantResponse(
                 example = "480")
         int mobilePresenceMaxSilenceMinutes,
 
+        @Schema(description = "Czas pracy po rozmowie agenta mobilnego (sekundy, 0-600, domyslnie 30) - po nim serwer "
+                              + "automatycznie przywraca agenta ze stanu AFTER_CONTACT na AVAILABLE; 0 = od razu "
+                              + "AVAILABLE (EPIC-36, BE-359). Zmienia go SUPER_ADMIN lub ADMIN wlasnego tenanta przez "
+                              + "PATCH /api/tenants/{id}/mobile-after-contact-seconds.",
+                example = "30")
+        int mobileAfterContactSeconds,
+
         @Schema(description = "Czas utworzenia (UTC)")
         Instant createdAt,
 
@@ -89,6 +96,7 @@ public record TenantResponse(
                 tenant.isMobileAppEnabled(),
                 tenant.getMobileRingTimeoutSeconds(),
                 tenant.getMobilePresenceMaxSilenceMinutes(),
+                tenant.getMobileAfterContactSeconds(),
                 tenant.getCreatedAt(),
                 tenant.getUpdatedAt()
         );

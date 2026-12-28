@@ -130,6 +130,10 @@ class TwilioTelephonyAdapterTest {
     @Mock
     private com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService agentVoiceEndpointService;
 
+    /** BE-359: records which kind of address (phone / browser) a call was really dialled to. */
+    @Mock
+    private com.contactcenter.domain.aftercontact.MobileAfterContactService mobileAfterContact;
+
     private TwilioProperties twilioProperties;
     private TwilioTelephonyAdapter adapter;
 
@@ -201,6 +205,7 @@ class TwilioTelephonyAdapterTest {
         adapter.setAgentVoiceEndpointService(agentVoiceEndpointService);
         // BE-356: the ring-first coordinator is a required collaborator (a plain mock = no ring-first leg in flight)
         adapter.setRingFirstService(mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
+        adapter.setMobileAfterContactService(mobileAfterContact);
         // init() inicjalizuje Caffeine cache bez wywoływania Twilio.init() (usunięte w BE-058)
         // oraz bez konfigurowania statusCallbacków (tenantService zwraca pustą listę)
         adapter.init();
@@ -383,6 +388,76 @@ class TwilioTelephonyAdapterTest {
         void shouldThrowForUnknownCallId() {
             assertThatThrownBy(() -> adapter.answerCall("NIEISTNIEJACY_SID", null))
                     .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+        }
+    }
+
+    // =========================================================================
+    // BE-359: the real leg of a call dialled to the agent (phone or browser)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-359: znacznik nogi agenta (telefon / przeglądarka)")
+    class CallLegMarker {
+
+        private CallSession session() {
+            return CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).agentId(AGENT_ID)
+                    .contactId(CONTACT_ID).from(FROM).to(TO).direction("OUTBOUND")
+                    .status(CallSession.CallStatus.ACTIVE).build();
+        }
+
+        private void dial(com.contactcenter.domain.mobiledevice.AgentVoiceAddress address) {
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                // the provider call itself is irrelevant here: it fails, the marker must already be written
+                call.when(() -> Call.creator(any(), any(), (Twiml) any())).thenThrow(new IllegalStateException("x"));
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(adapter, "dialAgentIntoConference",
+                        session(), address);
+            }
+        }
+
+        @Test
+        @DisplayName("noga dzwoniona na adres MOBILE: znacznik telefonu zapisany dla agenta tenanta")
+        void mobileAddressIsRecordedAsPhone() {
+            dial(new com.contactcenter.domain.mobiledevice.AgentVoiceAddress(AGENT_ID,
+                    com.contactcenter.domain.mobiledevice.VoiceEndpoint.MOBILE,
+                    "agent_0123456789abcdef0123456789abcdef_89abcdef"));
+
+            verify(mobileAfterContact).recordCallLeg(TENANT_ID, AGENT_ID, CALL_SID, true);
+        }
+
+        @Test
+        @DisplayName("noga dzwoniona na adres WEB: znacznik telefonu zdjęty (przeglądarka kończy ACW sama)")
+        void webAddressClearsThePhoneMark() {
+            dial(com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver.webAddress(AGENT_ID));
+
+            verify(mobileAfterContact).recordCallLeg(TENANT_ID, AGENT_ID, CALL_SID, false);
+        }
+    }
+
+    @Nested
+    @DisplayName("BE-359: identyfikator znacznika = CallSid, pod którym dialer trzyma stan")
+    class CallLegMarkerIdentity {
+
+        @Test
+        @DisplayName("sesja zbudowana przez initiateCall: callId == customerCallSid (klucz dialer:call:{callSid}) i ten sam id trafia do znacznika")
+        void markerUsesTheCallSidTheDialerStoresItsStateUnder() {
+            Call created = mock(Call.class);
+            when(created.getStatus()).thenReturn(Call.Status.QUEUED);
+            CallSession fromInitiate = org.springframework.test.util.ReflectionTestUtils.invokeMethod(adapter,
+                    "buildSessionAfterCreate", created, "CA-real-customer-sid", TENANT_ID, AGENT_ID, FROM, TO,
+                    CONTACT_ID);
+            // ProgressiveDialerServiceImpl.saveCallState(session.getCallId(), ...) -> dialer:call:{callId}
+            String dialerKeySid = fromInitiate.getCallId();
+            assertThat(fromInitiate.getCustomerCallSid()).isEqualTo(dialerKeySid);
+
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                call.when(() -> Call.creator(any(), any(), (Twiml) any())).thenThrow(new IllegalStateException("x"));
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(adapter, "dialAgentIntoConference",
+                        fromInitiate, new com.contactcenter.domain.mobiledevice.AgentVoiceAddress(AGENT_ID,
+                                com.contactcenter.domain.mobiledevice.VoiceEndpoint.MOBILE,
+                                "agent_0123456789abcdef0123456789abcdef_89abcdef"));
+            }
+
+            verify(mobileAfterContact).recordCallLeg(TENANT_ID, AGENT_ID, dialerKeySid, true);
         }
     }
 

@@ -292,7 +292,7 @@ class FullApplicationContextStartupTest {
         assertThat(inspected).as("beany jobów z @SchedulerLock").containsExactlyInAnyOrder(
                 "AgentBreakActivator", "AgentPresenceSweeper", "CampaignArchiveJob", "CampaignWindowActivator",
                 "ContactAssignmentMonitor", "DialerCallbackHandlerImpl", "EtlSyncServiceImpl",
-                "IdempotencyKeyPurgeJob", "MobileDeviceRetentionJob", "OrphanedDialingReaper", "PartitionMaintenanceJob", "PartitionReclaimJob", "PendingAttachmentSweepJob",
+                "IdempotencyKeyPurgeJob", "MobileAfterContactReturnJob", "MobileDeviceRetentionJob", "OrphanedDialingReaper", "PartitionMaintenanceJob", "PartitionReclaimJob", "PendingAttachmentSweepJob",
                 "RecordingRetentionJob", "RefreshTokenCleanupJob", "RetentionEvaluationJob",
                 "ScheduledCallbackExecutor", "ShedLockOrphanCleanupJob", "SocialIntegrationServiceImpl", "SupervisorMetricsService",
                 "WaitTimeEstimationServiceImpl");
@@ -337,9 +337,9 @@ class FullApplicationContextStartupTest {
     @Test
     @DisplayName("wszystkie metody @Scheduled zarejestrowały się w schedulerze (zamockowanym, więc żaden job nie ruszył)")
     void scheduledMethodsAreRegisteredButNotExecuted() {
-        // Exact: 30 @Scheduled methods in the code base (EtlSyncServiceImpl 5, the other 25 beans 1 each, incl. the
+        // Exact: 31 @Scheduled methods in the code base (EtlSyncServiceImpl 5, the other 26 beans 1 each, incl. the
         // per-instance plugin runtime reconciliation of BE-178, the WS session sweep of BE-233 and
-        // ShedLockOrphanCleanupJob of BE-228, IdempotencyKeyPurgeJob of BE-391, MobileDeviceRetentionJob of BE-350; all
+        // ShedLockOrphanCleanupJob of BE-228, IdempotencyKeyPurgeJob of BE-391, MobileDeviceRetentionJob of BE-350, MobileAfterContactReturnJob of BE-359; all
         // env gates - dialer/email/agent-presence/agent-breaks - are ON by default, also on prod). Beyond the
         // constant, every @Scheduled method found on the beans of the context must have been registered.
         int annotated = 0;
@@ -349,8 +349,8 @@ class FullApplicationContextStartupTest {
                     m -> m.isAnnotationPresent(org.springframework.scheduling.annotation.Scheduled.class));
             annotated += n[0];
         }
-        assertThat(annotated).as("metody @Scheduled na beanach kontekstu").isEqualTo(30);
-        assertThat(scheduledPostProcessor.getScheduledTasks()).hasSize(30);
+        assertThat(annotated).as("metody @Scheduled na beanach kontekstu").isEqualTo(31);
+        assertThat(scheduledPostProcessor.getScheduledTasks()).hasSize(31);
     }
 
     @Test

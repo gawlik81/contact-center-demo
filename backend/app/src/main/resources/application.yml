@@ -1027,6 +1027,7 @@ routing:
 #   shedlock.callback-executor.*   (PT3M / PT48S)      shedlock.ring-timeout.*       (PT30S / PT4S)
 #   shedlock.window-activator.*    (PT3M / PT48S)      shedlock.break-activator.*    (PT90S / PT24S)
 #   shedlock.presence-sweeper.*    (PT90S / PT24S)     shedlock.dialing-reaper.*     (PT15M / PT4M)
+#   shedlock.mobile-after-contact.* (PT30S / PT4S)  (BE-359: powrot agenta mobilnego z AFTER_CONTACT; interwal mobile.after-contact.poll-interval-ms, domyslnie 5000)
 #   shedlock.cleanup.cron / shedlock.cleanup.retention-days  (BE-228: sprzatanie osieroconych wierszy RoutingQueue_* i EmailPolling_pollInbox_*; 0 45 3 * * * / 7)
 # Polling e-mail uzywa blokady programowej per skrzynka: at-least = 0,8 x email.poll-delay-ms, at-most = max(3 x delay, 5 min).
 # =============================================================================

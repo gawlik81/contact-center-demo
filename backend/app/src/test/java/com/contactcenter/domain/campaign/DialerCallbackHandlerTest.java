@@ -63,6 +63,7 @@ class DialerCallbackHandlerTest {
     @Mock private JdbcTemplate jdbcTemplate;
     @Mock private TelephonyAdapter telephonyAdapter;
     @Mock private com.contactcenter.domain.user.UserService userService;
+    @Mock private com.contactcenter.domain.aftercontact.MobileAfterContactService mobileAfterContact;
     @Mock private ValueOperations<String, String> valueOps;
 
     private DialerCallbackHandlerImpl handler;
@@ -76,7 +77,8 @@ class DialerCallbackHandlerTest {
                 redisTemplate,
                 jdbcTemplate,
                 telephonyAdapter,
-                userService
+                userService,
+                mobileAfterContact
         );
 
         // Redis – klucz dialer:call:{callSid} zawsze zwraca stan połączenia dialera

@@ -84,7 +84,7 @@ class DialerAbortedCallReleaseIntegrationTest {
         when(campaign.getRetryDelayMinutes()).thenReturn(15);
         when(campaignRepository.findById(campaignId, tenantId)).thenReturn(Optional.of(campaign));
         handler = new DialerCallbackHandlerImpl(mock(ScheduledCallbackRepository.class), campaignRepository, redis,
-                jdbc, mock(TelephonyAdapter.class), userService);
+                jdbc, mock(TelephonyAdapter.class), userService, mock(com.contactcenter.domain.aftercontact.MobileAfterContactService.class));
     }
 
     @AfterEach
@@ -203,7 +203,7 @@ class DialerAbortedCallReleaseIntegrationTest {
             }
         };
         DialerCallbackHandlerImpl failingHandler = new DialerCallbackHandlerImpl(mock(ScheduledCallbackRepository.class),
-                campaignRepository, redis, failing, mock(TelephonyAdapter.class), userService);
+                campaignRepository, redis, failing, mock(TelephonyAdapter.class), userService, mock(com.contactcenter.domain.aftercontact.MobileAfterContactService.class));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
                 () -> failingHandler.releaseCallAbortedWithoutAgentTarget(CALL_SID))

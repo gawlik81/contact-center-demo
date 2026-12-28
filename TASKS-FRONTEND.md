@@ -60,11 +60,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216 ⬜ 2026-12-28) | 0 | 0 | 5 | 0 | 5 | — |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217 ⬜ 2026-12-28) | 0 | 0 | 6 | 0 | 6 | — |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27) | 1 | 0 | 2 | 0 | 3 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **34** | **1** | **220** |
+| **Razem** | | **184** | **1** | **35** | **1** | **221** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -173,6 +173,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-211 – Social: akcja „Zakończ” w karcie kontaktu (Must Have, jeśli kanał social ma być używany; S; zależy od BE-419) — ⬜ (założony 2026-12-27)
 - FE-214 – „Wyloguj” w trakcie rozmowy rozłącza klienta bez ostrzeżenia (Should Have, S) — ⬜ (założony 2026-12-27)
 - FE-216 – Panel: podsumowanie AI dostępne tylko, gdy jest treść do streszczenia (Should Have, S; po BE-440) — ⬜ (założony 2026-12-28)
+- FE-217 – Panel: „Odrzuć” zwraca telefon do kolejki, z komunikatem o wyniku (Must Have, S; po BE-443) — ⬜ (założony 2026-12-28)
 
 **Bez epiku – Logowanie web i reset hasła**
 
@@ -9615,6 +9616,38 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` BE-440; `Blokuje` brak.
+
+---
+
+### FE-217 – Panel: „Odrzuć” zwraca telefon do kolejki, z komunikatem o wyniku
+
+**Typ:** Bug (UX)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-443
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie przydzielania kontaktu; zatwierdzony przez właściciela 2026-12-28)
+**Blokuje:** brak
+**Epic:** Bez epiku (telefonia i social)
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
+
+**Opis:** `SoftphoneService#rejectCall` woła endpoint rozłączenia i pomija błąd odpowiedzi, więc odrzucenie kończy połączenie klienta, a konsultant tego nie wie. Po BE-443 panel ma używać osobnej operacji odrzucenia. Wniosek z kodu, nie sprawdzony w przeglądarce.
+
+**Kryteria akceptacji:**
+- [ ] Baner, softphone, skrót klawiszowy i zamknięcie dzwoniącej karty używają odrzucenia z BE-443, nie `hangup`
+- [ ] Odrzucenie konsultacji nadal kończy nogę konsultacyjną
+- [ ] Po sukcesie krótka informacja, że klient wrócił do kolejki
+- [ ] Błąd jest widoczny; panel nie udaje, że telefon został oddany, a 409 (klient się rozłączył lub kontakt ma ktoś inny) ma własny komunikat
+- [ ] Spóźnione przypomnienie `CONTACT_ASSIGNED` nie otwiera odrzuconej karty, ale nowy przydział tego samego kontaktu po czasie wykluczenia dzwoni normalnie
+- [ ] Status konsultanta po odrzuceniu zgodny z decyzją z BE-443
+- [ ] Teksty w czterech językach (`pl`, `en`, `de`, `uk`); komunikaty dostępne dla czytnika ekranu
+
+**Testy:** Vitest (sukces, 409, błąd sieci, konsultacja, ponowny przydział); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Nie wchodzi w zakres:** wygląd banera; powód odrzucenia podawany przez konsultanta.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-443; `Blokuje` brak.
 
 ---
 

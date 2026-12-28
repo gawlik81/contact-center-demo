@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-442 ⬜ 2026-12-28) | 18 | 0 | 34 | 0 | 52 | — |
-| **RAZEM** | | **322** | **2** | **119** | **3** | **446** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-447 ⬜ 2026-12-28) | 18 | 0 | 39 | 0 | 57 | — |
+| **RAZEM** | | **322** | **2** | **124** | **3** | **451** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -137,7 +137,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-205 | [OPCJONALNE] Refaktor `UserService.publishStatusChangedAfterCommit` na `@TransactionalEventListener(AFTER_COMMIT)` zamiast ręcznej synchronizacji transakcji (wynik CR BE-165/BE-166; tura 70) | ⬜ Do zrobienia — Could Have |
 | BE-206 | Test end-to-end dialer → RabbitMQ → `RabbitToWebSocketRelay` → WS dla `AFTER_CONTACT` (dziś zdarzenie pokryte testem kształtu + `RabbitToWebSocketRelayStatusSinceTest`; wynik CR BE-165; tura 70) | ⬜ Do zrobienia |
 | BE-207 | `AppUserRepository.countActiveContactsByAgentIds` (SKILL_BASED, najmniej obciążony agent) liczy QUEUED/ACTIVE/ON_HOLD bez ASSIGNED — niespójne z definicją slotu z BE-156/BE-157 (wynik BE-156; tura 72) | ✅ Ukończone (2026-11-12, tura 76; CR 3,5/5 → 4/5; klasa `OccupiedSlot`) — follow-up: BE-224 |
-| BE-208 | Pozostałości BE-156 („Poza wycinkiem”): trwała historia „kto miał kontakt”, wykluczenie agenta także przy odrzuceniu/timeoucie monitora/ponownym kolejkowaniu, TTL wykluczenia per kolejka/tenant, telefonia, wiersze QUEUE/AGENT w routingu i accept (wynik BE-156; tura 72) | ⬜ Do zrobienia |
+| BE-208 | Pozostałości BE-156 („Poza wycinkiem”): trwała historia „kto miał kontakt”, wykluczenie agenta także przy odrzuceniu/timeoucie monitora/ponownym kolejkowaniu, TTL wykluczenia per kolejka/tenant, telefonia, wiersze QUEUE/AGENT w routingu i accept (wynik BE-156; tura 72; priorytet podniesiony do Must Have 2026-12-28: nieodebrany telefon w panelu) | ⬜ Do zrobienia |
 | BE-209 | Ogólne `ContactRepository.update` (`updateContact`, `setDisposition`, `abandonContact`, `terminateStaleQueuedContacts`) nadal robi bezwarunkowy pełny zapis i może nadpisać `agent_id`/`status` ze starego snapshotu (pozostałość BE-159; tura 72) | ✅ Ukończone (2026-11-08, tura 74 dopisek 2; CR 4/5; `mvn verify` 3203 testy) |
 | BE-210 | [BUG] Wykrywanie obecności agenta i automatyczny OFFLINE: „agenci-duchy” w statusie AVAILABLE po zamknięciu karty/restarcie (rejestr sesji WS w Redis, karencja, sweeper, klucz obecności z krótkim TTL; pytanie otwarte: BUSY; zgłoszenie użytkownika; tura 73) | ✅ Ukończone (2026-11-08, tura 74; CR 3,5/5; otwarty punkt: weryfikacja local-demo) — follow-up: BE-217, FE-166 |
 | BE-211 | Poziom logu przebiegu routingu z pollu: `Agent AVAILABLE, próbuję routować…` na DEBUG (INFO tylko dla przebiegów wyzwolonych zdarzeniem; tura 73) | ✅ Ukończone (2026-11-07, tura 73; CR 3,5/5) |
@@ -339,6 +339,11 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-440 | Podsumowanie AI generowane bez treści rozmowy (Should Have; para z FE-216) | ⬜ Do zrobienia |
 | BE-441 | Dane klienta z pamięci Redis trafiają do innego tenanta (klucz po samym numerze telefonu) (Must Have) | ⬜ Do zrobienia |
 | BE-442 | Status i raport błędów importu nie sprawdzają tenanta (Should Have) | ⬜ Do zrobienia |
+| BE-443 | Odrzucenie dzwoniącego telefonu rozłącza klienta zamiast oddać go do kolejki (Must Have; para z FE-217) | ⬜ Do zrobienia |
+| BE-444 | Klient czekający na linii ponad 30 minut wypada z kolejki jako `ABANDONED` (Must Have) | ⬜ Do zrobienia |
+| BE-445 | Zaległe e-maile i czaty blokują ponowny przydział telefonów (wspólny limit 50) (Must Have) | ⬜ Do zrobienia |
+| BE-446 | Pierwszeństwo poprzedniego konsultanta (sticky agent) nigdy się nie włącza (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-447 | Błąd Twilio przy odbieraniu: kontakt `ACTIVE` i agent `BUSY` bez połączenia audio (Must Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -9559,7 +9564,7 @@ backend/app/src/test/java/com/contactcenter/
 ### BE-208 – Pozostałości BE-156: trwała historia „kto miał kontakt”, szersze wykluczenie agenta, TTL per kolejka, telefonia, wiersze QUEUE/AGENT
 
 **Typ:** Feature / Hardening (Backend, routing)
-**Priorytet:** Could Have
+**Priorytet:** Must Have (podniesiony z Could Have 2026-12-28 przez właściciela; dotyczy telefonu w panelu, pozostałe punkty zakresu bez zmian: Could Have)
 **Złożoność:** M/L
 **Zależy od:** BE-156 ✅, BE-160 ✅ (`ReleaseExclusionStore`)
 **Status:** ⬜ Do zrobienia
@@ -9587,6 +9592,10 @@ backend/app/src/test/java/com/contactcenter/
 **Nie wchodzi w zakres:** limit slotów (BE-156 ✅), warunkowy przydział (BE-159 ✅).
 **Zależności:** `Zależy od` BE-156 ✅, BE-160 ✅; `Blokuje` brak; powiązane: BE-209, BE-173.
 **Dopisek (tura 74, dopisek 2):** powiązanie z FE-163 ✅ — zwrot kontaktu z nadmiaru do kolejki (`POST /contacts/{id}/release`, „Zwróć do kolejki”) może wrócić do tego samego agenta; brak wykluczenia poza oknem `ReleaseExclusionStore` (5 min) i tylko po `release`. Zakres BE-208 (wykluczenie przy odrzuceniu/timeoucie/ponownym kolejkowaniu) nie zmienia się, ale zwiększa się waga punktu „wszyscy wykluczeni”.
+**Dopisek (2026-12-28, z analizy kodu przydzielania kontaktu):** pierwszy do wykonania jest nieodebrany telefon w panelu. Po 15 s i 3 przypomnieniach `ContactAssignmentMonitor` zwraca kontakt do `QUEUED`, ale konsultant zostaje `AVAILABLE` i nie jest wykluczany, więc przy `FIRST_AVAILABLE` ten sam telefon może dzwonić u niego w pętli. Wniosek z kodu, nie odtworzony na żywo. Kryteria dla tej części:
+- [ ] Nieodebrany telefon trafia do innego dostępnego konsultanta, a nie do tego samego
+- [ ] Ustalony status konsultanta po braku odbioru (spójnie z BE-357 i BE-443) i zachowanie, gdy jest jedyną dostępną osobą
+Odrzucenie przyciskiem jest w BE-443, aplikacja mobilna w BE-357; mechanizm wykluczenia ma być wspólny.
 
 ### BE-209 – Ogólne `ContactRepository.update` nadal nadpisuje `agent_id`/`status` ze starego snapshotu (pozostałość BE-159)
 
@@ -18820,6 +18829,181 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Testy:** MockMvc i integracyjny: własny i obcy tenant, zadanie w toku, zakończone, z raportem i bez, stary format.
 
 **Nie wchodzi w zakres:** czas przechowywania raportu; ograniczenie dostępu do osoby, która uruchomiła import.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-443 – Odrzucenie dzwoniącego telefonu rozłącza klienta zamiast oddać go do kolejki
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie przydzielania kontaktu; zatwierdzony przez właściciela 2026-12-28)
+**Blokuje:** FE-217; powiązane: BE-208 ⬜ (wykluczenie agenta po braku odbioru), BE-357 ⬜ (to samo dla aplikacji mobilnej), BE-316 ✅ (uprawnienia do akcji na połączeniu)
+**Epic:** Bez epiku (telefonia, routing)
+**Agent:** `backend-dev-expert`
+
+**Opis:** „Odrzuć” w panelu (`SoftphoneService#rejectCall`) wysyła `POST /api/telephony/calls/{id}/hangup`. `CallAccessGuard#authorize` przepuszcza agenta, któremu kontakt przydzielono, a `TwilioTelephonyAdapter#hangupCall` kończy w Twilio nogę klienta. Klient, który czekał w kolejce, zostaje rozłączony. Wniosek z kodu, nie odtworzony na żywo.
+
+**Do decyzji właściciela (przed implementacją):**
+1. Status konsultanta po odrzuceniu: bez zmian czy `BREAK`, jak planuje BE-357 dla aplikacji mobilnej.
+2. Co robić, gdy odrzucający jest jedynym dostępnym konsultantem: klient czeka do końca wykluczenia czy telefon wraca do tej samej osoby.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie
+- [ ] Osobna operacja odrzucenia (np. `POST /api/telephony/calls/{id}/reject`) zwraca kontakt `ASSIGNED` do `QUEUED` zapisem warunkowym i nie wysyła rozłączenia nogi klienta
+- [ ] Zachowany pierwotny `queued_at` (klient nie traci miejsca w kolejce); przydział rusza od razu
+- [ ] Odrzucający jest pomijany dla tego kontaktu przez ustalony czas; routing czyta wykluczenia także dla telefonu (dziś tylko kanały async)
+- [ ] Wyścigi kończą się jednym stanem: odrzucenie i odebranie, odrzucenie i rozłączenie klienta, odrzucenie i `ContactAssignmentMonitor`, podwójne odrzucenie
+- [ ] Odrzucić może tylko konsultant, któremu kontakt przydzielono; w innym stanie 409
+- [ ] Kontakt bez kolejki (transfer bezpośredni) ma ustalony wynik i klient nie zostaje w pustej konferencji
+- [ ] Odrzucenie konsultacji kończy tylko nogę konsultacyjną, jak dotąd; połączenie wychodzące bez zmian
+- [ ] `hangup` dla przychodzącego kontaktu `ASSIGNED` nie rozłącza klienta także przy starszej wersji panelu w przeglądarce
+- [ ] Odrzucenie jest widoczne w historii kontaktu; działa też w `MockTelephonyAdapter`
+
+**Testy:** Jednostkowe i integracyjne wyścigów na prawdziwej bazie; MockMvc uprawnień; test ręczny na local-demo z prawdziwym połączeniem.
+
+**Nie wchodzi w zakres:** brak odbioru bez kliknięcia (BE-208); aplikacja mobilna (BE-357).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` FE-217.
+
+---
+
+### BE-444 – Klient czekający na linii ponad 30 minut wypada z kolejki jako `ABANDONED`
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie przydzielania kontaktu; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-156 ✅ (wyłączenie kanałów async z tego sprzątania), BE-209 ✅, BE-231 ✅ (sprzątanie osieroconych połączeń z IVR)
+**Epic:** Bez epiku (telefonia, routing)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Przy każdym ustawieniu `AVAILABLE` przez dowolnego konsultanta `UserServiceImpl#updateStatus` woła `terminateStaleQueuedContacts`, które kończy jako `ABANDONED` telefony z `queued_at` starszym niż 30 minut. Nie sprawdza, czy klient nadal jest na linii. Kontakt znika z routingu, a klient dalej słyszy muzykę i nikt go nie odbierze. Dzieje się to właśnie wtedy, gdy zwalnia się konsultant. Wniosek z kodu, nie odtworzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd: klient na linii 31 minut, konsultant ustawia `AVAILABLE`, kontakt ma zostać w kolejce i zostać przydzielony
+- [ ] Kontakt kończy się tylko wtedy, gdy połączenie na pewno nie trwa; sam wiek nie wystarcza
+- [ ] Ustalone źródło wiedzy o żywym połączeniu; uwzględnia wygaśnięcie sesji w Redis podczas długiego czekania
+- [ ] Gdy stanu nie da się ustalić (brak sesji, błąd Twilio), kontakt zostaje do następnego sprawdzenia, z górnym limitem i ostrzeżeniem w logu
+- [ ] Osierocone kontakty, także z IVR bez kolejki, nadal są sprzątane
+- [ ] Zapytania do Twilio nie wydłużają żądania zmiany statusu
+- [ ] Jeśli kontakt żywego połączenia mimo to zostanie zakończony, klient nie zostaje w konferencji z muzyką
+
+**Testy:** Integracyjne ze sterowanym czasem: żywe, zakończone, bez sesji, z IVR, awaria Twilio, wyścig z przydziałem.
+
+**Nie wchodzi w zakres:** maksymalny czas oczekiwania, oddzwonienie lub poczta głosowa po przekroczeniu czasu (decyzja produktowa); użycie zapisywanego, ale nieczytanego pola `queue.wait_config`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-445 – Zaległe e-maile i czaty blokują ponowny przydział telefonów (wspólny limit 50)
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie przydzielania kontaktu; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-156 ✅, BE-173 ✅, BE-231 ✅ (ten sam limit, inna przyczyna), BE-269 ✅ (lista w panelu)
+**Epic:** Bez epiku (telefonia, routing)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ContactRepository#findQueuedContacts` zwraca 50 najstarszych kontaktów `QUEUED` tenanta ze wszystkich kanałów i kolejek. E-maile i social czekają bez limitu czasu. Gdy co najmniej 50 z nich nie można przydzielić (konsultanci na limicie, kolejka bez dostępnych osób), nowszy telefon nie trafia do żadnego ponownego przebiegu: ani po zwolnieniu konsultanta, ani co 30 s. Ma tylko jedną próbę, przy wejściu do kolejki. Tak samo jedna zapchana kolejka blokuje pozostałe. Wniosek z kodu, nie odtworzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd: 60 starych e-maili nie do przydzielenia i jeden nowszy telefon, konsultant przechodzi w `AVAILABLE`
+- [ ] Telefon dostaje próbę w każdym przebiegu niezależnie od liczby zaległych e-maili i czatów
+- [ ] Kontakty nie do przydzielenia z jednej kolejki nie blokują innych kolejek
+- [ ] W obrębie kolejki i kanału nadal obowiązuje kolejność od najstarszego
+- [ ] E-maile i social nie są głodzone przez telefony
+- [ ] Koszt przebiegu ma górny limit; plan zapytania sprawdzony (`EXPLAIN`), ewentualny indeks w osobnym zadaniu DB
+- [ ] Bez zmian: blokada kolejki, scalanie przebiegów, pomijanie telefonów bez kolejki
+- [ ] Lista kolejki w panelu (`findQueuedContactsForAgentView`) sprawdzona pod kątem tego samego problemu; wynik w notatce wykonania
+
+**Testy:** Integracyjne na prawdziwej bazie, w tym dwie kolejki i mieszane kanały; istniejące testy routingu.
+
+**Nie wchodzi w zakres:** konfigurowalne priorytety kolejek i klientów.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-446 – Pierwszeństwo poprzedniego konsultanta (sticky agent) nigdy się nie włącza
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie przydzielania kontaktu; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-019 ✅ (kryterium oznaczone jako spełnione), PRD US-07-02 (Must Have) i US-06-03, BE-159 ✅, BE-208 ⬜ (historia „kto miał kontakt”)
+**Epic:** Bez epiku (telefonia, routing)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `RoutingRequest#of` bierze preferowanego konsultanta z `contact.agent_id` bieżącego kontaktu. Nowy kontakt go nie ma, a `ContactRepository#assignIfQueued` przydziela tylko wiersze z `agent_id IS NULL`, więc gałąź sticky w `DefaultRoutingEngine` nie może zakończyć się przydziałem. Pole kolejki `sticky_agent_timeout_seconds` jest zapisywane i zwracane przez API, ale routing go nie czyta. PRD wymaga pierwszeństwa konsultanta, który poprzednio obsługiwał klienta, z czekaniem do 60 s. Wniosek z kodu.
+
+**Do decyzji właściciela (przed implementacją):**
+1. Kto jest „poprzednim” konsultantem: z ostatniego zakończonego kontaktu, w tym samym kanale czy w dowolnym, i z jakiego okresu.
+2. Czy klient ma czekać na zajętego konsultanta, gdy inni są wolni, czy pierwszeństwo działa tylko, gdy ten jest wolny od razu.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje właściciela zapisane przed implementacją
+- [ ] Poprzedni konsultant jest ustalany z historii klienta tego samego tenanta i przekazywany osobnym polem, nie przez `contact.agent_id`
+- [ ] Wolny i uprawniony do kolejki poprzedni konsultant dostaje kontakt przed strategią kolejki
+- [ ] Po upływie `sticky_agent_timeout_seconds` kontakt idzie zwykłą strategią, także bez nowego zdarzenia; wartość 0 oznacza brak czekania
+- [ ] Konsultant usunięty, niedostępny, wykluczony lub bez umiejętności nie wstrzymuje kontaktu
+- [ ] Klient nieznany lub zanonimizowany: zwykła strategia
+- [ ] Czas decyzji routingu nadal poniżej 500 ms; plan zapytania o historię sprawdzony
+- [ ] Martwa gałąź oparta na `contact.agent_id` usunięta; notatka w BE-019
+
+**Testy:** Jednostkowe silnika; integracyjne z historią, upływem czasu i dwoma tenantami.
+
+**Nie wchodzi w zakres:** oddzwonienia do wskazanego konsultanta; ręczne przypisanie opiekuna klienta.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-447 – Błąd Twilio przy odbieraniu: kontakt `ACTIVE` i agent `BUSY` bez połączenia audio
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie przydzielania kontaktu; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-311 ✅ (błędy sieciowe Twilio), BE-355 ✅, BE-356 ✅, BE-377 ⬜
+**Epic:** Bez epiku (telefonia, routing)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `TwilioTelephonyAdapter#answerCall` najpierw zapisuje sesję jako `ACTIVE` z czasem odebrania, a potem dzwoni do konsultanta. `dialAgentIntoConference` każdy błąd Twilio tylko loguje, a `AgentCallController#answerCall` pomija też `TelephonyException` i woła `assignAgent`. Kontakt staje się `ACTIVE`, panel pokazuje rozmowę i ustawia `BUSY`, ale dźwięku nie ma. `ContactAssignmentMonitor` pilnuje tylko `ASSIGNED`, więc nic tego nie naprawia, a po rozłączeniu kontakt liczy się jako obsłużony. Wniosek z kodu, nie odtworzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie (Twilio odrzuca utworzenie nogi konsultanta)
+- [ ] Przy pewnym niepowodzeniu odpowiedź to błąd z osobnym kodem; kontakt nie staje się `ACTIVE`, a sesja nie ma czasu odebrania
+- [ ] Kontakt wraca do przydziału, a klient czeka dalej
+- [ ] Wynik nieznany (brak odpowiedzi sieciowej) nie powoduje drugiego dzwonienia ani zwolnienia kontaktu bez sprawdzenia w Twilio
+- [ ] Ustalone i obsłużone: noga utworzona, ale przeglądarka konsultanta jej nie odbiera (np. niezarejestrowane urządzenie)
+- [ ] Ponowne kliknięcie „Odbierz” przy trwającej rozmowie nadal jest bezpieczne
+- [ ] Panel cofa stan rozmowy i `BUSY`; dziś robi to tylko dla kodów 4xx, więc uzgodnić kod lub uzupełnić obsługę w panelu
+- [ ] Sprawdzone pozostałe wywołania `dialAgentIntoConference` (wychodzące po odebraniu przez klienta, transfer)
+- [ ] Metryka nieudanych połączeń z konsultantem
+
+**Testy:** Jednostkowe adaptera (4xx, 5xx, brak odpowiedzi), MockMvc odpowiedzi, integracyjny stanu kontaktu; Vitest, jeśli zmieni się panel.
+
+**Nie wchodzi w zakres:** aplikacja mobilna (BE-357); jakość dźwięku w trakcie rozmowy.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

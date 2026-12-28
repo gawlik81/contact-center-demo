@@ -153,6 +153,21 @@ public interface TenantService {
     TenantResponse updateMobilePresenceMaxSilence(UUID tenantId, int minutes);
 
     /**
+     * Sets the after-call work time (seconds, 0-600, default 30) of mobile agents: after a phone call the server keeps
+     * the agent in AFTER_CONTACT this long and then returns them to AVAILABLE (EPIC-36, BE-359). 0 = straight to AVAILABLE.
+     *
+     * <p>SUPER_ADMIN changes any tenant, ADMIN only their own.
+     *
+     * @param tenantId UUID tenanta
+     * @param seconds  new ACW time in seconds
+     * @return DTO of the updated tenant
+     * @throws EntityNotFoundException     when the tenant does not exist
+     * @throws CrossTenantAccessException  when an ADMIN tries to change another tenant
+     * @throws BusinessValidationException when the value is outside 0-600
+     */
+    TenantResponse updateMobileAfterContactSeconds(UUID tenantId, int seconds);
+
+    /**
      * Sprawdza czy nazwa tenanta jest dostępna (nie zajęta przez innego tenanta).
      *
      * <p>Porównanie jest case-insensitive (zgodnie z indeksem bazy danych).

@@ -164,4 +164,24 @@ class TenantAiAgentsEnabledIntegrationTest {
         assertThat(seed.queryForObject("SELECT mobile_presence_max_silence_minutes FROM tenant WHERE tenant_id = ?",
                 Integer.class, id)).isEqualTo(1440);
     }
+
+    @Test
+    @DisplayName("BE-359: natywne zapytania list hydratuja mobileAfterContactSeconds (V176), zapis przez JPA dziala")
+    void nativeListQueriesHydrateMobileAfterContactSeconds() {
+        String marker = "BE359nq" + UUID.randomUUID().toString().substring(0, 8);
+        UUID id = tenantWithFlag(marker, false);
+        assertThat(repository.findById(id).orElseThrow().getMobileAfterContactSeconds()).as("domyslnie").isEqualTo(30);
+        seed.update("UPDATE tenant SET mobile_after_contact_seconds = 90 WHERE tenant_id = ?", id);
+
+        assertThat(repository.findAllByOptionalFilters(marker, null)).singleElement()
+                .extracting(Tenant::getMobileAfterContactSeconds).isEqualTo(90);
+        assertThat(repository.findPageByOptionalFilters(marker, null, PageRequest.of(0, 10)).getContent())
+                .singleElement().extracting(Tenant::getMobileAfterContactSeconds).isEqualTo(90);
+
+        Tenant loaded = repository.findById(id).orElseThrow();
+        loaded.setMobileAfterContactSeconds(0);
+        repository.save(loaded);
+        assertThat(seed.queryForObject("SELECT mobile_after_contact_seconds FROM tenant WHERE tenant_id = ?",
+                Integer.class, id)).as("0 = prosto na AVAILABLE").isZero();
+    }
 }

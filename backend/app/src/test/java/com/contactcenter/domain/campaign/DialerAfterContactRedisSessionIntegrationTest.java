@@ -71,7 +71,7 @@ class DialerAfterContactRedisSessionIntegrationTest {
     private static DialerCallbackHandlerImpl handler(RedisTemplate<String, Object> sessionRedis) throws Exception {
         UserService userService = UserServiceTestSupport.create(rabbit, sessionRedis);
         return new DialerCallbackHandlerImpl(mock(ScheduledCallbackRepository.class), mock(CampaignRepository.class),
-                mock(StringRedisTemplate.class), jdbc, mock(TelephonyAdapter.class), userService);
+                mock(StringRedisTemplate.class), jdbc, mock(TelephonyAdapter.class), userService, mock(com.contactcenter.domain.aftercontact.MobileAfterContactService.class));
     }
 
     private static void cleanup(DialerCallbackHandlerImpl handler, UUID agentId) {

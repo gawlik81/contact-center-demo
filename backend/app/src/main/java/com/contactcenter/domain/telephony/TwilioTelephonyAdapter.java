@@ -1,6 +1,7 @@
 package com.contactcenter.domain.telephony;
 
 import com.contactcenter.domain.mobiledevice.AgentVoiceAddress;
+import com.contactcenter.domain.aftercontact.MobileAfterContactService;
 import com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver;
 import com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService;
 import com.contactcenter.domain.mobiledevice.VoiceEndpoint;
@@ -72,6 +73,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -206,6 +208,25 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
   @Autowired
   public void setRingFirstService(RingFirstService ringFirst) {
     this.ringFirst = java.util.Objects.requireNonNull(ringFirst, "ringFirst");
+  }
+
+  /**
+   * BE-359: remembers which kind of address (phone / browser) a call was really dialled to, for the paths that do not go
+   * through ring-first (manual, dialer, callback). REQUIRED ({@code @Lazy} setter, like ring-first).
+   */
+  private MobileAfterContactService mobileAfterContact;
+
+  @Lazy
+  @Autowired
+  public void setMobileAfterContactService(MobileAfterContactService service) {
+    this.mobileAfterContact = Objects.requireNonNull(service, "mobileAfterContact");
+  }
+
+  private MobileAfterContactService requireMobileAfterContact() {
+    if (mobileAfterContact == null) {
+      throw new IllegalStateException("MobileAfterContactService is not wired into TwilioTelephonyAdapter (BE-359)");
+    }
+    return mobileAfterContact;
   }
 
   private RingFirstService requireRingFirst() {
@@ -1247,6 +1268,11 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     String agentClientId = agentAddress.identity();
 
     String agentTwiml = buildAgentConferenceTwiml(session.getTenantId(), conferenceName);
+
+    // BE-359: the real leg of this call (phone or browser), so that the campaign path knows whether the agent needs
+    // the server-side return from AFTER_CONTACT; never throws (best effort)
+    requireMobileAfterContact().recordCallLeg(session.getTenantId(), agentAddress.userId(), session.getCallId(),
+        agentAddress.channel() == VoiceEndpoint.MOBILE);
 
     log.info("[TwilioAdapter] Dzwonię do agenta przez Twilio Client: agentClientId={}, conference={}",
         agentClientId, conferenceName);

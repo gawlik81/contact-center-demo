@@ -833,6 +833,63 @@ class TenantServiceTest {
         }
 
         @Test
+        @DisplayName("BE-359: czas ACW agenta mobilnego - domyslnie 30 s, widoczny w odpowiedzi")
+        void afterContactSecondsDefaultsTo30() {
+            assertThat(Tenant.builder().name("x").build().getMobileAfterContactSeconds()).isEqualTo(30);
+            assertThat(TenantResponse.from(activeTenant).mobileAfterContactSeconds()).isEqualTo(30);
+        }
+
+        @Test
+        @DisplayName("BE-359: SUPER_ADMIN zmienia czas ACW dowolnego tenanta; ta sama wartosc = bez zapisu")
+        void superAdminChangesAfterContactSeconds() {
+            callerIs("SUPER_ADMIN");
+
+            assertThat(tenantService.updateMobileAfterContactSeconds(TENANT_ID, 90).mobileAfterContactSeconds())
+                    .isEqualTo(90);
+            assertThat(activeTenant.getMobileAfterContactSeconds()).isEqualTo(90);
+
+            tenantService.updateMobileAfterContactSeconds(TENANT_ID, 90);
+            verify(tenantRepository, org.mockito.Mockito.times(1)).save(any(Tenant.class));
+        }
+
+        @Test
+        @DisplayName("BE-359: ADMIN zmienia czas ACW WLASNEGO tenanta, granice 0 i 600 dozwolone")
+        void adminChangesOwnTenantAfterContactSeconds() {
+            callerIs("ADMIN");
+            TenantContext.setTenantId(TENANT_ID);
+
+            tenantService.updateMobileAfterContactSeconds(TENANT_ID, 0);
+            assertThat(activeTenant.getMobileAfterContactSeconds()).isZero();
+            tenantService.updateMobileAfterContactSeconds(TENANT_ID, 600);
+            assertThat(activeTenant.getMobileAfterContactSeconds()).isEqualTo(600);
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings = {"ADMIN", "SUPERVISOR", "AGENT"})
+        @DisplayName("BE-359: rola tenanta A nie zmieni czasu ACW tenanta B: CrossTenantAccessException, bez zapisu")
+        void otherTenantCannotChangeAfterContactSeconds(String role) {
+            callerIs(role);
+            TenantContext.setTenantId(UUID.randomUUID());
+
+            assertThatThrownBy(() -> tenantService.updateMobileAfterContactSeconds(TENANT_ID, 90))
+                    .isInstanceOf(com.contactcenter.domain.exception.CrossTenantAccessException.class);
+            assertThat(activeTenant.getMobileAfterContactSeconds()).isEqualTo(30);
+            verify(tenantRepository, org.mockito.Mockito.never()).save(any(Tenant.class));
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(ints = {-1, 601, 100000})
+        @DisplayName("BE-359: obrona w serwisie: poza 0-600 -> BusinessValidationException, bez zapisu")
+        void serviceRejectsAfterContactSecondsOutOfRange(int seconds) {
+            callerIs("SUPER_ADMIN");
+
+            assertThatThrownBy(() -> tenantService.updateMobileAfterContactSeconds(TENANT_ID, seconds))
+                    .isInstanceOf(com.contactcenter.domain.exception.BusinessValidationException.class);
+            assertThat(activeTenant.getMobileAfterContactSeconds()).isEqualTo(30);
+            verify(tenantRepository, org.mockito.Mockito.never()).save(any(Tenant.class));
+        }
+
+        @Test
         @DisplayName("domyslnie wylaczona; odczyt tenanta zwraca pole")
         void defaultIsFalseAndReadable() {
             assertThat(Tenant.builder().name("x").build().isMobileAppEnabled()).isFalse();

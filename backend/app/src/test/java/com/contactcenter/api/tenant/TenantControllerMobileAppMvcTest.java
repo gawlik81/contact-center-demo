@@ -57,7 +57,7 @@ class TenantControllerMobileAppMvcTest {
 
     private static TenantResponse response(boolean mobileAppEnabled) {
         return new TenantResponse(TENANT_ID, "Acme", TenantStatus.ACTIVE, Map.of("timezone", "Europe/Warsaw"),
-                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), false, mobileAppEnabled, 30, 480,
+                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), false, mobileAppEnabled, 30, 480, 30,
                 Instant.now(), Instant.now());
     }
 
@@ -268,6 +268,80 @@ class TenantControllerMobileAppMvcTest {
                 new com.contactcenter.domain.exception.CrossTenantAccessException(TENANT_ID, UUID.randomUUID()));
 
         patchSilence("{\"mobilePresenceMaxSilenceMinutes\":60}").andExpect(status().isForbidden());
+    }
+
+    // ---- BE-359: czas pracy po rozmowie (PATCH /api/tenants/{id}/mobile-after-contact-seconds) ----
+
+    private org.springframework.test.web.servlet.ResultActions patchAcw(String body) throws Exception {
+        return mockMvc.perform(patch("/api/tenants/{id}/mobile-after-contact-seconds", TENANT_ID)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-359: ADMIN ustawia czas ACW; wartosc trafia do serwisu, odpowiedz niesie pole")
+    void adminChangesAcwSeconds() throws Exception {
+        when(tenantService.updateMobileAfterContactSeconds(TENANT_ID, 60)).thenReturn(response(true));
+
+        patchAcw("{\"mobileAfterContactSeconds\":60}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.mobileAfterContactSeconds").value(30));
+
+        verify(tenantService).updateMobileAfterContactSeconds(TENANT_ID, 60);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {0, 600})
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-359: granice 0 i 600 sa dozwolone (0 = prosto na AVAILABLE)")
+    void acwBoundsAreAccepted(int seconds) throws Exception {
+        when(tenantService.updateMobileAfterContactSeconds(TENANT_ID, seconds)).thenReturn(response(true));
+
+        patchAcw("{\"mobileAfterContactSeconds\":" + seconds + "}").andExpect(status().isOk());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"AGENT", "SUPERVISOR"})
+    @DisplayName("BE-359: AGENT i SUPERVISOR: 403, serwis niewywolany")
+    void otherRolesCannotChangeAcwSeconds(String role) throws Exception {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("u", "p",
+                        java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_" + role))));
+        try {
+            patchAcw("{\"mobileAfterContactSeconds\":60}").andExpect(status().isForbidden());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        verifyNoInteractions(tenantService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {-1, 601, 100000})
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-359: wartosc poza 0-600 -> 422, serwis niewywolany")
+    void acwOutOfRangeIs422(int seconds) throws Exception {
+        patchAcw("{\"mobileAfterContactSeconds\":" + seconds + "}")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errors.mobileAfterContactSeconds").exists());
+        verifyNoInteractions(tenantService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-359: brak pola -> 422")
+    void acwMissingValueIs422() throws Exception {
+        patchAcw("{}").andExpect(status().isUnprocessableEntity());
+        verifyNoInteractions(tenantService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-359: ADMIN cudzego tenanta: 403 (CrossTenantAccessException z serwisu)")
+    void acwAdminOfAnotherTenantIsForbidden() throws Exception {
+        when(tenantService.updateMobileAfterContactSeconds(TENANT_ID, 60)).thenThrow(
+                new com.contactcenter.domain.exception.CrossTenantAccessException(TENANT_ID, UUID.randomUUID()));
+
+        patchAcw("{\"mobileAfterContactSeconds\":60}").andExpect(status().isForbidden());
     }
 
     @Test

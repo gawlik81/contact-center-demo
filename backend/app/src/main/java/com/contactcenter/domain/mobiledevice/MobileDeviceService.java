@@ -93,6 +93,14 @@ public interface MobileDeviceService {
     int mobileRingTimeoutSeconds(UUID tenantId);
 
     /**
+     * After-call work time (seconds) of a mobile agent of the tenant (BE-359,
+     * {@code tenant.mobile_after_contact_seconds}): how long the agent stays in AFTER_CONTACT before the server returns
+     * them to AVAILABLE; 0 = straight to AVAILABLE. Native read of the global {@code tenant} table; an unknown
+     * tenant or a value outside 0-600 falls back to the 30 s default.
+     */
+    int mobileAfterContactSeconds(UUID tenantId);
+
+    /**
      * BE-358: how long (minutes, default 480) a mobile agent of the tenant may stay silent before the presence sweeper
      * switches them OFFLINE ({@code tenant.mobile_presence_max_silence_minutes}). Native read of the global table;
      * unknown tenant or a value outside 15-1440 falls back to the default.

@@ -476,6 +476,24 @@ interface AppUserRepository extends JpaRepository<AppUser, UUID> {
                               @Param("at") java.time.Instant at);
 
     /**
+     * BE-359: compare-and-set that ALSO pins the start of the current status period ({@code status_changed_at}). The
+     * auto-return AFTER_CONTACT -> AVAILABLE of a mobile agent uses it: the row is touched only while the agent is
+     * still in the very AFTER_CONTACT period the server opened ({@code since}); a manual change, a newer call and
+     * the next AFTER_CONTACT all move {@code status_changed_at}, so a stale scheduled return can never win.
+     *
+     * @return 1 when the transition happened, 0 otherwise
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE AppUser u SET u.status = :newStatus, u.statusChangedAt = :at, u.statusReason = null "
+            + "WHERE u.id = :userId AND u.tenantId = :tenantId AND u.deleted = false AND u.status = :expected "
+            + "AND u.statusChangedAt = :since")
+    int changeStatusIfCurrentSince(@Param("userId") UUID userId, @Param("tenantId") UUID tenantId,
+                                   @Param("expected") AppUser.UserStatus expected,
+                                   @Param("since") java.time.Instant since,
+                                   @Param("newStatus") AppUser.UserStatus newStatus,
+                                   @Param("at") java.time.Instant at);
+
+    /**
      * BE-357: compare-and-set AVAILABLE -> BREAK with the system reason, in one write. Applies only while the agent
      * still has {@code expected} (the state the unanswered attempt left them in); a manual change, another path or
      * another instance that got there first makes it 0 rows and nothing is overridden.

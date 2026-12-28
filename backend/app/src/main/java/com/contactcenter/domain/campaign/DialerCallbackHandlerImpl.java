@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.domain.aftercontact.MobileAfterContactService;
 import com.contactcenter.domain.telephony.CallEvent;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.UserService;
@@ -45,6 +46,8 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
     private final JdbcTemplate jdbcTemplate;
     private final TelephonyAdapter telephonyAdapter;
     private final UserService userService;
+    /** BE-359: schedules the automatic return of an agent whose call was dialled to the PHONE. */
+    private final MobileAfterContactService mobileAfterContact;
 
     // =========================================================================
     // RabbitMQ listener – zakończenie połączenia kampanijnego (call.hangup)
@@ -741,6 +744,8 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
                 userService.syncAgentSessionStatusAfterCommit(agentId, t.tenantId(), AppUser.UserStatus.AFTER_CONTACT);
                 userService.publishStatusChangedAfterCommit(agentId, t.tenantId(), t.oldStatus(),
                         AppUser.UserStatus.AFTER_CONTACT, t.since());
+                // BE-359: a call dialled to the agent's PHONE has no browser to end the ACW: schedule the return
+                mobileAfterContact.onAfterContactStarted(t.tenantId(), agentId, callSid, t.since());
             }
         }
     }

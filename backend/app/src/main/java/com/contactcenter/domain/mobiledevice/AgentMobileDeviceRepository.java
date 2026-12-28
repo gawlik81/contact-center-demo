@@ -1,5 +1,6 @@
 package com.contactcenter.domain.mobiledevice;
 
+import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import com.contactcenter.security.TenantContext;
@@ -216,6 +217,21 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
         return v < com.contactcenter.domain.tenant.Tenant.MIN_MOBILE_RING_TIMEOUT_SECONDS
                 || v > com.contactcenter.domain.tenant.Tenant.MAX_MOBILE_RING_TIMEOUT_SECONDS
                 ? com.contactcenter.domain.tenant.Tenant.DEFAULT_MOBILE_RING_TIMEOUT_SECONDS : v;
+    }
+
+    /** BE-359: after-call work time of the tenant (native read, tenant is a global table); default when unusable. */
+    @Transactional
+    int mobileAfterContactSeconds(UUID tenantId) {
+        List<?> rows = em.createNativeQuery(
+                        "SELECT mobile_after_contact_seconds FROM tenant WHERE tenant_id = CAST(:t AS uuid)")
+                .setParameter("t", tenantId.toString()).getResultList();
+        if (rows.isEmpty() || !(rows.get(0) instanceof Number n)) {
+            return Tenant.DEFAULT_MOBILE_AFTER_CONTACT_SECONDS;
+        }
+        int v = n.intValue();
+        return v < Tenant.MIN_MOBILE_AFTER_CONTACT_SECONDS
+                || v > Tenant.MAX_MOBILE_AFTER_CONTACT_SECONDS
+                ? Tenant.DEFAULT_MOBILE_AFTER_CONTACT_SECONDS : v;
     }
 
     /** Default of {@code tenant.mobile_presence_max_silence_minutes} (V175) for an unreadable value. */

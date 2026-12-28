@@ -297,6 +297,28 @@ public class TenantController {
         return ResponseEntity.ok(tenantService.updateMobilePresenceMaxSilence(id, request.mobilePresenceMaxSilenceMinutes()));
     }
 
+    @PatchMapping("/{id}/mobile-after-contact-seconds")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('ADMIN')")
+    @Operation(
+        summary = "Ustaw czas pracy po rozmowie agenta mobilnego",
+        description = "Po zakonczeniu rozmowy na telefonie serwer ustawia agenta mobilnego w AFTER_CONTACT i po tylu "
+                    + "sekundach (0-600, domyslnie 30; 0 = od razu AVAILABLE) automatycznie przywraca go na AVAILABLE "
+                    + "(EPIC-36, BE-359). SUPER_ADMIN zmienia dowolnego tenanta, ADMIN wylacznie wlasnego (tenant_id z JWT).",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Zapisano"),
+            @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
+            @ApiResponse(responseCode = "403", description = "Brak roli albo cudzy tenant"),
+            @ApiResponse(responseCode = "422", description = "Wartosc poza zakresem 0-600 albo tenant nie istnieje")
+        }
+    )
+    public ResponseEntity<TenantResponse> updateMobileAfterContactSeconds(
+            @Parameter(description = "UUID tenanta", required = true)
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateMobileAfterContactSecondsRequest request
+    ) {
+        return ResponseEntity.ok(tenantService.updateMobileAfterContactSeconds(id, request.mobileAfterContactSeconds()));
+    }
+
     // =========================================================================
     // Sprawdzenie dostępności nazwy
     // =========================================================================

@@ -563,6 +563,32 @@ class TenantServiceImpl implements TenantService {
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>BE-359: jak {@link #updateMobilePresenceMaxSilence}: ADMIN tylko własnego tenanta, SUPER_ADMIN dowolnego;
+     * zakres 0-600 s (422). Czas jest czytany z tenanta w momencie końca rozmowy, więc zmiana działa od następnej rozmowy.
+     */
+    @Audited(action = "TENANT_MOBILE_AFTER_CONTACT_SECONDS_UPDATED", entityType = "TENANT")
+    @Transactional
+    @Override
+    public TenantResponse updateMobileAfterContactSeconds(UUID tenantId, int seconds) {
+        assertSameTenantUnlessSuperAdmin(tenantId, "zaktualizować czas pracy po rozmowie agenta mobilnego");
+        if (seconds < Tenant.MIN_MOBILE_AFTER_CONTACT_SECONDS || seconds > Tenant.MAX_MOBILE_AFTER_CONTACT_SECONDS) {
+            throw new BusinessValidationException("mobileAfterContactSeconds musi byc w zakresie "
+                    + Tenant.MIN_MOBILE_AFTER_CONTACT_SECONDS + "-" + Tenant.MAX_MOBILE_AFTER_CONTACT_SECONDS);
+        }
+        Tenant tenant = findTenantOrThrow(tenantId);
+        if (seconds == tenant.getMobileAfterContactSeconds()) {
+            return TenantResponse.from(tenant); // idempotent: nothing to write
+        }
+        log.info("[TenantService] Zmiana czasu pracy po rozmowie agenta mobilnego: tenant={}, {} -> {} s, rola={}",
+                tenantId, tenant.getMobileAfterContactSeconds(), seconds, TenantContext.getUserRole());
+        tenant.setMobileAfterContactSeconds(seconds);
+        tenant.setUpdatedAt(Instant.now());
+        return TenantResponse.from(tenantRepository.save(tenant));
+    }
+
+    /**
      * Sprawdza czy nazwa tenanta jest dostępna (nie zajęta przez innego tenanta).
      *
      * <p>Porównanie jest case-insensitive (zgodnie z indeksem bazy danych).

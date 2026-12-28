@@ -1,5 +1,6 @@
 package com.contactcenter.domain.mobiledevice;
 
+import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
@@ -275,6 +276,12 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
     public int mobileRingTimeoutSeconds(UUID tenantId) {
         return tenantId == null ? com.contactcenter.domain.tenant.Tenant.DEFAULT_MOBILE_RING_TIMEOUT_SECONDS
                 : repository.mobileRingTimeoutSeconds(tenantId);
+    }
+
+    @Override
+    public int mobileAfterContactSeconds(UUID tenantId) {
+        return tenantId == null ? Tenant.DEFAULT_MOBILE_AFTER_CONTACT_SECONDS
+                : repository.mobileAfterContactSeconds(tenantId);
     }
 
     @Override

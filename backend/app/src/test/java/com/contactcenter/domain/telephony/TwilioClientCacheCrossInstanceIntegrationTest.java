@@ -12,7 +12,10 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.twilio.http.TwilioRestClient;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -63,6 +66,23 @@ class TwilioClientCacheCrossInstanceIntegrationTest {
 
     private final List<AnnotationConfigApplicationContext> contexts = new ArrayList<>();
     private final List<LettuceConnectionFactory> factories = new ArrayList<>();
+
+    /**
+     * Awaitility fails an {@code await()} with ANY uncaught exception of ANY thread of the JVM. In a long run the
+     * Spring contexts of earlier full-application tests (real RabbitMQ, publisher confirms) are closed just before this
+     * class: their deferred channel close then hits the already shut down CachingConnectionFactory executor and
+     * ends as RejectedExecutionException in a "rabbitConnectionFactoryN" thread, a few hundred ms later. It has
+     * nothing to do with the cache under test, so only this class's own assertions may decide here.
+     */
+    @BeforeAll
+    static void ignoreUncaughtExceptionsOfForeignThreads() {
+        Awaitility.doNotCatchUncaughtExceptionsByDefault();
+    }
+
+    @AfterAll
+    static void restoreAwaitilityDefaults() {
+        Awaitility.reset();
+    }
 
     @BeforeEach
     void ensureRedis() {
@@ -122,6 +142,9 @@ class TwilioClientCacheCrossInstanceIntegrationTest {
                 () -> mock(com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver.class));
         ctx.registerBean("agentVoiceEndpointService", com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService.class,
                 () -> mock(com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService.class));
+        // BE-356: required ring-first coordinator
+        ctx.registerBean("ringFirstService", com.contactcenter.domain.telephony.ringfirst.RingFirstService.class,
+                () -> mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
         ctx.registerBean("twilioAdapter", TwilioTelephonyAdapter.class, () -> {
             TwilioTelephonyAdapter a = new TwilioTelephonyAdapter(props, mock(TelephonyEventPublisher.class),
                     mock(com.contactcenter.domain.customer.CustomerService.class), tenantService,

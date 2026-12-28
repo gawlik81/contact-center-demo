@@ -126,6 +126,7 @@ class RoutingServiceTransactionBoundaryIntegrationTest {
                 releaseExclusionStore,
                 new RoutingQueueLock(NoOpLockProvider.executor(), new LockSkipMetrics(new SimpleMeterRegistry()),
                         0, 50, 60_000));
+        service.setRingFirstService(org.mockito.Mockito.mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
     }
 
     /** A DIFFERENT connection tries to take the agent-A lock (1 ms wait): true = nobody holds it any more. */

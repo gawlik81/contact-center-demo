@@ -17,6 +17,7 @@ import com.contactcenter.domain.queue.QueueAssignmentService;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.telephony.CallEvent;
+import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
 import com.contactcenter.domain.websocket.WebSocketEvent;
 import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
@@ -27,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.slf4j.event.Level;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -78,6 +80,18 @@ class RoutingServiceImpl implements RoutingService {
     /** Poll interval of {@link #pollAvailableAgents} (BE-175: window of the once-per-interval snapshot gate). */
     @org.springframework.beans.factory.annotation.Value("${dialer.agent-poll-interval-ms:30000}")
     private long pollIntervalMs;
+
+    /**
+     * BE-356: ring-first for agents on the MOBILE voice channel. REQUIRED in production (setter injection only because
+     * of the many positional-constructor tests, which must call the setter): a missing coordinator would assign a
+     * MOBILE agent and ring nobody, so {@link #startRingFirst} fails loudly instead of skipping silently.
+     */
+    private RingFirstService ringFirst;
+
+    @Autowired
+    void setRingFirstService(RingFirstService ringFirst) {
+        this.ringFirst = java.util.Objects.requireNonNull(ringFirst, "ringFirst");
+    }
 
     /** Upper bound of engine re-asks within one routeContact when chosen agents turn out to be at their limit. */
     private static final int MAX_ROUTING_ATTEMPTS = 10;
@@ -184,6 +198,10 @@ class RoutingServiceImpl implements RoutingService {
 
             // 6b. Opublikuj event contact.assigned (only after the successful conditional write)
             publishAssignedEvent(contactId, agentId, queueId, tenantId, routing.strategy(), contact, queue.getName());
+
+            // 6c. BE-356: an agent on the MOBILE channel is rung by the server (ring-first); WEB agents and tenants
+            // without the mobile app are untouched. The contact stays ASSIGNED until the agent answers.
+            startRingFirst(contact, agentId, tenantId, queue.getName());
 
             return Optional.of(agentId);
         }
@@ -644,6 +662,21 @@ class RoutingServiceImpl implements RoutingService {
     // =========================================================================
     // Metody pomocnicze
     // =========================================================================
+
+    /** BE-356: never lets a ring-first failure undo the assignment or fail the routing message. */
+    private void startRingFirst(Contact contact, UUID agentId, UUID tenantId, String queueName) {
+        if (ringFirst == null) {
+            // programming/wiring error (the production wiring is asserted by FullApplicationContextStartupTest)
+            throw new IllegalStateException("RingFirstService is not wired into RoutingServiceImpl (BE-356)");
+        }
+        try {
+            ringFirst.onContactAssigned(tenantId, contact.getContactId(), agentId, contact.getChannel(), queueName,
+                    contact.getRemoteAddress());
+        } catch (RuntimeException e) {
+            log.error("[RoutingService] Ring-first: błąd po przydziale (kontakt zostaje ASSIGNED): contactId={}, "
+                    + "agentId={}, error={}", contact.getContactId(), agentId, e.getMessage(), e);
+        }
+    }
 
     /** The chosen agent cannot take this contact (limit / voice load / lock timeout): exclude them and ask again. */
     private static boolean isAgentRejection(AssignmentResult assignment) {

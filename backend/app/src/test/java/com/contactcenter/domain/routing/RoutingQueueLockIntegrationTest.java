@@ -265,6 +265,7 @@ class RoutingQueueLockIntegrationTest {
                     mock(WebSocketEventBroadcaster.class), contactService, mock(ContactEventService.class),
                     mock(com.contactcenter.domain.social.SocialDefaultQueueResolver.class),
                     mock(ReleaseExclusionStore.class), instance(poolB, 900));
+        service.setRingFirstService(org.mockito.Mockito.mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
 
             long started = System.nanoTime();
             service.onAgentStatusChanged(new com.contactcenter.api.user.dto.AgentStatusChangedEvent(
@@ -330,11 +331,13 @@ class RoutingQueueLockIntegrationTest {
                 });
         QueueAssignmentService queueAssignmentService = mock(QueueAssignmentService.class);
         when(queueAssignmentService.isAllAgents(any(UUID.class), any(UUID.class))).thenReturn(true);
-        return new RoutingServiceImpl(engine, queueService, mock(CustomerService.class), mock(RabbitTemplate.class),
+        RoutingServiceImpl built = new RoutingServiceImpl(engine, queueService, mock(CustomerService.class), mock(RabbitTemplate.class),
                 queueAssignmentService, mock(UserService.class), mock(WebSocketEventBroadcaster.class),
                 contactService, mock(ContactEventService.class),
                 mock(com.contactcenter.domain.social.SocialDefaultQueueResolver.class),
                 mock(ReleaseExclusionStore.class), lock);
+        built.setRingFirstService(mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
+        return built;
     }
 
     @Test

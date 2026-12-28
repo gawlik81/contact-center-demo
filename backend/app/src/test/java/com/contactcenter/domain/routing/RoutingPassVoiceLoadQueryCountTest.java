@@ -80,6 +80,7 @@ class RoutingPassVoiceLoadQueryCountTest {
                 mock(ReleaseExclusionStore.class),
                 new RoutingQueueLock(NoOpLockProvider.executor(), new LockSkipMetrics(new SimpleMeterRegistry()),
                         0, 50, 60_000));
+        service.setRingFirstService(org.mockito.Mockito.mock(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
     }
 
     private static List<Contact> phoneContacts(int n) {

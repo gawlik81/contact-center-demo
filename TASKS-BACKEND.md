@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406, BE-414 ✅; BE-355 ✅ 2026-12-27; nowe ⬜ BE-405, BE-408…BE-413, BE-416) | 16 | 0 | 23 | 0 | 39 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406, BE-414 ✅; BE-355 ✅ 2026-12-27; BE-356 ✅ 2026-12-27; nowe ⬜ BE-405, BE-408…BE-413, BE-416, BE-433) | 17 | 0 | 23 | 0 | 40 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27) | 18 | 0 | 25 | 0 | 43 | — |
-| **RAZEM** | | **321** | **2** | **110** | **3** | **436** | |
+| **RAZEM** | | **322** | **2** | **110** | **3** | **437** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14411,7 +14411,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 16/39** (BE-355 ✅ 2026-12-27 (`AgentVoiceAddressResolver`: jedno miejsce budowania i parsowania identity głosowej; MOBILE bez żywego urządzenia = „brak celu dzwonienia”, 409 `NO_DIAL_TARGET`; CR 3,5/5 → re-review 4/5; nowy BE-416 ⬜ — rekord kampanii po przerwaniu połączenia bez celu; powiązane FE-210 ⬜); BE-414 ✅ 2026-12-25 (własny limit żądań publicznego `tenants-by-email`: nginx 5 r/s burst 10 z 429 tylko tam oraz limiter backendowy `TenantLookupRateLimiter` 200/IP i 10/e-mail na 15 min; pozostałości FE-209, BE-415); BE-406 ✅ 2026-12-25 (okno tolerancji 60 s przy rotacji refresh tokenu po zgubionej odpowiedzi, migracja V173, metryka `auth.refresh.grace.hit`); BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010, ✅ 2026-12-25); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 17/40** (BE-356 ✅ 2026-12-27 (ring-first: noga agenta mobilnego przy przydziale, etykieta wg Q-4, 409 `ANSWER_ON_MOBILE` i `TRANSFER_TO_MOBILE_UNSUPPORTED`; CR 3,5/5 → re-review 4/5; nowy BE-433 ⬜ — ring-first dla dialera i oddzwonień; do czasu BE-357 nie włączać aplikacji mobilnej dla tenantów produkcyjnych); BE-355 ✅ 2026-12-27 (`AgentVoiceAddressResolver`: jedno miejsce budowania i parsowania identity głosowej; MOBILE bez żywego urządzenia = „brak celu dzwonienia”, 409 `NO_DIAL_TARGET`; CR 3,5/5 → re-review 4/5; nowy BE-416 ⬜ — rekord kampanii po przerwaniu połączenia bez celu; powiązane FE-210 ⬜); BE-414 ✅ 2026-12-25 (własny limit żądań publicznego `tenants-by-email`: nginx 5 r/s burst 10 z 429 tylko tam oraz limiter backendowy `TenantLookupRateLimiter` 200/IP i 10/e-mail na 15 min; pozostałości FE-209, BE-415); BE-406 ✅ 2026-12-25 (okno tolerancji 60 s przy rotacji refresh tokenu po zgubionej odpowiedzi, migracja V173, metryka `auth.refresh.grace.hit`); BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010, ✅ 2026-12-25); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -14746,8 +14746,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** L
 **Zależy od:** BE-351, BE-355, MOB-003 ✅ (warunkowo, 2026-12-23)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-357, BE-359, BE-360, BE-362, MOB-011, BE-399, BE-400
+**Status:** ✅ Zrobione (2026-12-27; założony 2026-12-12; gałąź `feature/epic36-mobile-ring-first`; CR 3,5/5 → poprawki M1, M2 → re-review 4/5 bez must-fix → poprawki S-A, S-B, S-C, `CR-BACKEND.md`)
+**Blokuje:** BE-357, BE-359, BE-360, BE-362, MOB-011, BE-399, BE-400, BE-433
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14756,21 +14756,37 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 **Semantyka callbacków nogi agenta (spike W0, BE-349; `EPIC-36-PLAN.md` ADR-17):** `ringing` = telefon dostał zaproszenie (brak `ringing` po „Wymuś zatrzymanie”: BE-400); odebrane → `completed` sip 200; brak odpowiedzi → `no-answer` 487; odrzucone na telefonie → `busy` sip 600 (na nodze agenta znaczy „odrzucone przez agenta”); anulowane przez serwer → `canceled` 487. **Zakończenie odebranej nogi:** REST `Status=canceled` po odebraniu nie ma skutku — użyć `Status=completed`; anulowanie przy rozłączeniu klienta ma wybrać `canceled` (jeszcze dzwoni) albo `completed` (już odebrane) i obsłużyć wyścig z odebraniem. Do callbacków należy `sequence_number` (porządkowanie). Połączenie przychodzące działa z wygasłym tokenem dostępowym (liczy się żywa rejestracja), więc brak świeżego tokenu nie jest przyczyną braku dzwonienia.
 
-**Założenie do potwierdzenia (§14 pyt. 4):** w parametrach połączenia tylko nazwa kolejki i zamaskowany numer (bez imienia i nazwiska).
+**Decyzja właściciela (§14 Q-4, zatwierdzona 2026-12-27):** w parametrach połączenia tylko nazwa kolejki i zamaskowany numer (ostatnie 3 cyfry, bez prefiksu kraju), bez imienia i nazwiska; etykieta `CallerLabel`, np. „Kolejka · ••• ••• 789”.
 
 **Kryteria akceptacji:**
-- [ ] Kontakt przechodzi w `ACTIVE` dopiero po `answered`, nie po utworzeniu nogi
-- [ ] Powtórzony lub spóźniony callback nie zmienia stanu (idempotencja)
-- [ ] Callback z błędnym podpisem → 403
-- [ ] Parametry nie zawierają imienia, nazwiska ani pełnego numeru
-- [ ] Agent `WEB` i tenant bez flagi: zachowanie identyczne jak dziś
-- [ ] Zakończenie nogi, którą agent już odebrał (rozłączenie klienta), używa `Status=completed`; nogę, która jeszcze dzwoni, `canceled`; wyścig obu kończy się jednym stanem
-- [ ] Odrzucenie (`busy`) i brak odpowiedzi (`no-answer`) są rozróżnione w modelu próby (wsparcie dla BE-357)
-- [ ] Noga agenta tworzona wyłącznie na identity aktywnego urządzenia z `AgentVoiceAddressResolver` (BE-355); inne zarejestrowane urządzenie tego agenta nie dostaje zaproszenia (MOB-026: jedna identity na dwóch telefonach = dzwonią oba). Przegląd po MOB-026: semantyka callbacków bez zmian (czasy do dzwonka na S24 1,1–2,6 s, na Redmi do ok. 3 s, w trybie ograniczonym HyperOS ok. 6 s do pełnego ekranu: `EPIC-36-PLAN.md` §19.7)
+- [x] Kontakt przechodzi w `ACTIVE` dopiero po `answered`, nie po utworzeniu nogi
+- [x] Powtórzony lub spóźniony callback nie zmienia stanu (idempotencja)
+- [x] Callback z błędnym podpisem → 403
+- [x] Parametry nie zawierają imienia, nazwiska ani pełnego numeru
+- [x] Agent `WEB` i tenant bez flagi: zachowanie identyczne jak dziś
+- [x] Zakończenie nogi, którą agent już odebrał (rozłączenie klienta), używa `Status=completed`; nogę, która jeszcze dzwoni, `canceled`; wyścig obu kończy się jednym stanem
+- [x] Odrzucenie (`busy`) i brak odpowiedzi (`no-answer`) są rozróżnione w modelu próby (wsparcie dla BE-357)
+- [x] Noga agenta tworzona wyłącznie na identity aktywnego urządzenia z `AgentVoiceAddressResolver` (BE-355); inne zarejestrowane urządzenie tego agenta nie dostaje zaproszenia (MOB-026: jedna identity na dwóch telefonach = dzwonią oba). Przegląd po MOB-026: semantyka callbacków bez zmian (czasy do dzwonka na S24 1,1–2,6 s, na Redmi do ok. 3 s, w trybie ograniczonym HyperOS ok. 6 s do pełnego ekranu: `EPIC-36-PLAN.md` §19.7)
 
 **Przekazane z BE-355 ✅ (2026-12-27):** dial i transfer biorą adres z resolvera (`AgentVoiceAddressResolver.resolve` → `Optional`, `NoDialTargetException` przy braku celu). Ścieżka przerwania bez celu nie publikuje jeszcze jawnego zdarzenia do interfejsu agenta; rozważyć jawny komunikat dla UI agenta.
 
 **Testy:** Integracyjne na `MockTelephonyAdapter`: ring→answer, klient rozłącza w trakcie dzwonienia, podwójne odebranie, anulowanie tuż po odebraniu.
+
+**Wynik (2026-12-27):**
+- **Pakiet `domain/telephony/ringfirst`:** koordynator `RingFirstServiceImpl`; port `AgentLegStore` + `RedisAgentLegStore` (Lua CAS po wersji, atomowe tworzenie, klucze `cc:agent-leg:{attemptId}` oraz wskaźnik per kontakt, TTL 2 h). Hak w `RoutingServiceImpl.routeContact` po zapisie przydziału (`routeContact` jest nietransakcyjne, BE-240).
+- **Noga agenta:** na identity aktywnego urządzenia z `AgentVoiceAddressResolver` (BE-355), timeout 30 s, etykieta `CallerLabel` (Q-4). Callback `POST /api/telephony/webhook/twilio/agent-leg?tenantId&attemptId` pod istniejącym publicznym prefiksem: prawdziwy weryfikator podpisu, 403 przy błędnym podpisie lub cudzej próbie, `TenantContext` ustaw/wyczyść.
+- **Stany monotoniczne** `DIALING < RINGING < ANSWERED < ENDED` + `sequence_number` (idempotencja, spóźnione i powtórzone callbacki nic nie zmieniają). `in-progress` → `assignAgent` + sesja `ACTIVE` + agent `BUSY`.
+- **Wyniki** w `AgentLegOutcome` i `AgentLegEndedEvent` (haki dla BE-357): `NO_ANSWER`, `REJECTED` (busy 600), `UNREGISTERED` (480), `CANCELED`, `FAILED`, `NO_DIAL_TARGET`, `ASSIGN_REFUSED`.
+- **Rozłączenie klienta:** `canceled` gdy noga jeszcze dzwoni, `completed` po odebraniu; wyścig kończy się jednym stanem. Błąd sieci przy tworzeniu nogi = wynik nieznany (bez ślepego zwolnienia kontaktu). Tenant zawieszony → brak nogi. Bezpiecznik monitora ograniczony do 30+30 s. `MockTelephonyAdapter` rozszerzony.
+- **Nowe kody 409:** `ANSWER_ON_MOBILE` (odebranie z weba, gdy kanałem agenta jest telefon: bez drugiej nogi i bez `assignAgent`) oraz `TRANSFER_TO_MOBILE_UNSUPPORTED` (transfer BLIND/ATTENDED do agenta na telefonie odrzucany przed przeniesieniem klienta; zdejmuje to BE-362).
+- **Poprawki po review:** zależności ring-first wymagane (test startu sprawdza wpięcie); domniemane odebranie (`completed` SIP 200 przed `in-progress`) na zakończonej nodze zapisuje tylko `answeredAt` (`COMPLETED`, nie `ABANDONED`), bez `BUSY`; przy `assignAgent` odmowa biznesowa → `ASSIGN_REFUSED` i koniec nogi, błąd infrastruktury → noga zostaje `ANSWERED` z `assignPending`, następny callback ponawia; webhook zwraca 500 dla statusów zmieniających stan przy błędzie serwisu; zwolnienie kontaktu używa `COMPLETE`, gdy noga mogła być już odebrana.
+- **Review:** 3,5/5 → M1, M2 → re-review 4/5 bez must-fix → S-A, S-B, S-C poprawione (`CR-BACKEND.md`).
+- **Test niestabilny:** `TwilioClientCacheCrossInstanceIntegrationTest` padał w dużych przebiegach przez istniejący wyścig zamykania Rabbita w testach E2E (`@DirtiesContext` + potwierdzenia wydawcy), łapany przez Awaitility. Naprawione w teście (`doNotCatchUncaughtExceptionsByDefault`).
+- **Pełny `mvn verify`:** BUILD SUCCESS (6960 testów, 0 błędów, 2 pominięte; 2026-12-27)
+- **Przekazane dalej:** BE-357 (wyniki i haki, zob. niżej), BE-358, BE-359, BE-362 (zdjęcie odmowy), BE-433 ⬜ (dialer, oddzwonienia), FE-210 ⬜ (komunikaty 409).
+
+**Zależności po realizacji:** `Zależy od` BE-351, BE-355 ✅, MOB-003 ✅; `Blokuje` BE-357, BE-359, BE-360, BE-362, MOB-011, BE-399, BE-400, BE-433.
+
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -14783,7 +14799,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-356
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-362, MOB-011, BE-372, BE-400; powiązane: BE-416 ⬜ (ta sama logika braku odbioru i odrzucenia po stronie kampanii; realizować razem)
+**Blokuje:** BE-362, BE-433, MOB-011, BE-372, BE-400; powiązane: BE-416 ⬜ (ta sama logika braku odbioru i odrzucenia po stronie kampanii; realizować razem)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14798,6 +14814,14 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Metryki bez danych osobowych
 
 **Powiązane z BE-355 ✅ (2026-12-27):** BE-416 ⬜ — kampanie: rekord `campaign_contact` po przerwaniu połączenia bez celu dzwonienia wraca do ponownej próby; ta sama logika braku odbioru i odrzucenia, realizować razem z tym ticketem.
+
+**Przekazane z BE-356 ✅ (2026-12-27):**
+- [ ] Dopasować bezpiecznik monitora (dziś ograniczony do 30+30 s, wcześniej 60 s) do timeoutu braku odpowiedzi nogi
+- [ ] Krótsze timeouty tworzenia nogi agenta: dziś domyślne SDK 10 s połączenie / 30,5 s odczyt na wątku listenera routingu (adapter ma klienta 2 s / 3 s)
+- [ ] Rekoncyliacja: po wygaśnięciu bezpiecznika, przed zwolnieniem kontaktu, pobranie nogi po SID przez REST; także próby `ANSWERED` + `assignPending`
+- [ ] Wykluczenie agenta / `BREAK` po `NO_ANSWER` i `REJECTED`. Do czasu BE-357 ten sam telefon może dzwonić w pętli (kontakt wraca do tego samego agenta po ok. 45 s), więc **nie włączać aplikacji mobilnej dla tenantów produkcyjnych przed BE-357**
+- [ ] Nie wiadomo, czy Twilio ponawia status callbacki po 5xx: traktować to jako alarm, nie gwarancję
+- Wyniki i zdarzenie `AgentLegEndedEvent` (`AgentLegOutcome`: `NO_ANSWER`, `REJECTED`, `UNREGISTERED`, `CANCELED`, `FAILED`, `NO_DIAL_TARGET`, `ASSIGN_REFUSED`) są haczykami dla tego ticketu.
 
 **Testy:** Integracyjne wyścigów; jednostkowe monitora.
 
@@ -14843,6 +14867,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Iteracja po urządzeniach przez `MobileDeviceService.findLiveDevices(tenant, afterDeviceId, limit ≤ 1000)` (stronicowanie keyset), jeśli routing jej potrzebuje; `findLiveDevices` nie jest używane w BE-355
 - [ ] Pomijanie agenta bez celu dzwonienia (`voice_endpoint=MOBILE` bez żywego urządzenia) już przy wyborze kandydata: `RoutingServiceImpl` nie zna jeszcze kanału głosowego, więc dziś może przydzielić kontakt takiemu agentowi; `answerCall` odrzuca go z 409 `NO_DIAL_TARGET`, kolumna jest naprawiana na `WEB`, a kontakt wraca do kolejki przez `ContactAssignmentMonitor` po ok. 45 s
 
+**Przekazane z BE-356 ✅ (2026-12-27):** ring-first nie pomija agentów bez urządzenia: przy braku celu próba kończy się wynikiem `NO_DIAL_TARGET` (`AgentLegOutcome`). Pomijanie takiego agenta już przy wyborze kandydata (przekazane z BE-355) zostaje w tym tickecie.
+
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
 ---
@@ -14866,6 +14892,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Brak podwójnych zdarzeń `AGENT_STATUS_CHANGED`
 - [ ] Ścieżka WEB bez zmian
 
+**Przekazane z BE-356 ✅ (2026-12-27):** ring-first ustawia już `ACTIVE` w sesji i agenta `BUSY` przy odebraniu nogi (`in-progress`), a zwolnienie kontaktu po zakończonej nodze obsługuje wynik w `AgentLegEndedEvent`. Zakres tego ticketu (koniec rozmowy, `AFTER_CONTACT`, połączenia wychodzące) nie jest w BE-356 zrobiony; nie dublować przejścia na `BUSY` przy odebraniu (brak podwójnych `AGENT_STATUS_CHANGED`). Pola `Zależy od` / `Blokuje` bez zmian.
+
 **Testy:** Integracyjne pełnego cyklu na mocku.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
@@ -14879,7 +14907,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-356, BE-359
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-013, BE-365, BE-366
+**Blokuje:** MOB-013, BE-365, BE-366; powiązane: BE-433 ⬜ (ring-first dla dialera progresywnego i oddzwonień; BE-360 obejmuje połączenia ręczne i ad hoc)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14893,6 +14921,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Klient nie odbiera → noga agenta anulowana, kontakt z poprawnym wynikiem
 - [ ] Noga agenta `intent=outbound` nieodebrana w ciągu kilku sekund → agent / aplikacja dostają błąd (nie ciche czekanie), noga zdjęta, kontakt z poprawnym wynikiem
 - [ ] Web bez nagłówka idempotencji działa jak dotąd
+
+**Przekazane z BE-356 ✅ (2026-12-27):** dostępny koordynator `RingFirstService` (pakiet `domain/telephony/ringfirst`: etykieta `CallerLabel` wg Q-4, rekord próby, stany i wyniki). Zakres BE-360 (połączenia ręczne i ad hoc, `intent=outbound`) i BE-433 (dialer progresywny, oddzwonienia) nie powielać: wspólna ścieżka ręczna korzysta z koordynatora tylko raz.
 
 **Testy:** Integracyjne (mock), wyścig dwóch żądań.
 
@@ -14943,6 +14973,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Agent mobilny dostaje dzwonienie przy transferze i przejmuje rozmowę
 - [ ] Nieodebrany transfer nie rozłącza klienta
 - [ ] Lista agentów do transferu oznacza nieosiągalnych mobilnych jak niedostępnych
+
+**Przekazane z BE-356 ✅ (2026-12-27):** dziś transfer BLIND/ATTENDED do agenta na telefonie zwraca 409 `TRANSFER_TO_MOBILE_UNSUPPORTED`, odrzucany przed przeniesieniem klienta. Ten ticket zdejmuje to odrzucenie (i kryterium listy agentów); wyniki nogi z `AgentLegOutcome` / `AgentLegEndedEvent` (BE-356) użyć do powrotu do transferującego.
 
 **Testy:** Integracyjne na mocku.
 
@@ -18416,3 +18448,32 @@ Testy komponentu tego nie wykrywają, bo atrapa serwisu zwraca pełną wiadomoś
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-433 – Ring-first dla dialera, połączeń wychodzących i oddzwonień do agenta mobilnego
+
+**Typ:** Feature
+**Priorytet:** Must Have (przed włączeniem aplikacji mobilnej dla tenantów produkcyjnych)
+**Złożoność:** M
+**Zależy od:** BE-356 ✅, BE-357; realizować po BE-360 (wspólna ścieżka połączeń ręcznych)
+**Status:** ⬜ Do zrobienia (założony 2026-12-27, z BE-356; zatwierdzony przez właściciela 2026-12-27)
+**Blokuje:** brak; powiązane: BE-360 ⬜, BE-362 ⬜, BE-416 ⬜, MOB-011
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W2
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po BE-356 tylko `routeContact` (kolejka → agent) tworzy nogę z etykietą i śledzeniem próby. Dla agenta na telefonie (`voice_endpoint=MOBILE`) dialer progresywny, połączenia wychodzące ręczne i oddzwonienia dzwonią dziś na identity MOBILE (BE-355) bez `contactId` i etykiety oraz bez rekordu próby, a odebranie z weba zwraca 409 `ANSWER_ON_MOBILE`. Ticket przepina te ścieżki na koordynator `RingFirstService`. **Zakres względem BE-360:** BE-360 ⬜ obejmuje już `POST /api/telephony/calls/outbound` i `POST /api/dialer/manual/call` (bramka `AgentGate`, `customerId`, idempotencja, noga `intent=outbound`, siatka bezpieczeństwa); BE-433 obejmuje dialer progresywny (kampanie) i oddzwonienia, a ścieżki ręczne tylko w zakresie przepięcia na koordynator, jeśli BE-360 tego nie zrobi. Przy realizacji potwierdzić podział z BE-360.
+
+**Kryteria akceptacji:**
+- [ ] Dialer progresywny i oddzwonienia dla agenta `MOBILE` używają koordynatora `RingFirstService` (noga z etykietą wg Q-4: kolejka + zamaskowany numer, stany i wyniki jak w BE-356)
+- [ ] `campaign_contact` i status agenta są spójne po odebraniu, odrzuceniu i braku odpowiedzi
+- [ ] Odebranie z weba nie zwraca już 409 `ANSWER_ON_MOBILE` w tych ścieżkach (brak drugiej nogi i `assignAgent`)
+- [ ] Testy na `MockTelephonyAdapter` (odebranie, odrzucenie, brak odpowiedzi, wyścig z rozłączeniem klienta)
+- [ ] Agent `WEB` bez zmian
+
+**Testy:** Integracyjne na `MockTelephonyAdapter` (prawdziwa baza, rola bez `BYPASSRLS`); celowane klasy telefonii i kampanii.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+**Zależności:** `Zależy od` BE-356 ✅, BE-357; `Blokuje` brak; powiązane BE-360, BE-362, BE-416.

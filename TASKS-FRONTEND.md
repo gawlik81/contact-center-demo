@@ -9394,7 +9394,7 @@ Zakres:
 **Typ:** Bug
 **Priorytet:** Should Have (przed testami MOB-011)
 **Złożoność:** S
-**Zależy od:** BE-355 ✅
+**Zależy od:** BE-355 ✅, BE-356 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-27, z review BE-355; zatwierdzony przez właściciela 2026-12-27; 2026-12-27 rozszerzony o transfer do kolejki i na numer telefonu)
 **Blokuje:** brak; powiązane: MOB-011, BE-355 ✅
 **Epic:** Bez epiku
@@ -9407,10 +9407,13 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Kryteria akceptacji:**
 - [ ] Błąd transferu do agenta, do kolejki i na numer telefonu pokazuje komunikat z pola `detail` odpowiedzi serwera (`ProblemDetail`), a rozmowa zostaje aktywna u agenta
 - [ ] 409 `NO_DIAL_TARGET` ma czytelny komunikat (w czterech językach `pl`, `en`, `de`, `uk`)
+- [ ] 409 `ANSWER_ON_MOBILE` (odebranie z weba, gdy agent jest na telefonie) i 409 `TRANSFER_TO_MOBILE_UNSUPPORTED` (transfer do agenta na telefonie) mają czytelne komunikaty w czterech językach; rozmowa zostaje aktywna
 - [ ] Sukces bez zmian (zakończenie rozmowy po transferze jak dotąd)
 - [ ] Odmowa transferu do kolejki (np. nieaktywna kolejka, 404) ma czytelny komunikat; dziś serwer zwraca przy niej ogólny tytuł „Sesja połączenia nie istnieje”
 - [ ] Testy Vitest dla trzech celów (agent, kolejka, numer telefonu): sukces, odmowa 4xx i błąd sieci
 - [ ] Przegląd innych `catchError(() => of(null))` w tym serwisie przy akcjach rozmowy: zgłosić w wyniku, nie poprawiać poza zakresem
+
+**Przekazane z BE-356 ✅ (2026-12-27):** nowe kody 409 `ANSWER_ON_MOBILE` i `TRANSFER_TO_MOBILE_UNSUPPORTED` (obok `NO_DIAL_TARGET` z BE-355) wymagają komunikatów w UI; `TRANSFER_TO_MOBILE_UNSUPPORTED` zniknie po BE-362.
 
 **Testy:** Vitest (`SoftphoneService`, komponent softphone); `npm run lint`, `npm run format:check`, `npm run build`.
 

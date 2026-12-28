@@ -598,6 +598,21 @@ class FullApplicationContextStartupTest {
                 .isInstanceOf(com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver.class));
     }
 
+    @Test
+    @DisplayName("BE-356: ring-first jest wymagany - RoutingServiceImpl i adapter Twilio maja wpiety koordynator, kontroler callbackow nogi istnieje")
+    void ringFirstIsWiredIntoRoutingAndAdapter() {
+        assertThat(context.getBean(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class))
+                .isInstanceOf(com.contactcenter.domain.telephony.ringfirst.RingFirstServiceImpl.class);
+        Object routing = unwrap(context.getBean(com.contactcenter.domain.routing.RoutingService.class));
+        assertThat(ReflectionTestUtils.getField(routing, "ringFirst"))
+                .isInstanceOf(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class);
+        context.getBeansOfType(com.contactcenter.domain.telephony.TwilioTelephonyAdapter.class).values()
+                .forEach(adapter -> assertThat(ReflectionTestUtils.getField(unwrap(adapter), "ringFirst"))
+                        .isInstanceOf(com.contactcenter.domain.telephony.ringfirst.RingFirstService.class));
+        assertThat(context.getBeansOfType(com.contactcenter.api.telephony.TwilioAgentLegWebhookController.class))
+                .hasSize(1);
+    }
+
     private static Object unwrap(Object bean) {
         Object target = org.springframework.aop.framework.AopProxyUtils.getSingletonTarget(bean);
         return target != null ? target : bean;

@@ -62,8 +62,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27) | 0 | 0 | 4 | 0 | 4 | — |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27) | 1 | 0 | 2 | 0 | 3 | 🔧 W toku |
+| Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **32** | **1** | **218** |
+| **Razem** | | **184** | **1** | **33** | **1** | **219** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -177,6 +178,10 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-209 – Logowanie web: obsługa 429 z `tenants-by-email` przy wyborze organizacji (Should Have, S) — ✅ (Zrobione 2026-12-25; zależy od BE-414 ✅)
 - FE-212 – Logowanie web: czytelny komunikat po zbyt wielu próbach hasła (429) (Should Have, XS) — ⬜ (założony 2026-12-27)
 - FE-213 – Reset hasła: nieprawdziwy tekst o sesji i zły komunikat błędu (Should Have, XS) — ⬜ (założony 2026-12-27)
+
+**Bez epiku – RODO w panelu supervisora**
+
+- FE-215 – Okno anonimizacji: techniczne nazwy w podglądzie i brak przyczyny odmowy (Should Have, S) — ⬜ (założony 2026-12-28)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -9540,6 +9545,39 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Testy:** Vitest (pasek nawigacji: rozmowa aktywna, dzwoniąca, brak rozmowy, anulowanie, wylogowanie wymuszone); `npm run lint`, `npm run format:check`, `npm run build`.
 
 **Nie wchodzi w zakres:** przekazanie rozmowy innemu agentowi przy wylogowaniu; aplikacja mobilna.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### FE-215 – Okno anonimizacji: techniczne nazwy w podglądzie i brak przyczyny odmowy
+
+**Typ:** Bug (komunikaty)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie anonimizacji klienta; zatwierdzony przez właściciela 2026-12-28)
+**Blokuje:** brak; powiązane: FE-112 ✅ (teksty RODO), BE-129 ✅ (podgląd i 409), BE-346 ✅, BE-435 ⬜
+**Epic:** Bez epiku (RODO)
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `clarify`)
+
+**Opis:** Dwa braki w `GdprAnonymizeModalComponent`. Wnioski z kodu, nie odtworzone w przeglądarce.
+- **Nazwy w podglądzie:** `GDPR_PREVIEW_COUNT_LABEL_KEYS` nie zna `contact_handover_data`, `contact_event_bot_data` ani `audit_log`, które backend zwraca od V098, V158 i V160. Użytkownik widzi techniczne nazwy.
+- **Przyczyna odmowy:** gdy kampania dzwoni do klienta albo trwa oddzwonienie, backend zwraca 409. Panel dla każdego błędu pokazuje „Nie udało się zanonimizować danych klienta. Spróbuj ponownie.”.
+
+**Kryteria akceptacji:**
+- [ ] Trzy pozycje mają zrozumiałe nazwy i stałe miejsce na liście
+- [ ] Przy 409 komunikat mówi, że trwa połączenie z klientem i trzeba spróbować po jego zakończeniu; okno zostaje otwarte
+- [ ] 404 i 403 mają własny komunikat; pozostałe błędy jak dziś
+- [ ] Nieznany klucz licznika nie pokazuje technicznej nazwy (np. „Inne dane”) i nie znika z podglądu
+- [ ] Lista skutków wymienia dane zebrane przez bota i wpisy w dzienniku audytu
+- [ ] Teksty w czterech językach (`pl`, `en`, `de`, `uk`); błąd ogłaszany przez czytnik ekranu
+
+**Testy:** Vitest (każdy licznik z backendu ma nazwę, nieznany klucz, 409, 404, 403, błąd sieci); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Nie wchodzi w zakres:** informacja o plikach nieusuniętych z S3 (BE-435); eksport danych.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

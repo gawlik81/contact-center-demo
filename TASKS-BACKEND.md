@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowy BE-434 ⬜ 2026-12-28) | 18 | 0 | 26 | 0 | 44 | — |
-| **RAZEM** | | **322** | **2** | **111** | **3** | **438** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434, BE-435, BE-436 ⬜ 2026-12-28) | 18 | 0 | 28 | 0 | 46 | — |
+| **RAZEM** | | **322** | **2** | **113** | **3** | **440** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -331,6 +331,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-431 | Refresh token: w bazie tylko skrót, a ponowne użycie zużytego tokenu kończy sesję (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 | BE-432 | Wylogowanie z wygasłym access tokenem nie kończy sesji na serwerze (Should Have) | ⬜ Do zrobienia |
 | BE-434 | Węzeł VOICEBOT bez działającego bota nagrywa dzwoniącego na próżno (Should Have) | ⬜ Do zrobienia |
+| BE-435 | RODO: pliki nieusunięte z S3 przy anonimizacji zostają bez ponowienia (Must Have) | ⬜ Do zrobienia |
+| BE-436 | RODO: dane klienta w Twilio i ElevenLabs po anonimizacji (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -18521,3 +18523,86 @@ Grozi to po wyłączeniu bota przez administratora, odebraniu uprawnienia do AI 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-435 – RODO: pliki nieusunięte z S3 przy anonimizacji zostają bez ponowienia
+
+**Typ:** Bug (RODO)
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie anonimizacji klienta; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-129 ✅ (uwaga BE129-04 z code review, nieadresowana), BE-314 ✅ (znacznik `GDPR_ORPHAN_S3_OBJECT`, bez ponowień), BE-436 ⬜
+**Epic:** Bez epiku (RODO)
+**Agent:** `backend-dev-expert` oraz `db-schema-architect` (migracja w osobnym zadaniu DB)
+
+**Opis:** `anonymize_customer` zbiera klucze S3 (nagrania, EML, załączniki), po czym usuwa je z bazy. `GdprServiceImpl#cleanupS3Objects` kasuje obiekty dopiero po zatwierdzeniu transakcji. Wnioski z kodu, nie odtworzone na żywo:
+- nieudane usunięcie trafia tylko do logu ERROR; nie ma ponowienia, metryki ani znacznika `GDPR_ORPHAN_S3_OBJECT`;
+- API odpowiada 204, a panel pokazuje sukces;
+- powtórzona anonimizacja nie pomoże, bo klucza nie ma już w bazie;
+- zatrzymanie aplikacji między zatwierdzeniem a usuwaniem gubi całą listę, bez wpisu w logu z kluczami.
+
+Skutek: nagranie rozmowy może zostać w S3 bezterminowo, bo zadania retencji szukają plików po rekordach w bazie.
+
+**Proponowane rozwiązanie:** klucze zapisywane trwale w tej samej transakcji co anonimizacja (tabela plików do usunięcia), usuwanie po zatwierdzeniu jak dziś i zadanie cykliczne, które ponawia resztę. Wiersz znika po potwierdzonym usunięciu.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie (awaria S3 dla jednego klucza)
+- [ ] Lista kluczy jest zatwierdzana atomowo z anonimizacją; zatrzymanie aplikacji tuż po zatwierdzeniu nie gubi żadnego klucza
+- [ ] Nieudane usunięcia są ponawiane z rosnącym odstępem; brak obiektu w S3 liczy się jako sukces
+- [ ] Po wyczerpaniu prób wpis zostaje, a metryka i alert wskazują liczbę oraz wiek zaległych plików
+- [ ] Klucz spoza dozwolonych ścieżek tenanta nie jest usuwany, ale jest widoczny jako zaległy
+- [ ] Ścieżki z BE-314 zgłaszane przez `GdprOrphanS3Object` (`recording`, `eml`) korzystają z tej samej listy
+- [ ] Zadanie cykliczne z ShedLock (`SchedulerLockCoverageTest`), osobno dla każdego tenanta; tabela z `tenant_id` i RLS
+- [ ] Awaria S3 nadal nie cofa anonimizacji w bazie
+- [ ] Runbook w `deploy/observability/README.md`: co zrobić z zaległym plikiem i jak odszukać w logach wcześniejsze niepowodzenia
+
+**Testy:** Integracyjne na prawdziwej bazie: awaria i powrót S3, przerwanie po zatwierdzeniu, dwóch tenantów, równoległe uruchomienia zadania.
+
+**Nie wchodzi w zakres:** dane u zewnętrznych dostawców (BE-436); kopie zapasowe; automatyczne szukanie plików osieroconych przed wdrożeniem.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-436 – RODO: dane klienta w Twilio i ElevenLabs po anonimizacji
+
+**Typ:** RODO (decyzja i realizacja)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** decyzja właściciela
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie anonimizacji klienta; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-314 ✅ (usuwanie nagrań w Twilio zostawione do decyzji właściciela), BE-307 ✅ (transkrypt po rozmowie), BE-435 ⬜ (trwała lista i ponowienia)
+**Epic:** Bez epiku (RODO)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Anonimizacja czyści bazę i S3, ale w kodzie nie ma usuwania danych u dostawców:
+- **Twilio:** aplikacja pobiera nagranie i zapisuje je w S3; kopia na koncie Twilio zostaje. Po anonimizacji trudniej ją odszukać, bo `channel_metadata` (z `sip_call_id` i `conference_sid`) jest czyszczone, a identyfikator nagrania nie jest zapisywany przy kontakcie.
+- **ElevenLabs:** rozmowa, transkrypt i przekazane zmienne podlegają retencji konta tenanta. `conversation_id` zostaje w metadanych etapu `VOICEBOT`.
+
+Wniosek z kodu; ustawień retencji na kontach dostawców nie sprawdzano.
+
+**Do decyzji właściciela:**
+- **Nagrania w Twilio:** (a) usuwać zawsze po potwierdzonym zapisie w S3, (b) usuwać dopiero przy anonimizacji, (c) zostawić i opisać w dokumentacji. Propozycja: (a), bo jedna kopia upraszcza też retencję.
+- **Rozmowy w ElevenLabs:** (a) usuwać przez API przy anonimizacji, (b) wymagać krótkiej retencji na koncie tenanta. Propozycja: (a), a krótka retencja jako zalecenie.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje zapisane w „Wynik”
+- [ ] API dostawców sprawdzone w ich dokumentacji (uprawnienia klucza, limity, odpowiedź dla nieistniejącego obiektu)
+- [ ] Identyfikatory potrzebne do usunięcia są zbierane przed wyczyszczeniem kontaktu
+- [ ] Używane są dane dostępowe właściwego tenanta, także gdy ma własne konto Twilio
+- [ ] Błąd dostawcy nie cofa anonimizacji i jest ponawiany (mechanizm z BE-435)
+- [ ] Brak klucza lub wyłączona integracja: zadanie widoczne jako zaległe, bez wyjątku w żądaniu użytkownika
+- [ ] Nagranie w Twilio nie jest usuwane, dopóki plik nie jest zapisany w S3
+- [ ] Dokumentacja (`voicebot-admin.md`, `DEPLOYMENT.md`) mówi, co jest usuwane, a co zależy od retencji dostawcy
+
+**Testy:** Integracyjne z atrapą dostawców: sukces, 404, 429, brak uprawnień, własne konto tenanta, rozmowa z kilkoma sesjami bota.
+
+**Nie wchodzi w zakres:** dostawcy podsumowań AI, skrzynki e-mail i platformy social; dane wysłane przez pluginy.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` decyzja właściciela; `Blokuje` brak.

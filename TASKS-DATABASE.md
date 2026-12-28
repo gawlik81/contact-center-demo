@@ -50,8 +50,8 @@ Legenda: ✅ ukończone · 🔧 w toku · ⬜ nie rozpoczęte · 🚫 N/A (zamkn
 | EPIC-35 | Konfiguracja voicebota per tenant (tylko tickety DB) | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony (DB-108 → V156, DB-109 → V157) |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety DB) | 2 | 0 | 3 | 0 | 5 | 🔧 W toku (DB-125 → V171, DB-126 → V172 ✅ 2026-12-23; DB-127, DB-128, DB-131 ⬜) |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36) | 1 | 0 | 0 | 0 | 1 | ✅ Zakończony (DB-124 → V161) |
-| Bez epiku | Bez epiku (tematy poza numerowanymi epikami; DB-130 ✅ 2026-12-22) | 24 | 0 | 0 | 0 | 24 | ✅ Zakończony |
-| **RAZEM** | | **99** | **0** | **14** | **3** | **116** | |
+| Bez epiku | Bez epiku (tematy poza numerowanymi epikami; DB-130 ✅ 2026-12-22; nowy DB-132 ⬜ 2026-12-28) | 24 | 0 | 1 | 0 | 25 | 🔧 W toku |
+| **RAZEM** | | **99** | **0** | **15** | **3** | **117** | |
 
 Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-069 odłożony z wyzwalaczem wolumenowym; pozostałe zrealizowane lub N/A); EPIC-31 – osobny epik wydzielony z EPIC-30, wstrzymany (DB-083 `⬜`). EPIC-17, EPIC-18, EPIC-24 nie mają ticketów DB. EPIC-32 (UX agenta) ma dwa tickety DB: DB-088 (założony 2026-10-31 z BE-157 — indeks częściowy pod `findActiveContactsForAgent`, ⬜ backlog bramkowany wolumenem) i DB-089 (2026-11-04, ✅ — kolumna `app_user.status_changed_at` pod BE-153; migracja V144); następny wolny: DB-090. BE-155 (tura 2026-10-28) zakończony BEZ migracji. EPIC-33 (skalowanie poziome, założony 2026-11-04, tura 67) ma cztery tickety DB: DB-090 (P0, tabela `shedlock`), DB-091 (P1), DB-092 i DB-093 (P2); DB-094 i DB-095 (tura 68, 2026-11-04, bugfix `fix/email-thread-preview-eml`, bez epiku, oba ✅ — V145 `email_message.eml_s3_key` i V146 funkcje RODO); następny wolny: DB-096. Tura 73 (2026-11-07): nowy DB-098 (EPIC-32 jako backlog, domena ETL/DW z EPIC-10 — indeksy wyrażeniowe `COALESCE(updated_at, created_at)` pod CDC/lag ETL; wynik CR BE-212, ⬜, bramkowany wolumenem); następny wolny: DB-099. Tura 74 (2026-11-08): bez nowych ticketów DB; DB-098 podniesiony do Should Have (zależność od BE-213 ✅ — każdy batch CDC to osobny skan z top-N sortem); następny wolny: DB-099. Tura 77 (2026-11-13): DB-090 ✅ (V149) i nowy DB-099 ✅ (V150, EPIC-32 jako backlog). Tura 78 (2026-11-14): nowy DB-100 ✅ (EPIC-33; V151 `campaign_contact.dialing_agent_id` + dwa indeksy częściowe, pod BE-173 ✅; numer nadany i zamknięty w tej samej turze); następny wolny: DB-101. Tura 82 (2026-11-26): nowy DB-102 ✅ (EPIC-33; V152 `refresh_token.session_id` pod BE-249 ✅; numer nadany i zamknięty w tej samej turze; DB-101 NIE został użyty — zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253/BE-237, które odwołują się do „DB-101 (do nadania)”); następny wolny: DB-103 (V153 wolna; DB-101 nadal do nadania przy pierwszej potrzebie migracji). Tura 83 (2026-11-28): nowy DB-103 ✅ (EPIC-33; V153 `tenant_plugin_installation.degraded_reason` pod BE-245 ✅/BE-246 ✅; numer nadany i zamknięty w tej samej turze) i nowy DB-104 ⬜ (zaostrzenie CHECK `degraded_reason` po wdrożeniu nowego kodu na wszystkie instancje; zależy od DB-103 ✅); DB-101 nadal niewykorzystany (warunkowo dla BE-247/BE-251/BE-253/BE-237); następny wolny: DB-105 (V154 wolna). Poprawka po turze 83, BE-237 (2026-12-03): nowy DB-105 ✅ (EPIC-33; V154 `scheduled_callback_failed_status` — DROP + ADD `chk_scheduled_callback_status` z `FAILED`, `SET LOCAL lock_timeout = '10s'`; zrealizowany razem z BE-237 ✅; numer nadany i zamknięty w tej samej turze); DB-101 okazał się NIEPOTRZEBNY dla BE-237 (rezerwacja agenta przy callbacku zrealizowana predykatem na istniejącym `scheduled_callback.updated_at`, bez nowej tabeli/kolumny) — nie jest zamykany, zostaje do nadania przy pierwszej realnej potrzebie (BE-247/BE-251/BE-253); DB-104 przesunięty na kolejną wolną migrację (V155); następny wolny: DB-106 (V155 wolna). EPIC-35 (2026-12-09, konfiguracja voicebota per tenant): nowe DB-108 ⬜ (`tenant.ai_agents_enabled`) i DB-109 ⬜ (tabela `tenant_voicebot_config`); V155 jest już zajęta przez `social_integration_webhook_secrets`, więc numery migracji nadać w dniu realizacji (najbliższa wolna po V155; DB-104/DB-106/DB-107 też planują migracje); następny wolny: DB-110. Dopisek (2026-12-14): migracje V158, V159 (BE-345) i V160 (BE-346) w ramach EPIC-35 wprowadzone w ticketach BE bez osobnych ticketów DB; następny wolny numer ticketu nadal DB-110. Dopisek (2026-12-22): migracja V169 (BE-391, tabela `idempotency_key`) wprowadzona w tickecie BE bez osobnego ticketu DB; V168 pozostaje zarezerwowana pod DB-129. Dopisek (2026-12-23): rezerwacja V168 wycofana (prod ma `out-of-order: false`); DB-125 → V171, DB-126 → V172, DB-129 dostaje pierwszy wolny numer ≥ V174 (V173 zajęła BE-406, 2026-12-25).
 
@@ -101,6 +101,7 @@ Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-
 **Bez epiku – RODO**
 
 - DB-130 – RODO: `anonymize_customer` blokuje wiersz klienta na początku (wyścig z `email.sent`, BE-392) – ✅ (2026-12-22)
+- DB-132 – RODO: anonimizacja i eksport pomijają klienta w polach DW i UDW (Should Have; najpierw decyzja właściciela) – ⬜ (założony 2026-12-28)
 
 ---
 
@@ -5224,7 +5225,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 ## Bez epiku – tematy poza numerowanymi epikami
 
-**Ukończone 24/24** (DB-130 ✅ 2026-12-22, V170; wcześniejszy zapis „21/21” był nieaktualny względem tabeli indeksu) — status epiku: ✅ Zakończony
+**Ukończone 24/25** (nowy DB-132 ⬜ 2026-12-28; DB-130 ✅ 2026-12-22, V170; wcześniejszy zapis „21/21” był nieaktualny względem tabeli indeksu) — status epiku: 🔧 W toku
 
 ### Temat: Fundament i infrastruktura bazy (DB-001 – DB-004)
 
@@ -5881,6 +5882,41 @@ Rodzic `contact` po V093 też bez redundancji prefiksowej.
 
 **Definicja ukończenia (DoD):** migracja + zmiana konsumenta + testy, code review (`CR-DATABASE.md`), dokumentacja `documentation/tech/06-database.md` zaktualizowana.
 **Zależności:** `Zależy od` BE-392 ✅; `Blokuje` brak.
+
+---
+
+### DB-132 – RODO: anonimizacja i eksport pomijają klienta w polach DW i UDW
+
+**Typ:** Bug (RODO, funkcja SQL)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** decyzja właściciela
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie anonimizacji klienta; zatwierdzony przez właściciela 2026-12-28)
+**Blokuje:** brak; powiązane: DB-060 ✅ (reguła zbioru podmiotu, D9), DB-061 ✅, DB-062 ✅, DB-130 ✅
+**Epic:** Bez epiku (RODO)
+**Agent:** `db-schema-architect`
+
+**Opis:** `fn_customer_subject_ids` (V095) dopasowuje `email_message` po powiązanym kontakcie, `from_address` i `to_address`. Rekomendacja D9 z DB-060 obejmowała też `cc_address` i `bcc_address`. Wiadomość, w której klient jest tylko w DW lub UDW, a kontakt należy do kogoś innego, nie trafia ani do anonimizacji (art. 17), ani do eksportu (art. 15), bo obie funkcje korzystają z tej samej reguły. Wniosek z kodu, nie sprawdzony na danych.
+
+**Do decyzji właściciela:** taka wiadomość jest zwykle rozmową z inną osobą. Gdyby trafiła do zbioru podmiotu bez zmian, `anonymize_customer` usunęłaby całą jej treść i załączniki.
+- (a) przy anonimizacji usunąć tylko adres klienta z DW i UDW, a treść zostawić (propozycja);
+- (b) wyczyścić całą wiadomość, jak przy nadawcy i odbiorcy.
+
+**Kryteria akceptacji:**
+- [ ] Decyzja zapisana w „Wynik”
+- [ ] Nowa migracja (numer nadany w dniu realizacji, na 2026-12-28 pierwszy wolny to V174); zastosowane migracje bez zmian
+- [ ] Dopasowanie bez rozróżniania wielkości liter, dla wielu adresów i spacji; sprawdzone, czy adres może być zapisany z nazwą („Jan <jan@…>”), także w `to_address`
+- [ ] Po anonimizacji adresu klienta nie ma w `cc_address` ani `bcc_address` żadnej wiadomości tenanta; pozostałe adresy zostają
+- [ ] Eksport obejmuje te wiadomości zgodnie z decyzją i nie ujawnia klientowi UDW innych osób
+- [ ] Podgląd (`p_dry_run`) liczy te same wiersze co prawdziwe uruchomienie
+- [ ] Kolejność blokad z DB-130, izolacja tenantów i uprawnienia bez zmian
+- [ ] Czas wykonania zmierzony na dużej tabeli `email_message` (limit zapytań 5 s)
+
+**Testy:** Testcontainers: klient tylko w DW, tylko w UDW, kilka adresów, inny tenant z tym samym adresem, powtórzona anonimizacja, eksport.
+
+**Nie wchodzi w zakres:** adresy klienta w treści wiadomości innych osób; pliki EML innych osób.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`CR-DATABASE.md`).
 
 ---
 

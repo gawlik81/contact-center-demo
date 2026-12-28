@@ -47,6 +47,14 @@ const STATUS_OUTCOMES: Record<
     autoOffline: true,
     dedupe: true,
   },
+  // BE-357: system BREAK after a missed call on the phone; `statusReason` is not the
+  // presence `reason`, so no auto-offline.
+  'agent-status-changed-status-reason.json': {
+    status: 'BREAK',
+    statusSince: Date.parse('2026-11-04T10:15:30.123Z'),
+    autoOffline: false,
+    dedupe: true,
+  },
 };
 
 describe('WebSocket goldens (backend/app/src/test/resources/golden/websocket)', () => {

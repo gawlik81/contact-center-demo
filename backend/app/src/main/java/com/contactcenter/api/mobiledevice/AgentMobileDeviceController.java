@@ -18,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -66,6 +67,25 @@ public class AgentMobileDeviceController {
                 request.platform(), sessionResolver.sessionIdOf(httpRequest), request.appVersion(), request.osVersion(),
                 request.deviceModel()));
         return ResponseEntity.ok(MobileDeviceResponse.from(device));
+    }
+
+    @PostMapping("/{installationId}/heartbeat")
+    @Operation(summary = "Sygnał obecności aplikacji (powrót na pierwszy plan)",
+            description = """
+                    Odświeża last_seen_at własnego urządzenia (BE-358). Aplikacja wywołuje to przy każdym powrocie na
+                    pierwszy plan i okresowo, gdy działa; zapis jest ograniczany po stronie serwera (domyślnie raz na
+                    60 s), więc wywołanie jest tanie. Agent mobilny jest obecny, dopóki ostatni sygnał jest młodszy niż
+                    limit ciszy tenanta (domyślnie 8 h); po nim system przełącza go na OFFLINE. Bez WebSocketu.
+                    Heartbeat NIE przywraca statusu po OFFLINE z powodu ciszy: agent musi sam ustawić status.
+                    204 także gdy zapis został pominięty przez ograniczenie; 403 z code MOBILE_DEVICE_NOT_ACTIVE, gdy
+                    urządzenie nie jest aktywne (zarejestruj je ponownie).""",
+            responses = {
+                    @ApiResponse(responseCode = "204", description = "Sygnał przyjęty"),
+                    @ApiResponse(responseCode = "403", description = "ProblemDetail z polem code: "
+                            + "MOBILE_DEVICE_NOT_ACTIVE (zarejestruj urządzenie ponownie)")})
+    public ResponseEntity<Void> heartbeat(@PathVariable UUID installationId) {
+        mobileDeviceService.heartbeat(TenantContext.getTenantId(), TenantContext.getUserId(), installationId);
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{installationId}")

@@ -144,4 +144,24 @@ class TenantAiAgentsEnabledIntegrationTest {
         assertThat(seed.queryForObject("SELECT mobile_ring_timeout_seconds FROM tenant WHERE tenant_id = ?",
                 Integer.class, id)).isEqualTo(20);
     }
+
+    @Test
+    @DisplayName("BE-358: natywne zapytania list hydratuja mobilePresenceMaxSilenceMinutes (V175), zapis przez JPA dziala")
+    void nativeListQueriesHydrateMobilePresenceMaxSilence() {
+        String marker = "BE358nq" + UUID.randomUUID().toString().substring(0, 8);
+        UUID id = tenantWithFlag(marker, false);
+        assertThat(repository.findById(id).orElseThrow().getMobilePresenceMaxSilenceMinutes()).as("domyslnie").isEqualTo(480);
+        seed.update("UPDATE tenant SET mobile_presence_max_silence_minutes = 90 WHERE tenant_id = ?", id);
+
+        assertThat(repository.findAllByOptionalFilters(marker, null)).singleElement()
+                .extracting(Tenant::getMobilePresenceMaxSilenceMinutes).isEqualTo(90);
+        assertThat(repository.findPageByOptionalFilters(marker, null, PageRequest.of(0, 10)).getContent())
+                .singleElement().extracting(Tenant::getMobilePresenceMaxSilenceMinutes).isEqualTo(90);
+
+        Tenant loaded = repository.findById(id).orElseThrow();
+        loaded.setMobilePresenceMaxSilenceMinutes(1440);
+        repository.save(loaded);
+        assertThat(seed.queryForObject("SELECT mobile_presence_max_silence_minutes FROM tenant WHERE tenant_id = ?",
+                Integer.class, id)).isEqualTo(1440);
+    }
 }

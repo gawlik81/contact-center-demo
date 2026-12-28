@@ -816,6 +816,14 @@ JWT_REFRESH_TOKEN_TTL=604800
 # Sesja aplikacji mobilnej (BE-354): przesuwny TTL bezczynności rodziny refresh powiązanej z aktywnym urządzeniem
 # (ISO-8601, domyślnie P30D); web zostaje przy JWT_REFRESH_TOKEN_TTL
 AUTH_MOBILE_SESSION_REFRESH_TTL=P30D
+# Origin handshake WebSocket (/ws i /ws-native) i CORS (BE-358): lista origin-ów rozdzielona przecinkami. Aplikacja
+# mobilna łączy się z /ws-native i wysyła Origin zbudowany z adresu API (wss://api.example.com -> https://api.example.com),
+# więc ORIGIN SAMEGO API MUSI BYĆ NA LIŚCIE w staging i prod (obok origin-u panelu webowego, jeśli jest na innym hoście).
+# Handshake bez Origin i z origin-em z listy = 101, z obcym = 403. Origin chroni tylko przed CSRF z przeglądarki;
+# uwierzytelnienie to JWT w ramce STOMP CONNECT. Bez ustawienia obowiązuje domyślne http://localhost:4200,http://localhost:3000
+# (na staging/prod to zablokuje i panel, i aplikację).
+CORS_ALLOWED_ORIGINS=https://panel.example.com
+WEBSOCKET_ALLOWED_ORIGINS=https://panel.example.com,https://api.example.com
 # Okno tolerancji rotacji refresh tokenu (BE-406): po rotacji ten sam, właśnie obrócony token zwraca przez tak długo TEGO
 # SAMEGO następcę (odpowiedź zgubiona w sieci), zamiast 401. ISO-8601 (PT60S) albo liczba sekund (60); domyślnie 60 s;
 # 0 = wyłączone; maksimum 10 minut (wartość ujemna, większa lub niepoprawna przerywa start). Nie dotyczy tokenów unieważnionych wylogowaniem, resetem, dezaktywacją ani limitem sesji. Dłuższe okno =

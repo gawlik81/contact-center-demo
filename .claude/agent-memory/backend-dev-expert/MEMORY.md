@@ -191,3 +191,4 @@
 - [BE-345 dane dla konsultanta](project_be345_handover_data.md) — contact_handover_data, V158 nowa baza anonymize_customer
 - [BE-346 RODO dane bota w contact_event + eksport](project_be346_gdpr_bot_data.md) — V160, licznik contact_event_bot_data, handover_data/bot_stage_data
 - [BE-350 urządzenia mobilne agenta (EPIC-36)](project_be350_mobile_devices.md) — dekorator terminatora sesji, ważność z rodziny refresh, ścieżki bez TenantContext
+- [BE-358 obecnosc i routing agenta MOBILE](project_be358_mobile_presence_routing.md) — limit ciszy per tenant, AgentChannelEligibility, heartbeat, sweeper bez TenantContext

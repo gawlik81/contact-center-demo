@@ -275,6 +275,28 @@ public class TenantController {
         return ResponseEntity.ok(tenantService.updateMobileRingTimeout(id, request.mobileRingTimeoutSeconds()));
     }
 
+    @PatchMapping("/{id}/mobile-presence-max-silence")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('ADMIN')")
+    @Operation(
+        summary = "Ustaw maksymalny czas ciszy aplikacji mobilnej agenta",
+        description = "Po ilu minutach bez sygnalu z aplikacji (15-1440, domyslnie 480 = 8 h) agent mobilny przechodzi na "
+                    + "OFFLINE (EPIC-36, BE-358). Do tego czasu jest dostepny i dostaje polaczenia na telefon. "
+                    + "SUPER_ADMIN zmienia dowolnego tenanta, ADMIN wylacznie wlasnego (tenant_id z JWT).",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Zapisano"),
+            @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
+            @ApiResponse(responseCode = "403", description = "Brak roli albo cudzy tenant"),
+            @ApiResponse(responseCode = "422", description = "Wartosc poza zakresem 15-1440 albo tenant nie istnieje")
+        }
+    )
+    public ResponseEntity<TenantResponse> updateMobilePresenceMaxSilence(
+            @Parameter(description = "UUID tenanta", required = true)
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateMobilePresenceMaxSilenceRequest request
+    ) {
+        return ResponseEntity.ok(tenantService.updateMobilePresenceMaxSilence(id, request.mobilePresenceMaxSilenceMinutes()));
+    }
+
     // =========================================================================
     // Sprawdzenie dostępności nazwy
     // =========================================================================

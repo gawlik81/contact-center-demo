@@ -277,6 +277,62 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
                 : repository.mobileRingTimeoutSeconds(tenantId);
     }
 
+    @Override
+    public int mobilePresenceMaxSilenceMinutes(UUID tenantId) {
+        if (tenantId == null) {
+            return com.contactcenter.domain.tenant.Tenant.DEFAULT_MOBILE_PRESENCE_MAX_SILENCE_MINUTES;
+        }
+        int v = repository.mobilePresenceMaxSilenceMinutes(tenantId);
+        return v < com.contactcenter.domain.tenant.Tenant.MIN_MOBILE_PRESENCE_MAX_SILENCE_MINUTES
+                || v > com.contactcenter.domain.tenant.Tenant.MAX_MOBILE_PRESENCE_MAX_SILENCE_MINUTES
+                ? com.contactcenter.domain.tenant.Tenant.DEFAULT_MOBILE_PRESENCE_MAX_SILENCE_MINUTES : v;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, MobileAgentState> findMobileAgentStates(UUID tenantId,
+                                                                       java.util.Collection<UUID> userIds) {
+        if (tenantId == null || userIds == null || userIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        Instant now = clock.instant();
+        java.util.Map<UUID, MobileAgentState> result = new java.util.HashMap<>();
+        List<UUID> ids = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(userIds));
+        for (int from = 0; from < ids.size(); from += MAX_PAGE_SIZE) {
+            List<UUID> chunk = ids.subList(from, Math.min(ids.size(), from + MAX_PAGE_SIZE));
+            repository.findMobileAgentStates(tenantId, chunk, now).forEach(s -> result.put(s.userId(), s));
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Set<UUID> findMobileChannelUserIds(UUID tenantId, java.util.Collection<UUID> userIds) {
+        if (tenantId == null || userIds == null || userIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        java.util.Set<UUID> result = new java.util.HashSet<>();
+        List<UUID> ids = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(userIds));
+        for (int from = 0; from < ids.size(); from += MAX_PAGE_SIZE) {
+            result.addAll(repository.findMobileChannelUserIds(tenantId,
+                    ids.subList(from, Math.min(ids.size(), from + MAX_PAGE_SIZE))));
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional
+    public void heartbeat(UUID tenantId, UUID userId, UUID installationId) {
+        if (touchLastSeen(tenantId, userId, installationId)) {
+            return;
+        }
+        // 0 rows = throttled (fine) or no active device (the app must register again)
+        if (!repository.existsActiveByInstallation(tenantId, userId, installationId)) {
+            throw new MobileAccessDeniedException(Code.MOBILE_DEVICE_NOT_ACTIVE,
+                    "Urządzenie nie jest aktywne - zarejestruj je ponownie");
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------------------
     // MobileDeviceRevoker
     // ------------------------------------------------------------------------------------------------------------

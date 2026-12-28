@@ -392,7 +392,7 @@
       "blindTransfer": "Blind transfer",
       "attendedTransfer": "Attended transfer",
       "transferTarget": "Numer docelowy",
-      "transferHint": "Minimum 3 cyfry, dozwolone: cyfry, +, spacje",
+      "transferHint": "Format międzynarodowy: + i kod kraju, bez spacji, np. +48XXXXXXXXX",
       "transferSubmit": "Transferuj",
       "transferSubmitLabel": "Wykonaj blind transfer",
       "attendedConnect": "Połącz konsultacyjnie",
@@ -437,7 +437,22 @@
         "device": "Wystąpił błąd telefonii w przeglądarce. Spróbuj ponownie; jeśli błąd się powtarza, odśwież stronę.",
         "retry": "Spróbuj ponownie",
         "retrying": "Ponawianie…",
-        "stillUnavailable": "Nadal niedostępne"
+        "stillUnavailable": "Nadal niedostępne",
+        "answer": {
+          "noDialTarget": "Nie masz aktywnego urządzenia mobilnego. Zaloguj się w aplikacji mobilnej albo przełącz kanał na przeglądarkę.",
+          "answerOnMobile": "Twój kanał głosowy to telefon. Odbierz połączenie w aplikacji mobilnej."
+        },
+        "transfer": {
+          "targetNoDevice": "Nie przekazano. Ten agent nie ma aktywnego urządzenia mobilnego. Wybierz innego agenta lub kolejkę.",
+          "targetOnMobile": "Nie przekazano. Ten agent odbiera w aplikacji mobilnej, a transfer na telefon nie jest jeszcze obsługiwany. Wybierz innego agenta lub kolejkę.",
+          "agentUnavailable": "Nie przekazano. Nie można teraz połączyć z tym agentem albo połączenie już się zakończyło. Wybierz innego agenta lub kolejkę.",
+          "queueUnavailable": "Nie przekazano. Ta kolejka jest niedostępna albo połączenie już się zakończyło. Wybierz inną kolejkę.",
+          "phoneFailed": "Nie przekazano. Nie można połączyć z tym numerem albo połączenie już się zakończyło. Sprawdź numer i spróbuj ponownie.",
+          "invalidPhone": "Nie przekazano. Nieprawidłowy format numeru. Wpisz go z + i kodem kraju, bez spacji, np. +48XXXXXXXXX.",
+          "network": "Brak połączenia z serwerem. Sprawdź, czy klient jest na linii, zanim ponowisz transfer.",
+          "server": "Błąd serwera podczas transferu. Sprawdź, czy klient jest na linii, zanim ponowisz transfer.",
+          "generic": "Nie przekazano. Spróbuj ponownie lub wybierz inny cel."
+        }
       },
       "callNotRestored": {
         "title": "Połączenie nie zostało przywrócone",

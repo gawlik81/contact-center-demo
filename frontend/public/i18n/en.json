@@ -392,7 +392,7 @@
       "blindTransfer": "Blind transfer",
       "attendedTransfer": "Attended transfer",
       "transferTarget": "Target number",
-      "transferHint": "Minimum 3 digits, allowed: digits, +, spaces",
+      "transferHint": "International format: + and the country code, no spaces, for example +48XXXXXXXXX",
       "transferSubmit": "Transfer",
       "transferSubmitLabel": "Execute blind transfer",
       "attendedConnect": "Connect consultation",
@@ -437,7 +437,22 @@
         "device": "A browser telephony error occurred. Try again; if the error persists, refresh the page.",
         "retry": "Try again",
         "retrying": "Retrying…",
-        "stillUnavailable": "Still unavailable"
+        "stillUnavailable": "Still unavailable",
+        "answer": {
+          "noDialTarget": "You have no active mobile device. Sign in to the mobile app or switch your channel to the browser.",
+          "answerOnMobile": "Your voice channel is your phone. Answer the call in the mobile app."
+        },
+        "transfer": {
+          "targetNoDevice": "Not transferred. This agent has no active mobile device. Choose another agent or a queue.",
+          "targetOnMobile": "Not transferred. This agent takes calls in the mobile app, and transfer to a phone is not supported yet. Choose another agent or a queue.",
+          "agentUnavailable": "Not transferred. This agent cannot be reached right now or the call has already ended. Choose another agent or a queue.",
+          "queueUnavailable": "Not transferred. This queue is unavailable or the call has already ended. Choose another queue.",
+          "phoneFailed": "Not transferred. This number cannot be reached or the call has already ended. Check the number and try again.",
+          "invalidPhone": "Not transferred. The number format is not valid. Enter it with + and the country code, without spaces, for example +48XXXXXXXXX.",
+          "network": "Cannot reach the server. Check that the customer is still on the line before you transfer again.",
+          "server": "Server error during the transfer. Check that the customer is still on the line before you transfer again.",
+          "generic": "Not transferred. Try again or choose another target."
+        }
       },
       "callNotRestored": {
         "title": "The call was not restored",

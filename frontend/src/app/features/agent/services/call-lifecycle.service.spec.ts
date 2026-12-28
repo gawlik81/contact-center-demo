@@ -83,6 +83,22 @@ describe('CallLifecycleService', () => {
     vi.useRealTimers();
   });
 
+  it('tells the agent why a transfer failed', async () => {
+    await setup('/agent/desktop');
+    ring();
+    softphone.session.set({ ...softphone.session()!, state: 'ACTIVE' });
+
+    softphone.initiateBlindTransferToQueue('c-1', 'q-1', 'Sales');
+    TestBed.inject(HttpTestingController)
+      .expectOne((r) => r.url.endsWith('/telephony/calls/c-1/transfer'))
+      .flush({}, { status: 404, statusText: 'err' });
+
+    expect(notifications.warning).toHaveBeenCalledWith(
+      'agent.softphone.errors.transfer.queueUnavailable',
+    );
+    softphone.ngOnDestroy();
+  });
+
   describe('answerRingingCall', () => {
     it('is a no-op when nothing rings', async () => {
       await setup('/agent/customers');

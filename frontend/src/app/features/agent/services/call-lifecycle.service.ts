@@ -11,7 +11,8 @@ import { AgentStatus } from '../models/agent-status.model';
 import { AgentStatusService } from './agent-status.service';
 import { ContactTabStore } from './contact-tab.store';
 import { IncomingCallAlertService } from './incoming-call-alert.service';
-import { SoftphoneService } from './softphone.service';
+import { SoftphoneService, TransferFailure } from './softphone.service';
+import { transferErrorMessage } from './transfer-error-message';
 import {
   WsEvent,
   CallHangupPayload,
@@ -130,6 +131,17 @@ export class CallLifecycleService {
         }
         this.restoreStatusBeforeAnswer();
       });
+    this.softphoneService.transferFailed$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((failure) => this.notifyTransferFailed(failure));
+  }
+
+  private notifyTransferFailed({ targetType, error }: TransferFailure): void {
+    const message = transferErrorMessage(targetType, error);
+    if (!message) return;
+    this.notifications[message.severity](
+      'key' in message ? this.transloco.translate(message.key) : message.text,
+    );
   }
 
   /** Status the agent had when the answer flipped them to BUSY; null when nothing was changed. */

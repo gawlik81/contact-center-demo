@@ -392,7 +392,7 @@
       "blindTransfer": "Blind Transfer",
       "attendedTransfer": "Attended Transfer",
       "transferTarget": "Zielnummer",
-      "transferHint": "Mindestens 3 Ziffern, erlaubt: Ziffern, +, Leerzeichen",
+      "transferHint": "Internationales Format: + und Ländervorwahl, ohne Leerzeichen, z. B. +48XXXXXXXXX",
       "transferSubmit": "Übergeben",
       "transferSubmitLabel": "Blind Transfer durchführen",
       "attendedConnect": "Konsultation verbinden",
@@ -437,7 +437,22 @@
         "device": "Ein Telefoniefehler im Browser ist aufgetreten. Erneut versuchen; bei wiederholtem Fehler Seite neu laden.",
         "retry": "Erneut versuchen",
         "retrying": "Wird wiederholt…",
-        "stillUnavailable": "Weiterhin nicht verfügbar"
+        "stillUnavailable": "Weiterhin nicht verfügbar",
+        "answer": {
+          "noDialTarget": "Sie haben kein aktives Mobilgerät. Melden Sie sich in der Mobil-App an oder wechseln Sie den Kanal auf den Browser.",
+          "answerOnMobile": "Ihr Sprachkanal ist das Telefon. Nehmen Sie den Anruf in der Mobil-App an."
+        },
+        "transfer": {
+          "targetNoDevice": "Nicht übergeben. Dieser Agent hat kein aktives Mobilgerät. Wählen Sie einen anderen Agenten oder eine Warteschlange.",
+          "targetOnMobile": "Nicht übergeben. Dieser Agent telefoniert in der Mobil-App, und die Übergabe auf ein Telefon wird noch nicht unterstützt. Wählen Sie einen anderen Agenten oder eine Warteschlange.",
+          "agentUnavailable": "Nicht übergeben. Dieser Agent ist gerade nicht erreichbar oder der Anruf ist bereits beendet. Wählen Sie einen anderen Agenten oder eine Warteschlange.",
+          "queueUnavailable": "Nicht übergeben. Diese Warteschlange ist nicht verfügbar oder der Anruf ist bereits beendet. Wählen Sie eine andere Warteschlange.",
+          "phoneFailed": "Nicht übergeben. Diese Nummer ist nicht erreichbar oder der Anruf ist bereits beendet. Prüfen Sie die Nummer und versuchen Sie es erneut.",
+          "invalidPhone": "Nicht übergeben. Das Nummernformat ist ungültig. Geben Sie die Nummer mit + und Ländervorwahl ohne Leerzeichen ein, z. B. +48XXXXXXXXX.",
+          "network": "Server nicht erreichbar. Prüfen Sie, ob der Kunde noch in der Leitung ist, bevor Sie erneut übergeben.",
+          "server": "Serverfehler bei der Übergabe. Prüfen Sie, ob der Kunde noch in der Leitung ist, bevor Sie erneut übergeben.",
+          "generic": "Nicht übergeben. Versuchen Sie es erneut oder wählen Sie ein anderes Ziel."
+        }
       },
       "callNotRestored": {
         "title": "Das Gespräch wurde nicht wiederhergestellt",

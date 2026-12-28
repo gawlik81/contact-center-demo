@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import pl from '../../../../../public/i18n/pl.json';
-import { SoftphoneService } from './softphone.service';
+import { SoftphoneService, TransferFailure } from './softphone.service';
 import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
 
 type Handlers = Record<string, (...args: unknown[]) => void>;
@@ -540,5 +540,159 @@ describe('SoftphoneService stored Twilio leg', () => {
     service.rejectIncomingCall();
 
     expect(service.callOrLegActive()).toBe(false);
+  });
+});
+
+describe('SoftphoneService transfer errors', () => {
+  let service: SoftphoneService;
+  let http: HttpTestingController;
+  let failures: TransferFailure[];
+
+  const targets = [
+    ['AGENT', () => service.initiateBlindTransferToAgent('c-1', 'a-1', 'Ann', settled)],
+    ['QUEUE', () => service.initiateBlindTransferToQueue('c-1', 'q-1', 'Sales', settled)],
+    ['PHONE', () => service.initiateBlindTransfer('+15550100', settled)],
+  ] as const;
+  let settled: ReturnType<typeof vi.fn<() => void>>;
+
+  const request = () => http.expectOne((r) => r.url.endsWith('/telephony/calls/c-1/transfer'));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(SoftphoneService);
+    http = TestBed.inject(HttpTestingController);
+    failures = [];
+    settled = vi.fn<() => void>();
+    service.transferFailed$.subscribe((f) => failures.push(f));
+    service.incomingCall({
+      contactId: 'c-1',
+      customerName: 'x',
+      customerPhone: '+15550100',
+    } as Parameters<SoftphoneService['incomingCall']>[0]);
+    service.session.set({ ...service.session()!, state: 'ACTIVE' });
+  });
+
+  afterEach(() => {
+    service.ngOnDestroy();
+    vi.useRealTimers();
+  });
+
+  describe.each(targets)('blind transfer to %s', (targetType, start) => {
+    it('ends the call on success', () => {
+      start();
+      const req = request();
+      expect(req.request.body).toMatchObject({ transferType: 'BLIND', targetType });
+      req.flush({});
+      expect(settled).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(1500);
+      expect(service.session()?.state).toBe('ENDED');
+      vi.advanceTimersByTime(2000);
+      expect(service.session()).toBeNull();
+      expect(failures).toEqual([]);
+    });
+
+    it.each([
+      [
+        'a 4xx refusal',
+        (status = 409) => request().flush({ detail: 'no' }, { status, statusText: 'e' }),
+      ],
+      ['a network error', () => request().error(new ProgressEvent('error'))],
+    ])('keeps the call active on %s', (_name, fail) => {
+      start();
+      expect(service.session()?.state).toBe('TRANSFERRING');
+      fail();
+      expect(settled).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(5000);
+      expect(service.session()).toMatchObject({ state: 'ACTIVE', transferTarget: null });
+      expect(service.session()!.duration).toBe(5);
+      expect(failures.map((f) => f.targetType)).toEqual([targetType]);
+    });
+
+    it('skips the global toast', () => {
+      start();
+      expect(request().request.context.get(SKIP_ERROR_TOAST)).toBe(true);
+    });
+  });
+
+  describe.each([
+    [
+      'AGENT',
+      () => service.initiateAttendedTransferToAgent('c-1', 'a-1', 'Ann', settled),
+      { agentId: 'a-1' },
+    ],
+    [
+      'PHONE',
+      () => service.initiateAttendedTransfer('+15550100', settled),
+      { phoneNumber: '+15550100' },
+    ],
+  ] as const)('attended transfer to %s', (targetType, start, target) => {
+    it('keeps the second leg and stays TRANSFERRING on success', () => {
+      start();
+      const req = request();
+      expect(req.request.body).toEqual({ transferType: 'ATTENDED', targetType, ...target });
+      req.flush({ secondLegCallId: 'leg-2' });
+      expect(service.getSecondLegCallId()).toBe('leg-2');
+      expect(service.session()?.state).toBe('TRANSFERRING');
+      expect(settled).toHaveBeenCalledOnce();
+    });
+
+    it('returns to ACTIVE on a refusal', () => {
+      start();
+      request().flush({}, { status: 409, statusText: 'e' });
+      expect(service.session()).toMatchObject({ state: 'ACTIVE', transferTarget: null });
+      expect(service.getSecondLegCallId()).toBeNull();
+      expect(failures.map((f) => f.targetType)).toEqual([targetType]);
+      expect(settled).toHaveBeenCalledOnce();
+    });
+
+    it('ignores an error that arrives after the contact changed', () => {
+      start();
+      const req = request();
+      service.session.set({ ...service.session()!, contactId: 'c-2' });
+      req.flush({}, { status: 409, statusText: 'e' });
+      expect(service.session()).toMatchObject({ contactId: 'c-2', state: 'TRANSFERRING' });
+      expect(failures).toEqual([]);
+    });
+  });
+
+  it('ignores the error of a cancelled attempt while the next one is in flight', () => {
+    const firstSettled = vi.fn<() => void>();
+    service.initiateAttendedTransfer('+15550100', firstSettled);
+    const first = request();
+    service.cancelTransfer();
+    service.initiateAttendedTransfer('+15550101', settled);
+    const second = request();
+
+    first.flush({}, { status: 409, statusText: 'e' });
+    expect(service.session()?.state).toBe('TRANSFERRING');
+    expect(failures).toEqual([]);
+    expect(firstSettled).not.toHaveBeenCalled();
+
+    second.flush({ secondLegCallId: 'leg-2' });
+    expect(service.getSecondLegCallId()).toBe('leg-2');
+  });
+
+  it('does not end a newer call when a blind transfer succeeds late', () => {
+    service.initiateBlindTransferToQueue('c-1', 'q-1', 'Sales', settled);
+    const req = request();
+    service.remoteHangup();
+    service.incomingCall({
+      contactId: 'c-2',
+      customerName: 'y',
+      customerPhone: '+15550100',
+    } as Parameters<SoftphoneService['incomingCall']>[0]);
+    req.flush({});
+    vi.advanceTimersByTime(5000);
+    expect(service.session()).toMatchObject({ contactId: 'c-2', state: 'RINGING' });
+  });
+
+  it('does not revive a call the customer ended while the transfer was in flight', () => {
+    service.initiateBlindTransferToQueue('c-1', 'q-1', 'Sales');
+    service.remoteHangup();
+    request().flush({}, { status: 404, statusText: 'e' });
+    expect(service.session()?.state).toBe('ENDED');
   });
 });

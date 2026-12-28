@@ -344,7 +344,7 @@ Nowe po spike'u W0 (2026-12-22): W2 BE-399 (po BE-356, BE-358) i BE-400 (po BE-3
 
 Nowe po BE-359 (2026-12-28): BE-359 ✅ + DB-135 ✅ (V176) ─► BE-360 (zależność spełniona); FE-219 rozszerzony o czas pracy po rozmowie; MOB-011 obsługuje ekran po rozmowie i zdarzenia statusu;
 
-Nowe po BE-358 (2026-12-28): BE-358 ✅ + DB-134 ✅ (V175) ─► MOB-029 (heartbeat z aplikacji, W4) ─► MOB-011; BE-365 i BE-399 po BE-358 ✅;
+Nowe po BE-358 (2026-12-28): BE-358 ✅ + DB-134 ✅ (V175) ─► MOB-029 ✅ (heartbeat z aplikacji, W4, 2026-12-28) ─► MOB-011; BE-365 i BE-399 po BE-358 ✅;
 
 Nowe po BE-414 (2026-12-25): BE-414 ✅ (własny limit `tenants-by-email`) ─► MOB-010; pozostałości bez epiku: FE-209 (obsługa 429 w logowaniu web, po BE-414 ✅) i BE-415 (HMAC w kluczach limiterów, po BE-414 ✅ i BE-354 ✅);
 
@@ -517,7 +517,7 @@ DB/BE/FE w `TASKS-*.md`, aplikacja w `TASKS-MOBILE.md`.
 | W1 | Baza, urządzenia, sesja, kanał | DB-125 ✅, DB-126 ✅, BE-350 ✅, BE-351 ✅, BE-352 ✅, BE-353 ✅, BE-354 ✅ (fala zakończona 2026-12-24) |
 | W2 | Telefonia mobilna (backend + web) | DB-131 (numer migracji w dniu realizacji, ≥ V177; pod BE-405, 2026-12-24), BE-355, BE-356, BE-357, BE-358, BE-359 ✅, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
 | W3 | Aplikacja: fundament | MOB-004, MOB-005, MOB-006, MOB-007, BE-363, MOB-008, MOB-009 |
-| W4 | Połączenia w aplikacji | BE-414 ✅ (limit `tenants-by-email`, przed MOB-010), MOB-010, MOB-029 (heartbeat, przed MOB-011), MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
+| W4 | Połączenia w aplikacji | BE-414 ✅ (limit `tenants-by-email`, przed MOB-010), MOB-010, MOB-029 ✅ (heartbeat, przed MOB-011), MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | Akcje wychodzące | DB-127, BE-364, BE-365, BE-366, BE-367, MOB-015, MOB-016 |
 | W6 | SMS i e-mail | DB-128, BE-368, BE-369, BE-370 ✅, BE-391, FE-203, MOB-017 |
 | W7 | Stabilizacja i publikacja | BE-371, BE-372, BE-405 (twardy limit sesji mobilnej 180 dni, po DB-131), MOB-018, MOB-019, MOB-020 |
@@ -670,3 +670,4 @@ Dzwonek (pętla) i wibracja zatrzymywały się przy odebraniu, przy anulowaniu p
 - `react-native-reanimated`, `react-native-worklets`, `react-native-gesture-handler` są wyłączone z autolinkingu (expo-router 58 ściąga je tranzytywnie przez Drawer); kto doda Drawer, JS Stack lub animacje Reanimated, musi je dodać jawnie i zdjąć regułę ESLint (`mobile/README.md`).
 - **Liczby:** MOB 4/27 → 5/27 ✅ (MOB-004); następny wolny numer MOB: MOB-028.
 - **Liczby (2026-12-28, BE-358):** MOB 11/28 → 11/29 ✅ (MOB-029 ⬜); następny wolny numer MOB: MOB-030.
+- **Liczby (2026-12-28, MOB-029 ✅):** MOB 11/29 → 12/29 ✅ (17 ⬜); następny wolny numer MOB: MOB-030. Heartbeat z aplikacji (`PresenceHeartbeat`, timer 5 min wybrany przez wykonawcę); test ręczny na telefonie przeniesiony do MOB-011.

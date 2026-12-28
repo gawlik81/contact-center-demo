@@ -60,11 +60,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28) | 0 | 0 | 6 | 0 | 6 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217 ⬜ 2026-12-28) | 0 | 0 | 6 | 0 | 6 | — |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28) | 0 | 0 | 7 | 0 | 7 | — |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27) | 1 | 0 | 2 | 0 | 3 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **37** | **1** | **223** |
+| **Razem** | | **184** | **1** | **38** | **1** | **224** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -179,6 +179,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-214 – „Wyloguj” w trakcie rozmowy rozłącza klienta bez ostrzeżenia (Should Have, S) — ⬜ (założony 2026-12-27)
 - FE-216 – Panel: podsumowanie AI dostępne tylko, gdy jest treść do streszczenia (Should Have, S; po BE-440) — ⬜ (założony 2026-12-28)
 - FE-217 – Panel: „Odrzuć” zwraca telefon do kolejki, z komunikatem o wyniku (Must Have, S; po BE-443) — ⬜ (założony 2026-12-28)
+- FE-220 – Dane pluginu przy połączeniu: panel nie pokazuje `pluginDisplayData` i `pluginWarning` (Should Have, M) — ⬜ (założony 2026-12-28)
 
 **Bez epiku – Logowanie web i reset hasła**
 
@@ -9711,6 +9712,40 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` BE-443; `Blokuje` brak.
+
+---
+
+### FE-220 – Dane pluginu przy połączeniu: panel nie pokazuje `pluginDisplayData` i `pluginWarning`
+
+**Typ:** Bug (UX)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie pluginów; zatwierdzony przez właściciela 2026-12-28)
+**Blokuje:** brak; powiązane: BE-103 ✅ (dane w zdarzeniu), FE-100 ✅ (panel boczny i przyciski)
+**Epic:** Bez epiku (pluginy, EPIC-28)
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
+
+**Opis:** `CallEventEnricher` czeka na pluginy do 2 s na każdy i dokłada wynik do zdarzeń `CALL_INCOMING` i `CALL_OUTBOUND` jako `pluginDisplayData` i `pluginWarning`. We frontendzie nic nie odczytuje tych pól, więc konsultant nie widzi danych z systemu firmy ani ostrzeżenia, a dane klienta przychodzą później. Wniosek z kodu, nie sprawdzony w przeglądarce.
+
+**Kryteria akceptacji:**
+- [ ] Model zdarzenia WS zawiera oba pola; brak pól lub pusta mapa nic nie zmienia w wyglądzie
+- [ ] Dane widać podczas dzwonienia i na karcie rozmowy, z nazwą sekcji wskazującą, że pochodzą z pluginu
+- [ ] Ostrzeżenie jest wyraźnie widoczne i odczytywane przez czytnik ekranu
+- [ ] Drugie zdarzenie (z danymi) uzupełnia istniejącą kartę, nie otwiera nowej i nie dzwoni ponownie
+- [ ] Treść z pluginu jest wyświetlana jako tekst; HTML nie jest wykonywany, a odnośniki nie są tworzone automatycznie
+- [ ] Długie, zagnieżdżone i nietypowe wartości (liczby, listy, `null`) nie psują układu
+- [ ] Dane jednej rozmowy nie pokazują się przy innej; znikają po zamknięciu karty i wylogowaniu
+- [ ] Ustalone zachowanie po odświeżeniu strony (dane nie są zapisane w bazie)
+- [ ] Teksty interfejsu w czterech językach (`pl`, `en`, `de`, `uk`)
+
+**Testy:** Vitest (z danymi, bez danych, ostrzeżenie, próba HTML, dwie karty); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Nie wchodzi w zakres:** aplikacja mobilna; zapisywanie danych pluginu; panel boczny pluginu.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
 
 ---
 

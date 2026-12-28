@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-458 ⬜ 2026-12-28) | 18 | 0 | 50 | 0 | 68 | — |
-| **RAZEM** | | **324** | **2** | **133** | **3** | **462** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-462 ⬜ 2026-12-28) | 18 | 0 | 54 | 0 | 72 | — |
+| **RAZEM** | | **324** | **2** | **137** | **3** | **466** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -355,6 +355,10 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-456 | Usuwanie danych: wpis `RUNNING` na stałe po restarcie i brak blokady równoległych przebiegów (Should Have) | ⬜ Do zrobienia |
 | BE-457 | Zmiana polityki retencji nie trafia do dziennika audytu (Should Have) | ⬜ Do zrobienia |
 | BE-458 | Oddzwonienia (`scheduled_callback`) bez okresu przechowywania (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-459 | Plugin wgrany przez administratora tenanta działa bez zatwierdzenia platformy, a skan kodu ma luki (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-460 | Uprawnienia pluginu do klienta i kontaktu nie są egzekwowane (Must Have) | ⬜ Do zrobienia |
+| BE-461 | Pluginy nie dostają części zdarzeń: koniec kontaktu e-mail i `CUSTOMER_SYNC` (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-462 | Zdarzenia dla pluginów wychodzą przed zatwierdzeniem transakcji (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -19419,6 +19423,147 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Testy:** Integracyjne: wszystkie statusy, dwa tenanty, granica okresu, powiązany kontakt.
 
 **Nie wchodzi w zakres:** retencja karty klienta; kontakty w niezakończonych kampaniach.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-459 – Plugin wgrany przez administratora tenanta działa bez zatwierdzenia platformy, a skan kodu ma luki
+
+**Typ:** Bezpieczeństwo
+**Priorytet:** Must Have
+**Złożoność:** L
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie pluginów; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-098 ✅ (walidacja i skan), BE-101 ✅, BE-106 ✅ (`REVOKED`), ARCHITECTURE.md §11.3, §11.4, ADR-09, ADR-11, RT-10, RT-13, OQ-28-1
+**Epic:** Bez epiku (pluginy, EPIC-28)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Administrator dowolnego tenanta może wgrać JAR, zainstalować go i włączyć. Kod działa w procesie wspólnym dla wszystkich tenantów. ADR-11 i RT-10 zakładają ręczny przegląd przed aktywacją, ale walidacja zawsze zwraca `VALIDATED`, a `PENDING_REVIEW` nie jest nigdzie nadawany. `PluginBytecodeScanner` jest listą zabronionych wywołań i nie obejmuje m.in. `java.net`, `java.io`, `Runtime#exec`, `System#getenv` ani odwołań do metod (`invokedynamic`). `PlatformApiClassLoader` udostępnia przy tym całe JDK, więc plugin może ominąć listę dozwolonych adresów i odczytać sekrety procesu. Skala ryzyka wykracza poza opisane RT-10. Wniosek z kodu; nie sprawdzono na działającym systemie.
+
+**Do decyzji właściciela (przed implementacją):**
+1. Kto zatwierdza wersję przed pierwszym uruchomieniem: SUPER_ADMIN dla każdej wersji, podpis zaufanego dostawcy czy oba.
+2. Czy do czasu wdrożenia wyłączyć wgrywanie pluginów na produkcji.
+3. Czy dla niezaufanych dostawców potrzebna jest izolacja w osobnym procesie lub kontenerze (ścieżka z ADR-09); jeśli tak, osobne zadanie.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje właściciela zapisane przed implementacją; OQ-28-1 zamknięte w ARCHITECTURE.md
+- [ ] Kod pluginu, także inicjalizatory statyczne, nie wykonuje się przed zatwierdzeniem; sprawdzane przy wczytaniu, także w synchronizacji między instancjami i przy starcie
+- [ ] Nadpisanie treści tej samej wersji (`overwrite=true`) wymaga ponownego zatwierdzenia
+- [ ] Zatwierdzenie dotyczy konkretnej sumy kontrolnej, a decyzja (kto, kiedy) trafia do audytu
+- [ ] Skan działa na liście dozwolonych klas JDK zamiast zabronionych; obejmuje wywołania, odwołania do metod, pola, klasy nadrzędne i stałe `invokedynamic`
+- [ ] Testy odrzucają: gniazda i własnego klienta HTTP, dostęp do plików, uruchamianie procesów, zmienne środowiskowe i właściwości systemu, refleksję, kod natywny
+- [ ] `PlatformApiClassLoader` nie udostępnia klas JDK spoza ustalonej listy
+- [ ] Pluginy z `examples/plugins` nadal przechodzą walidację
+- [ ] Ustalone postępowanie z już zainstalowanymi wersjami; ponowny skan wskazuje naruszenia
+- [ ] Dokumentacja opisuje pozostałe ryzyko: skan nie jest pełną piaskownicą
+
+**Testy:** Jednostkowe skanera z małymi klasami testowymi na każdą kategorię; integracyjne cyklu wgranie, zatwierdzenie, włączenie; MockMvc ról; przegląd bezpieczeństwa.
+
+**Nie wchodzi w zakres:** przeniesienie pluginów do osobnego procesu; panel zatwierdzania (osobne zadanie FE po decyzji).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-460 – Uprawnienia pluginu do klienta i kontaktu nie są egzekwowane
+
+**Typ:** Bug (bezpieczeństwo)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie pluginów; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-101 ✅, BE-100 ✅ (wybór uprawnień), BE-374 (zapisy do zanonimizowanego kontaktu), BE-459 ⬜
+**Epic:** Bez epiku (pluginy, EPIC-28)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Manifest i instalacja mają uprawnienia `customer:read`, `customer:update`, `contact:read` i `contact:update`, a administrator wybiera ich podzbiór. `PluginContextImpl` używa przyznanej listy tylko do zbudowania klientów HTTP i SQL. `getCustomer`, `updateCustomerFields`, `getContact` i `appendContactNote` działają bez sprawdzenia, więc odmowa uprawnienia nic nie zmienia. Wniosek z kodu, nie odtworzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza lukę: instalacja bez uprawnień odczytuje klienta i dopisuje notatkę
+- [ ] Każda z czterech metod wymaga odpowiadającego jej uprawnienia; brak daje osobny wyjątek SDK i nie wykonuje zapytania do bazy
+- [ ] Odmowa jest widoczna w dzienniku wywołań, bez danych osobowych
+- [ ] Ustalone, czy odmowa liczy się do wyłącznika po 5 błędach
+- [ ] Dane przekazywane pluginowi w zdarzeniach nie obchodzą braku uprawnienia; wynik sprawdzenia w notatce
+- [ ] Istniejące instalacje, którym brakuje używanego uprawnienia, są wykryte przed wdrożeniem i opisane w instrukcji
+- [ ] Pluginy z `examples/plugins` deklarują wszystko, czego używają
+- [ ] Dokumentacja SDK podaje uprawnienie przy każdej metodzie
+
+**Testy:** Jednostkowe kontekstu dla każdej metody z uprawnieniem i bez; integracyjny instalacji z ograniczonym zestawem.
+
+**Nie wchodzi w zakres:** zmiana uprawnień istniejącej instalacji w panelu; nowe rodzaje uprawnień.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-461 – Pluginy nie dostają części zdarzeń: koniec kontaktu e-mail i `CUSTOMER_SYNC`
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie pluginów; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-104 ✅, BE-159 ✅ (zakończenie po odpowiedzi e-mail), BE-419 ⬜ (kontakt social nie ma zakończenia), BE-462 ⬜
+**Epic:** Bez epiku (pluginy, EPIC-28)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST_CONTACT_END` wysyłają tylko ścieżki telefoniczne i voicebot przez `publishPostContactEndIfTerminal`. `ContactServiceImpl#completeContactIfOpen` (e-mail po wysłaniu odpowiedzi) i zmiana statusu przez aktualizację kontaktu go nie wysyłają, więc plugin nie wie o końcu takiego kontaktu. `CUSTOMER_SYNC` można zadeklarować w manifeście, a `publishCustomerSync` nie ma żadnego wywołania, więc plugin synchronizujący klientów nigdy się nie uruchomi. Wniosek z kodu, nie odtworzony na żywo.
+
+**Do decyzji właściciela (przed implementacją):**
+1. Co uruchamia `CUSTOMER_SYNC`: utworzenie i zmiana klienta, harmonogram czy przycisk administratora. Alternatywa: usunąć punkt z SDK lub odrzucać go w manifeście, dopóki nie działa.
+
+**Kryteria akceptacji:**
+- [ ] Decyzja właściciela zapisana przed implementacją
+- [ ] Lista wszystkich miejsc kończących kontakt w notatce wykonania; każde wysyła `POST_CONTACT_END` dokładnie raz
+- [ ] Test dla każdego kanału i statusu końcowego: `COMPLETED`, `ABANDONED`, `NOT_REACHED`, `ERROR`
+- [ ] Zapis, który nic nie zmienił (kontakt już zakończony), nie wysyła zdarzenia
+- [ ] Zdarzenie zawiera `customerId`, jeśli klient jest znany; dziś zawsze jest puste
+- [ ] `CUSTOMER_SYNC` działa zgodnie z decyzją albo wgranie pluginu z tym punktem daje jasny błąd
+- [ ] Zmiana klienta wykonana przez plugin nie uruchamia go w pętli
+- [ ] ARCHITECTURE.md §11.5 i dokumentacja SDK opisują rzeczywiste zachowanie
+
+**Testy:** Jednostkowe publikacji; integracyjne zakończenia telefonu i e-maila; test braku pętli.
+
+**Nie wchodzi w zakres:** zakończenie kontaktu social (BE-419); nowe punkty rozszerzeń.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-462 – Zdarzenia dla pluginów wychodzą przed zatwierdzeniem transakcji
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie pluginów; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-104 ✅, BE-245 (podobna kolejność w synchronizacji pluginów), BE-461 ⬜
+**Epic:** Bez epiku (pluginy, EPIC-28)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ContactServiceImpl#setDisposition` i metody kończące kontakt wołają `ExtensionPointPublisher` wewnątrz `@Transactional`, a `publishToQueue` od razu wysyła wiadomość do RabbitMQ. Konsument może wywołać plugin przed zatwierdzeniem transakcji, więc `getContact` zwróci stary stan. Przy wycofaniu transakcji plugin dostaje zdarzenie o zmianie, której nie ma, i może ją zapisać w systemie firmy. Wniosek z kodu, nie odtworzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza oba przypadki: odczyt przed zatwierdzeniem i wycofaną transakcję
+- [ ] Zdarzenie wychodzi dopiero po zatwierdzeniu; przy wycofaniu nie wychodzi wcale
+- [ ] Poza transakcją zdarzenie wychodzi od razu
+- [ ] Działa także dla metod z `REQUIRES_NEW` i dla transakcji zagnieżdżonych w wywołującym
+- [ ] Błąd RabbitMQ po zatwierdzeniu nie zmienia wyniku żądania; utrata zdarzenia jest widoczna w metryce lub logu
+- [ ] `TenantContext` i treść zdarzenia są ustalone przed zatwierdzeniem, a nie czytane po nim
+- [ ] Notatka pluginu nie nadpisuje notatki konsultanta zapisanej w tej samej chwili; wynik sprawdzenia w notatce wykonania
+
+**Testy:** Integracyjne z prawdziwą transakcją: zatwierdzenie, wycofanie, awaria brokera.
+
+**Nie wchodzi w zakres:** gwarancja dostarczenia przy awarii brokera (outbox); pozostałe zdarzenia domenowe.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

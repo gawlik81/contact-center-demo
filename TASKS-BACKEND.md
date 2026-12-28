@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-440 ⬜ 2026-12-28) | 18 | 0 | 32 | 0 | 50 | — |
-| **RAZEM** | | **322** | **2** | **117** | **3** | **444** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-442 ⬜ 2026-12-28) | 18 | 0 | 34 | 0 | 52 | — |
+| **RAZEM** | | **322** | **2** | **119** | **3** | **446** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -337,6 +337,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-438 | Pliki nagrań zostają w S3 po okresie retencji (Must Have) | ⬜ Do zrobienia |
 | BE-439 | `TWILIO_RECORDING_ENABLED=false` nie wyłącza nagrywania połączeń z IVR (Should Have) | ⬜ Do zrobienia |
 | BE-440 | Podsumowanie AI generowane bez treści rozmowy (Should Have; para z FE-216) | ⬜ Do zrobienia |
+| BE-441 | Dane klienta z pamięci Redis trafiają do innego tenanta (klucz po samym numerze telefonu) (Must Have) | ⬜ Do zrobienia |
+| BE-442 | Status i raport błędów importu nie sprawdzają tenanta (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -18747,3 +18749,78 @@ Wniosek z kodu; ustawień retencji na kontach dostawców nie sprawdzano.
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` FE-216.
+
+---
+
+### BE-441 – Dane klienta z pamięci Redis trafiają do innego tenanta (klucz po samym numerze telefonu)
+
+**Typ:** Bug / Bezpieczeństwo (izolacja tenantów, RODO)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie izolacji tenantów; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-129 ✅ (czyszczenie wpisu przy anonimizacji odłożone jako Could), EPIC-31 (RLS nie chroni przed tym błędem, bo dane pochodzą z Redis)
+**Epic:** Bez epiku (kontrola dostępu)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `CliLookupServiceImpl#buildCacheKey` buduje klucz `cache:customer:phone:{phone}` bez tenanta, a `lookupCustomer(phone, tenantId)` zwraca trafienie bez sprawdzenia, czyj to wpis (TTL 5 min). Wnioski z kodu, nie odtworzone na żywo. Gdy dwa tenanty mają kontakt z tym samym numerem w ciągu 5 minut:
+- drugi dostaje `customerId`, imię, nazwisko i ostatnie kontakty klienta pierwszego tenanta;
+- gdy pierwszy nie zna numeru, zapisany znacznik „nieznany” ukrywa klienta, którego drugi ma w bazie.
+
+Użycia: `CallEventEnricher#onCallEvent` (zdarzenia z przypisanym agentem, w tym wychodzące z kampanii; `customerId` trafia do panelu i do pluginów w `PRE_CONTACT_CONNECT`), transfer z konsultacją w `TwilioTelephonyAdapter`, `MockTelephonyAdapter`.
+
+**Drugi błąd w tym samym miejscu:** `invalidateCacheForCustomer` nie ma żadnego wywołania, a `invalidateCacheForPhone` woła tylko `MockTelephonyAdapter`. Po edycji lub anonimizacji klienta stare dane są widoczne do 5 minut.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza wyciek na obecnym kodzie: dwóch tenantów, ten sam numer, oba kierunki (znany → obcy klient, nieznany → ukryty klient)
+- [ ] Klucz zawiera tenanta (np. `cache:customer:phone:{tenantId}:{phone}`); brak tenanta to błąd, a nie wspólny wpis
+- [ ] Obie metody czyszczenia przyjmują tenanta i nie ruszają wpisów innych tenantów
+- [ ] Wpis jest usuwany po zatwierdzeniu transakcji przy utworzeniu, edycji, usunięciu, imporcie i anonimizacji klienta; przy zmianie numeru czyszczone są stary i nowy numer
+- [ ] Numery do wyczyszczenia przy anonimizacji są zebrane przed wymazaniem danych
+- [ ] Odczyt równoległy ze zmianą nie przywraca starych danych na stałe (najwyżej do końca TTL); awaria Redis nadal nie przerywa połączenia ani zapisu klienta
+- [ ] Wpisy w starym formacie nie są czytane po wdrożeniu
+- [ ] Przegląd pozostałych kluczy Redis i pamięci lokalnych: każdy zawiera tenanta albo globalnie unikalny identyfikator; wynik w notatce wykonania
+- [ ] Opis klucza w dokumentacji i komentarzach zgodny z kodem
+
+**Testy:** Jednostkowe `CliLookupServiceTest`, `RedisCacheGoldenJsonTest`; integracyjny z prawdziwym Redis i dwoma tenantami, z edycją i anonimizacją klienta.
+
+**Nie wchodzi w zakres:** zmiana czasu życia wpisu; ustalenie, czy wyciek wystąpił wcześniej (wpisy wygasają po 5 minutach).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-442 – Status i raport błędów importu nie sprawdzają tenanta
+
+**Typ:** Bezpieczeństwo (kontrola dostępu, RODO)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie izolacji tenantów; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-315 ✅, BE-441 ⬜
+**Epic:** Bez epiku (kontrola dostępu)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Stan importu leży w Redis pod kluczem z samym `jobId` i jest zwracany bez sprawdzenia tenanta. Wnioski z kodu, nie odtworzone na żywo:
+- `GET /api/customers/import/{jobId}` i `/{jobId}/errors`: brak jakiejkolwiek kontroli; raport CSV zawiera oryginalne wiersze pliku, czyli dane osobowe klientów;
+- `GET /api/campaigns/{id}/import-status/{jobId}`: sprawdzana jest zgodność kampanii z zadaniem, ale nie tenant.
+
+Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość losowego UUID, więc prawdopodobieństwo jest małe.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza dostęp z innego tenanta na obecnym kodzie (trzy endpointy)
+- [ ] Tenant jest zapisany w stanie zadania i porównywany przy odczycie statusu i raportu; obcy tenant dostaje 404, jak przy nieistniejącym zadaniu
+- [ ] Reguła działa w serwisie, a nie tylko w kontrolerze
+- [ ] Zadanie bez zapisanego tenanta (sprzed wdrożenia) jest traktowane jak nieistniejące
+- [ ] Próba dostępu trafia do logu WARN bez danych z pliku
+- [ ] Odpowiedzi dla właściciela zadania bez zmian
+
+**Testy:** MockMvc i integracyjny: własny i obcy tenant, zadanie w toku, zakończone, z raportem i bez, stary format.
+
+**Nie wchodzi w zakres:** czas przechowywania raportu; ograniczenie dostępu do osoby, która uruchomiła import.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.

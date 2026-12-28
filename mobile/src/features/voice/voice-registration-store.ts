@@ -49,7 +49,8 @@ export type VoiceProblem =
   | 'unavailable'
   /**
    * 403 `MOBILE_DEVICE_NOT_ACTIVE` / `MOBILE_DEVICE_SESSION_MISMATCH` again and again, also after
-   * registering the device anew ({@link DEVICE_REFUSED_LIMIT} attempts): stopped (N1).
+   * registering the device anew ({@link DEVICE_REFUSED_LIMIT} attempts; for the heartbeat too,
+   * MOB-029): stopped (N1).
    */
   | 'deviceRefused'
   /** Anything else: the agent retries by hand. */
@@ -203,6 +204,10 @@ type Reason = 'start' | 'foreground' | 'retry' | 'renew' | 'manual' | 'noDevice'
  *   the foreground and after the agent took the calls on this phone (`takeCalls`, F2), when the
  *   phone is ready for calls ({@link isReadyForCalls}), only from OFFLINE and not after the agent
  *   chose OFFLINE by hand (an OFFLINE set by the server does not count).
+ * - The presence heartbeat (MOB-029, `PresenceHeartbeat`) asks here whether the device is
+ *   registered and, after 403 `MOBILE_DEVICE_NOT_ACTIVE`, for a new registration
+ *   ({@link registerDeviceAgain}); a second refusal takes this store's error path, and
+ *   {@link DEVICE_REFUSED_LIMIT} of them in a row stop it (`deviceRefused`).
  *
  * Nothing here is logged; the Voice token lives only in VoiceSession (memory).
  */
@@ -242,6 +247,12 @@ export class VoiceRegistrationStore {
   private statusReadsAtEntry = 0;
   /** Attempts in a row refused with NOT_ACTIVE / SESSION_MISMATCH (N1). */
   private deviceRefusals = 0;
+  /**
+   * Heartbeats refused with NOT_ACTIVE right after a new registration, in a row (MOB-029). Reset
+   * only by an accepted heartbeat (a `PUT` the server accepts proves nothing here), by the agent's
+   * "try again" and by a new session; at {@link DEVICE_REFUSED_LIMIT} the store stops (N1).
+   */
+  private heartbeatRefusals = 0;
   private readonly previousSessionWaitMs: number;
   /** A permission request is on screen (a second tap must not open the dialogs again). */
   private asking = false;
@@ -250,6 +261,8 @@ export class VoiceRegistrationStore {
   private lastDevicePutAt: number | null = null;
   /** The attempt in progress still has a device `PUT` ahead of it or in flight (F1). */
   private devicePutPending = false;
+  /** The device `PUT` in flight, if any (the heartbeat's new registration joins it, MOB-029). */
+  private devicePut: Promise<void> | null = null;
   /** Permission requests in progress: their system dialogs send the app to the background. */
   private permissionRequests = 0;
   /** The app went to the background while our own permission dialogs were on screen (F1). */
@@ -335,9 +348,11 @@ export class VoiceRegistrationStore {
     this.deviceRegistered = false;
     this.lastDevicePutAt = null;
     this.devicePutPending = false;
+    this.devicePut = null;
     this.backgroundForPermissions = false;
     this.retryAttempt = 0;
     this.deviceRefusals = 0;
+    this.heartbeatRefusals = 0;
     this.cancelTimers();
     this.cancelEntry();
     this.entryUntil = null;
@@ -349,6 +364,7 @@ export class VoiceRegistrationStore {
     if (this.userId === null || this.running) return;
     this.retryAttempt = 0;
     this.deviceRefusals = 0;
+    this.heartbeatRefusals = 0;
     this.register('manual');
   }
 
@@ -424,6 +440,88 @@ export class VoiceRegistrationStore {
     } finally {
       this.permissionRequests--;
     }
+  }
+
+  /** The device is registered on the server in this session (heartbeat condition, MOB-029). */
+  isDeviceRegistered(): boolean {
+    return (
+      this.userId !== null && this.deviceRegistered && this.heartbeatRefusals < DEVICE_REFUSED_LIMIT
+    );
+  }
+
+  /**
+   * MOB-029: the heartbeat found no active device (403 `MOBILE_DEVICE_NOT_ACTIVE`, revoked or not
+   * registered): the device is registered again (`PUT`), joining a `PUT` already in flight. True
+   * when the server accepted it. A failure of its own `PUT` takes the registration's error path
+   * (MOB-010: session errors, stops, backoff); nothing is retried here.
+   */
+  async registerDeviceAgain(): Promise<boolean> {
+    if (this.userId === null) return false;
+    const generation = this.generation;
+    // The server says it is gone: the next attempt must not skip the PUT either.
+    this.deviceRegistered = false;
+    const inFlight = this.devicePut;
+    if (inFlight) {
+      // The attempt that sent it handles its own failure.
+      const accepted = await inFlight.then(
+        () => true,
+        () => false,
+      );
+      return accepted && generation === this.generation && this.deviceRegistered;
+    }
+    try {
+      const id = await this.options.installationId.get();
+      this.check(generation);
+      await this.putDevice(id, generation, { value: false });
+    } catch (error) {
+      // A running attempt finishes on its own; it registers the device (no skip any more).
+      if (!(error instanceof Stop) && generation === this.generation && !this.running) {
+        this.fail(error, this.snapshot.registration === 'registered');
+      }
+      return false;
+    }
+    // A revoked device also moved the channel to WEB: show the server's answer.
+    void this.refreshEndpoint();
+    return true;
+  }
+
+  /**
+   * MOB-029: the heartbeat is refused again right after the new registration. MOB-010's path: a
+   * later attempt with backoff that registers the device again, and on the next return to the
+   * foreground a `PUT` at once (the F1 debounce does not apply). After
+   * {@link DEVICE_REFUSED_LIMIT} such refusals in a row: stopped (`deviceRefused`), no loop.
+   * `fail()` keeps counting its own `deviceRefusals` (refused attempts of the registration, reset
+   * by any successful attempt) independently of `heartbeatRefusals` here.
+   */
+  heartbeatRefused(error: unknown): void {
+    if (this.userId === null) return;
+    this.deviceRegistered = false;
+    this.lastDevicePutAt = null;
+    if (++this.heartbeatRefusals >= DEVICE_REFUSED_LIMIT) {
+      this.stopRefused();
+      return;
+    }
+    if (!this.running) this.fail(error, this.snapshot.registration === 'registered');
+  }
+
+  /** MOB-029: an accepted heartbeat (204) ends a run of refusals. */
+  heartbeatAccepted(): void {
+    this.heartbeatRefusals = 0;
+  }
+
+  /**
+   * N1 stop: nothing more is tried until the agent's "try again" or a new session; neither the
+   * retry nor the token renewal (`retry()` fetches a new token: the registration is not
+   * `registered` then, so its attempt schedules the renewal again).
+   */
+  private stopRefused(): void {
+    this.cancelTimers();
+    this.set({
+      ...this.snapshot,
+      registration: 'blocked',
+      problem: 'deviceRefused',
+      retryAt: null,
+    });
   }
 
   openSettings(): void {
@@ -537,7 +635,7 @@ export class VoiceRegistrationStore {
       const sessionRetried = { value: false };
       if (!skipDevice) {
         try {
-          await this.registerDeviceOnServer(id, generation, sessionRetried);
+          await this.putDevice(id, generation, sessionRetried);
         } finally {
           if (generation === this.generation) this.devicePutPending = false;
         }
@@ -556,6 +654,11 @@ export class VoiceRegistrationStore {
       }
       this.retryAttempt = 0;
       this.deviceRefusals = 0;
+      // The heartbeat stop came while this attempt ran: it stays (MOB-029).
+      if (this.heartbeatRefusals >= DEVICE_REFUSED_LIMIT) {
+        this.stopRefused();
+        return;
+      }
       this.set({ ...this.snapshot, registration: 'registered', problem: null, retryAt: null });
       await this.refreshEndpoint();
     } catch (error) {
@@ -563,6 +666,21 @@ export class VoiceRegistrationStore {
       if (error instanceof Stop || generation !== this.generation) return;
       this.fail(error, renewing);
     }
+  }
+
+  /** {@link registerDeviceOnServer}, kept as the `PUT` in flight while it runs (MOB-029). */
+  private putDevice(
+    id: string,
+    generation: number,
+    sessionRetried: { value: boolean },
+  ): Promise<void> {
+    const put = this.registerDeviceOnServer(id, generation, sessionRetried);
+    this.devicePut = put;
+    const done = () => {
+      if (this.devicePut === put) this.devicePut = null;
+    };
+    put.then(done, done);
+    return put;
   }
 
   private async registerDeviceOnServer(
@@ -612,7 +730,7 @@ export class VoiceRegistrationStore {
         ) {
           // BE-352: register the device again in THIS session, then retry once.
           registeredAgain = true;
-          await this.registerDeviceOnServer(id, generation, sessionRetried);
+          await this.putDevice(id, generation, sessionRetried);
           continue;
         }
         if (isHttpError(error, 422)) {

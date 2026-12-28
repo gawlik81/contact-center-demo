@@ -8,11 +8,11 @@ import type {
 } from '@/shared/models';
 
 /**
- * Device, voice channel and mobile Voice token calls (BE-350, BE-352, BE-353). Signed-in callers
- * use `session.client`; the sign-out hook passes the anonymous client and the still valid access
- * token itself (`bearer`), because the session is already over locally by then. The installation
- * id is a random UUID (not personal data); nothing here is logged, and the Voice token of the
- * answer is a secret (memory only, never logged).
+ * Device, voice channel, presence and mobile Voice token calls (BE-350, BE-352, BE-353, BE-358).
+ * Signed-in callers use `session.client`; the sign-out hook passes the anonymous client and the
+ * still valid access token itself (`bearer`), because the session is already over locally by
+ * then. The installation id is a random UUID (not personal data); nothing here is logged, and
+ * the Voice token of the answer is a secret (memory only, never logged).
  */
 
 type Extra = Pick<RequestOptions, 'headers' | 'auth' | 'timeoutMs'>;
@@ -36,6 +36,15 @@ export function registerDevice(
   request: RegisterMobileDeviceRequest,
 ) {
   return client.put<MobileDeviceResponse>(devicePath(installationId), request);
+}
+
+/**
+ * `POST /api/agent/me/mobile-devices/{installationId}/heartbeat` (BE-358): the app is alive (204;
+ * the server writes `last_seen_at` at most once per 60 s, so a call is cheap). 403
+ * `MOBILE_DEVICE_NOT_ACTIVE`: no active own device for this installation (register it again).
+ */
+export function sendHeartbeat(client: HttpClient, installationId: string) {
+  return client.post<void>(`${devicePath(installationId)}/heartbeat`);
 }
 
 /** `DELETE` of the own device: 204 also when there is none; switches the channel to WEB. */

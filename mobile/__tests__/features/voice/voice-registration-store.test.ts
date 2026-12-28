@@ -1,4 +1,5 @@
 import type { CallPermissions, CallPermissionsPort } from '@/features/voice/call-permissions';
+import { PresenceHeartbeat } from '@/features/voice/presence-heartbeat';
 import {
   DEVICE_REFUSED_LIMIT,
   VoiceRegistrationStore,
@@ -9,7 +10,7 @@ import { HttpError, NetworkError, createHttpClient } from '@/services/api';
 import type { SessionState } from '@/services/auth/session-manager';
 import type { AgentStatus, WsEvent } from '@/shared/models';
 
-import { FakeServer, networkDown, ok, problem } from '../../support/fake-server';
+import { FakeServer, networkDown, noContent, ok, problem } from '../../support/fake-server';
 
 const BASE = 'http://localhost:8080';
 const ID = '0b6f6c2e-4f1e-4b8e-9d0a-0000000000aa';
@@ -17,6 +18,7 @@ const DEVICE_PUT = `PUT /api/agent/me/mobile-devices/${ID}`;
 const TOKEN = 'POST /api/telephony/voice-token/mobile';
 const ENDPOINT_GET = 'GET /api/agent/me/voice-endpoint';
 const ENDPOINT_PUT = 'PUT /api/agent/me/voice-endpoint';
+const HEARTBEAT = `POST /api/agent/me/mobile-devices/${ID}/heartbeat`;
 const NOW = 1_800_000_000_000;
 const DEVICE = {
   platform: 'ANDROID' as const,
@@ -852,4 +854,217 @@ it('no network answer for the device PUT keeps it retrying, and the network retu
   for (const listener of networkListeners) listener(true);
   await flush();
   expect(snapshot().registration).toBe('registered');
+});
+
+describe('presence heartbeat with the registration (MOB-029)', () => {
+  const NOT_ACTIVE = problem(403, { code: 'MOBILE_DEVICE_NOT_ACTIVE' });
+  let heartbeat: PresenceHeartbeat;
+
+  const returnToApp = async () => {
+    now += 2_000; // within 30 s of the last accepted PUT: the return itself sends none (F1)
+    await foreground('background');
+    await foreground('active');
+  };
+  const timerOf = (ms: number) => pendingTimers().find((t) => t.ms === ms);
+  /** The renewal of the first token: 5 min before its end (TTL 3600 s - 30 s). */
+  const RENEW_MS = (3600 - 30) * 1000 - 5 * 60_000;
+
+  beforeEach(() => {
+    server.on(HEARTBEAT, noContent());
+    const client = createHttpClient({ baseUrl: BASE, fetch: server.fetch });
+    heartbeat = new PresenceHeartbeat({
+      http: () => client,
+      session,
+      installationId: { get: async () => ID },
+      device: store,
+      appState: {
+        current: () => 'active',
+        subscribe: (listener) => {
+          appListeners.add(listener);
+          return () => void appListeners.delete(listener);
+        },
+      },
+      intervalMs: null,
+      now: () => now,
+    });
+    heartbeat.start();
+  });
+
+  afterEach(() => heartbeat.stop());
+
+  it('the device counts as registered only after the PUT of this session', async () => {
+    expect(store.isDeviceRegistered()).toBe(false);
+    await returnToApp();
+    expect(server.calls(HEARTBEAT)).toHaveLength(0);
+
+    await setSession(SIGNED_IN);
+    expect(store.isDeviceRegistered()).toBe(true);
+    await returnToApp();
+    expect(server.calls(HEARTBEAT)).toHaveLength(1);
+
+    await setSession({ kind: 'signedOut', notice: 'signedOut' });
+    expect(store.isDeviceRegistered()).toBe(false);
+    await returnToApp();
+    expect(server.calls(HEARTBEAT)).toHaveLength(1);
+  });
+
+  it('403 NOT_ACTIVE: PUT of the device again, one more heartbeat, the channel read again', async () => {
+    await setSession(SIGNED_IN);
+    const reads = server.calls(ENDPOINT_GET).length;
+    server.once(HEARTBEAT, NOT_ACTIVE);
+    await returnToApp();
+    expect(server.calls(DEVICE_PUT)).toHaveLength(2);
+    expect(server.calls(HEARTBEAT)).toHaveLength(2);
+    // The return reads it once; the new registration once more (a revocation moved it to WEB).
+    expect(server.calls(ENDPOINT_GET).length).toBeGreaterThanOrEqual(reads + 2);
+    expect(snapshot().registration).toBe('registered');
+    expect(store.isDeviceRegistered()).toBe(true);
+  });
+
+  it('joins the PUT of the return in flight instead of sending a second one', async () => {
+    await setSession(SIGNED_IN);
+    let answer: (response: Response) => void = () => undefined;
+    server.once(DEVICE_PUT, () => new Promise<Response>((resolve) => (answer = resolve)));
+    server.once(HEARTBEAT, NOT_ACTIVE);
+    now += 31_000; // past the F1 debounce: the return registers the device itself
+    await foreground('background');
+    await foreground('active');
+    expect(server.calls(DEVICE_PUT)).toHaveLength(2);
+    expect(server.calls(HEARTBEAT)).toHaveLength(1);
+
+    answer(ok({})());
+    await flush();
+    expect(server.calls(DEVICE_PUT)).toHaveLength(2);
+    expect(server.calls(HEARTBEAT)).toHaveLength(2);
+  });
+
+  it('refused again: MOB-010 path (a later attempt with backoff registers again), no loop', async () => {
+    await setSession(SIGNED_IN);
+    server.once(HEARTBEAT, NOT_ACTIVE).once(HEARTBEAT, NOT_ACTIVE);
+    await returnToApp();
+    expect(server.calls(DEVICE_PUT)).toHaveLength(2);
+    expect(server.calls(HEARTBEAT)).toHaveLength(2);
+    // The phone stays registered for Voice (the binding outlives it); a retry is scheduled.
+    expect(snapshot().registration).toBe('registered');
+    expect(store.isDeviceRegistered()).toBe(false);
+    const retry = timerOf(2_000);
+    expect(retry).toBeDefined();
+
+    retry!.cancelled = true;
+    retry!.callback();
+    await flush();
+    // The retry registers the device (no skip after the refusal); no heartbeat of its own.
+    expect(server.calls(DEVICE_PUT)).toHaveLength(3);
+    expect(server.calls(HEARTBEAT)).toHaveLength(2);
+    expect(store.isDeviceRegistered()).toBe(true);
+    expect(timerOf(2_000)).toBeUndefined();
+  });
+
+  it('after a refusal the next return registers at once (no F1 debounce), then heartbeats', async () => {
+    await setSession(SIGNED_IN);
+    server.once(HEARTBEAT, NOT_ACTIVE).once(HEARTBEAT, NOT_ACTIVE);
+    await returnToApp();
+    expect(server.calls(HEARTBEAT)).toHaveLength(2);
+    expect(server.calls(DEVICE_PUT)).toHaveLength(2);
+
+    // Within 30 s of the heartbeat's PUT: the return still registers the device (its PUT
+    // refreshes last_seen too); the device is not registered yet when the heartbeat looks.
+    await returnToApp();
+    expect(server.calls(DEVICE_PUT)).toHaveLength(3);
+    expect(server.calls(HEARTBEAT)).toHaveLength(2);
+    expect(store.isDeviceRegistered()).toBe(true);
+    await returnToApp();
+    expect(server.calls(HEARTBEAT)).toHaveLength(3);
+    // Back to F1: an accepted PUT just now, so this return sent none.
+    expect(server.calls(DEVICE_PUT)).toHaveLength(3);
+  });
+
+  /** Returns until the device is registered again, then one that sends the heartbeats. */
+  const refusalCycle = async () => {
+    for (let i = 0; i < 3 && !store.isDeviceRegistered(); i += 1) await returnToApp();
+    await returnToApp();
+  };
+
+  it(`${DEVICE_REFUSED_LIMIT} refusals in a row, each after an accepted PUT: stopped (N1), no more PUTs`, async () => {
+    await setSession(SIGNED_IN);
+    // Every heartbeat refused (a standing `on` would queue behind the 204 of beforeEach).
+    for (let i = 0; i < 4 * DEVICE_REFUSED_LIMIT; i += 1) server.once(HEARTBEAT, NOT_ACTIVE);
+    await returnToApp();
+    for (let i = 1; i < DEVICE_REFUSED_LIMIT; i += 1) {
+      expect(snapshot().registration).not.toBe('blocked');
+      await refusalCycle();
+    }
+    expect(server.calls(HEARTBEAT)).toHaveLength(2 * DEVICE_REFUSED_LIMIT);
+    expect(snapshot()).toMatchObject({ registration: 'blocked', problem: 'deviceRefused' });
+    expect(store.isDeviceRegistered()).toBe(false);
+    expect(timerOf(2_000) ?? timerOf(5_000) ?? timerOf(15_000)).toBeUndefined();
+
+    const puts = server.calls(DEVICE_PUT).length;
+    for (let i = 0; i < 3; i += 1) {
+      now += 31_000;
+      await foreground('background');
+      await foreground('active');
+    }
+    expect(server.calls(DEVICE_PUT)).toHaveLength(puts);
+    expect(server.calls(HEARTBEAT)).toHaveLength(2 * DEVICE_REFUSED_LIMIT);
+
+    // "Try again" starts over (a new run of refusals), with a new token and its renewal.
+    const tokens = server.calls(TOKEN).length;
+    store.retry();
+    await flush();
+    expect(snapshot().registration).toBe('registered');
+    expect(store.isDeviceRegistered()).toBe(true);
+    expect(server.calls(TOKEN)).toHaveLength(tokens + 1);
+    expect(timerOf(RENEW_MS)).toBeDefined();
+  });
+
+  it('the stop also cancels the token renewal: past its time no PUT and no token', async () => {
+    await setSession(SIGNED_IN);
+    expect(timerOf(RENEW_MS)).toBeDefined();
+    for (let i = 0; i < 4 * DEVICE_REFUSED_LIMIT; i += 1) server.once(HEARTBEAT, NOT_ACTIVE);
+    await returnToApp();
+    for (let i = 1; i < DEVICE_REFUSED_LIMIT; i += 1) await refusalCycle();
+    expect(snapshot()).toMatchObject({ registration: 'blocked', problem: 'deviceRefused' });
+
+    const puts = server.calls(DEVICE_PUT).length;
+    const tokens = server.calls(TOKEN).length;
+    expect(pendingTimers()).toEqual([]);
+    now += RENEW_MS + 60_000;
+    await fireTimers();
+    expect(server.calls(DEVICE_PUT)).toHaveLength(puts);
+    expect(server.calls(TOKEN)).toHaveLength(tokens);
+    expect(snapshot().registration).toBe('blocked');
+  });
+
+  it('an accepted heartbeat ends the run: the count starts again', async () => {
+    await setSession(SIGNED_IN);
+    for (let i = 1; i < DEVICE_REFUSED_LIMIT; i += 1) {
+      server.once(HEARTBEAT, NOT_ACTIVE).once(HEARTBEAT, NOT_ACTIVE);
+      await refusalCycle();
+    }
+    // A 204 now (the standing answer), then refusals again: not stopped after one more.
+    await refusalCycle();
+    server.once(HEARTBEAT, NOT_ACTIVE).once(HEARTBEAT, NOT_ACTIVE);
+    await refusalCycle();
+    expect(snapshot().registration).not.toBe('blocked');
+  });
+
+  it('403 MOBILE_APP_DISABLED at the new PUT: stopped with its problem, no second heartbeat', async () => {
+    await setSession(SIGNED_IN);
+    server.once(HEARTBEAT, NOT_ACTIVE);
+    server.once(DEVICE_PUT, problem(403, { code: 'MOBILE_APP_DISABLED' }));
+    await returnToApp();
+    expect(server.calls(HEARTBEAT)).toHaveLength(1);
+    expect(snapshot()).toMatchObject({ registration: 'blocked', problem: 'appDisabled' });
+  });
+
+  it('no network for the new PUT: backoff of the registration, the heartbeat is not retried', async () => {
+    await setSession(SIGNED_IN);
+    server.once(HEARTBEAT, NOT_ACTIVE);
+    server.once(DEVICE_PUT, networkDown());
+    await returnToApp();
+    expect(server.calls(HEARTBEAT)).toHaveLength(1);
+    expect(timerOf(2_000)).toBeDefined();
+    expect(store.isDeviceRegistered()).toBe(false);
+  });
 });

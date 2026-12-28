@@ -10789,3 +10789,79 @@ _None identified._
 
 ### Summary
 4/5 - wszystkie trzy blokery z pierwszego przegladu zamkniete, wyscig stabilny, nowy endpoint dla ADMIN bez obejscia autoryzacji; zostaje jedna rekomendowana kontrola kontaktu przed nieodwracalnym BREAK i test autoryzacji przez prawdziwy lancuch filtrow; gotowe do pelnego verify po tych dwoch punktach (lub swiadomym odlozeniu).
+
+## Review: BE-358 — 2026-12-28
+
+Zakres: obecnosc i routing agenta mobilnego (sweeper, `AgentChannelEligibility`, heartbeat, PATCH `mobile-presence-max-silence`, migracja V175, test Origin, DEPLOYMENT.md). Uruchomione celowane testy (MobilePresenceIntegrationTest, AgentPresenceSweeperMobileTest, AgentChannelEligibilityTest, RoutingPassVoiceLoadQueryCountTest, TenantPresenceMaxSilenceSecurityMvcTest, AgentMobileDeviceControllerMvcTest, SchedulerLockCoverageTest, Be358PresenceMaxSilenceMigrationTest, WebSocketOriginHandshakeE2ETest, FullApplicationContextStartupTest, PublicPathsSecurityConsistencyMvcTest i inne): zielone.
+
+### 🐛 Bugs / Critical Issues
+_Brak blokerow._ Obecnosc dla kombinacji (sam web, sam telefon, oba, telefon stary, urzadzenie odwolane, dwa urzadzenia) jest poprawna w `findMobileAgentStates` (jedno aktywne urzadzenie na agenta dzieki `uq_amd_one_active_per_user`; zywosc = `revoked_at IS NULL` + zywa rodzina refresh + AGENT aktywny + `mobile_app_enabled`; token Voice nie ma znaczenia).
+
+### ⚠️ Security Concerns
+- **AgentMobileDeviceController heartbeat** — autoryzacja poprawna: `@PreAuthorize AGENT`, `userId`/`tenantId` z `TenantContext`, UPDATE po `(tenant_id, user_id, installation_id)`, wiec agent nie dotknie cudzego urzadzenia; cudzy/nieaktywny installationId = 403 `MOBILE_DEVICE_NOT_ACTIVE` (brak enumeracji ponad to). OK.
+- Brak sekretow w diffie (grep po password/secret/token: tylko `UsernamePasswordAuthenticationToken("u","p")` w testach MVC).
+- PATCH `mobile-presence-max-silence`: regula w `SecurityConfig` przed `/api/tenants/**` + `@PreAuthorize` + `assertSameTenantUnlessSuperAdmin` + `@Audited`; test filtrow-on. OK.
+
+### 🏗️ Architecture / Pattern Violations
+- **AgentPresenceSweeper.java (doSweep, `tenantMobile == null -> continue`)** [Should] Blad odczytu urzadzen dla tenanta pomija WSZYSTKICH jego agentow, takze czysto webowych, a kryterium mowi „karencje agentow web bez zmian”. Przy awarii DB i tak wszystko stoi, ale np. blad pojedynczego zapytania (timeout) wstrzymuje WS_DISCONNECT sweep calego tenanta. Lepiej: przy bledzie pomijac tylko agentow, ktorych `voice_endpoint=MOBILE` (kandydat mogl by to niesc), albo traktowac blad jako „brak stanu mobilnego” dla agentow bez zywej sesji WS tylko jesli `voice_endpoint` jest znany. Minimum: metryka/WARN licznikowy, zeby wielokrotne pominiecia byly widoczne.
+- **AgentChannelEligibility.ineligibleAmong (fail-open)** [ocena] Fail-open jest wlasciwy dla PHONE (siatka bezpieczenstwa `NO_DIAL_TARGET`/409 + monitor ~45 s) ale slaby dla EMAIL/SOCIAL: tam nie ma zadnej siatki, wiec przy bledzie odczytu agent MOBILE dostanie e-mail, ktorego nie zobaczy (aplikacja tylko glos) i kontakt zostanie w ASSIGNED do timeoutu monitora. Fail-closed „wszyscy” nie jest potrzebny; rozsadne: dla EMAIL/SOCIAL przy bledzie zwrocic pusty zbior kandydatow (odroczyc przydzial do nastepnego przebiegu), dla PHONE zostawic fail-open. Awaria DB zatrzyma routing i tak (assign = zapis do DB), wiec koszt fail-closed jest pomijalny. Rekomendacja: Should.
+- **RoutingServiceImpl.onDirectAgentAssignment** [Should, nie must-fix] Omija silnik i nie jest filtrowany, ale to transfer PHONE do agenta wybranego przez czlowieka, klient juz jest w konferencji; ewentualny agent MOBILE bez zywego urzadzenia i tak dostanie `NO_DIAL_TARGET` w nodze. Nie dotyczy EMAIL/SOCIAL (transfer = glos). Prawdziwa luka jest wczesniej: lista/walidacja celu transferu nie sprawdza `reachable()`; przekazac do BE-433/BE-360 i dopisac do ticketu (analogicznie wybor agenta w dialerze kampanii, jesli nie idzie przez `RoutingEngine`).
+- **AgentPresenceSweeper.sweepAgent (cause)** [Nit] `mobile != null && status != BUSY` daje `MOBILE_SILENCE` rowniez gdy urzadzenie jest odwolane (`liveDevice=false`, agent MOBILE bez urzadzenia). Powod metryki jest wtedy mylacy; rozroznic `MOBILE_SILENCE` (live, nie fresh) od `MOBILE_NO_DEVICE` albo uzyc WS_DISCONNECT/NO_PRESENCE.
+
+### 🔧 Improvements & Suggestions
+- **Wyscig sweeper vs heartbeat** [Should/Low] Stan mobilny jest czytany przed petla, a `markOfflineOnPresenceTimeout` wykonuje sie pozniej; heartbeat, ktory wpadnie miedzy odczyt a przelaczenie (agent byl >limit cichy i wraca dokladnie teraz), zostawi agenta OFFLINE przy swiezym urzadzeniu. Okno rzedu ms, skutek lagodny (aplikacja po powrocie i tak ustawia status), ale tani lek: tuz przed `markOffline` dla agenta z `mobile != null` powtorzyc `findMobileAgentStates` dla jednego usera (lub warunek w SQL przelaczenia). Dodac test wyscigu lub swiadomie udokumentowac.
+- **Heartbeat nie przywraca statusu** [Nit/doc] Po `OFFLINE` z powodu ciszy heartbeat zwraca 204 i nie zmienia statusu; MOB-011 musi ustawic status jawnie. Opisac w OpenAPI.
+- **AgentVoiceAddressResolver (tylko zywosc, bez swiezosci)** [Nit/doc] Spojnosc akceptowalna: routing i sweeper wykluczaja urzadzenie ciche ponad limit, resolver w czasie dzwonienia tylko potwierdza zywosc, wiec ewentualne wybudzenie pushem urzadzenia wlasnie przekraczajacego limit jest pozadane. Warto dopisac to jednym zdaniem w javadoc resolvera, zeby nikt nie „naprawil” asymetrii.
+- **VoiceLoadSnapshot.mobileStatesAmong** [Nit] Wyjatek sondy nie jest memoizowany, wiec w jednym przebiegu przy awarii kazdy kontakt powtarza zapytanie i WARN (N razy). Zapamietac „blad” w snapshotcie na czas przebiegu. Przy kanale EMAIL bez snapshotu (`new VoiceLoadSnapshot()` jest tworzony zawsze, wiec ok) — potwierdzone: 1 zapytanie na przebieg.
+- **findMobileAgentStates** [Nit] `LEFT JOIN tenant` + `COALESCE(... :defaultMinutes)` dla nieistniejacego tenanta jest martwa galezia (tenant_id jest FK); uproscic. Zapytanie ma `IN (:userIds)` do 1000 — OK.
+- **V175** [OK/Nit] `SMALLINT NOT NULL DEFAULT 480` + inline CHECK (skan malej tabeli `tenant`, opisane w komentarzu), `SET LOCAL lock_timeout`, brak RLS na `tenant` (klasa GLOBAL) — zgodne z konwencja BE-357. Kolumna `tenant` nie wymaga `(tenant_id, pk)` itp. Brak rollbacku, ale to konwencja repo. Nit: `SET LOCAL` w migracji Flyway dziala tylko jesli migracja idzie w transakcji (domyslnie tak) — OK.
+- **Nowe pole `mobilePresenceMaxSilenceMinutes` w `TenantResponse`** — dodatek kontraktu REST (nie WS/AMQP). Zadne zdarzenie WS ani AMQP, ani golden, nie zmienilo sie (brak zmian w `domain/websocket`, `ContactAssignedEvent`, `AgentStatusChanged*`, brak zmian w `mobile/__tests__/contract`). Front web: sprawdzic, czy typ `Tenant` w `frontend` ma pole (opcjonalne, nie psuje) — przy FE-210 dopisac.
+
+### ✅ Positive Observations
+- Jedno miejsce polityki kanalu (`AgentChannelEligibility.canTake`, czysta funkcja, 10 testow) zgodnie z decyzja Q-12; EMAIL/SOCIAL nigdy dla MOBILE, nawet z otwartym webem.
+- Obecnosc liczona jednym zapytaniem batchowym na tenant, tylko dla agentow bez WS i nie-BUSY; `RoutingPassVoiceLoadQueryCountTest` dowodzi 1 zapytania dla 1/5/40 kontaktow.
+- RLS: kazdy odczyt/zapis dostaje `tenantId` jawnie + `setTenantContextInDb` (set_config local w transakcji); sweeper bez `TenantContext` (czytanie przed `setTenantId`), a `MobilePresenceIntegrationTest` dziala na roli bez BYPASSRLS. Podzial dowodu miedzy dwa testy jest akceptowalny, bo sweeper tylko wola serwis, a jedyne miejsce zalezne od RLS to serwis; kombinowany test (sweeper + prawdziwa baza) nie jest konieczny, ale `AgentPresenceSweeperIntegrationTest` mogl by miec jeden przypadek z urzadzeniem mobilnym (Should, nice-to-have).
+- Brak nowego zadania `@Scheduled` (SchedulerLockCoverageTest zielony; istniejacy sweeper ma `@SchedulerLock`). BUSY bez zmian (BE-210), BREAK ze `status_reason` (BE-357) chroniony tylko gdy urzadzenie swieze, wiec NO_ANSWER-BREAK nie zeruje sie sam; limit min 15 min >> throttling zapisu 60 s, wiec throttling nie powoduje falszywej ciszy.
+- Test Origin (brak Origin 101, origin API 101, obcy 403, API poza lista 403) i opis `WEBSOCKET_ALLOWED_ORIGINS` w DEPLOYMENT.md.
+
+### Brakujace testy
+- Wyscig sweeper vs heartbeat (lub swiadoma decyzja o jego pominieciu).
+- Przypadek mobilny w `AgentPresenceSweeperIntegrationTest` (prawdziwy SQL + sweeper razem, restricted role).
+- Fail-open dla EMAIL/SOCIAL przy bledzie odczytu — test dokumentujacy zachowanie (po decyzji, ktore).
+- Sweeper: tenant z bledem odczytu nie blokuje agentow webowych (jesli przyjeta zmiana).
+- Transfer/dialer do agenta MOBILE bez `reachable()` (ticket nastepny).
+
+### Summary
+4/5 — poprawna, tania i dobrze przetestowana obecnosc mobilna z jednym punktem polityki kanalu; zostaja ustalenia Should (fail-open dla EMAIL/SOCIAL, pominiecie calego tenanta przy bledzie, wyscig z heartbeatem, luka celow transferu/dialera) i drobne nity. Must-fix: brak.
+
+## Re-review: BE-358 — 2026-12-28
+
+Tylko czytanie kodu (trwa pelny `mvn verify`, Maven nie uruchamiany). Zweryfikowane diffy: `AgentPresenceSweeper`, `AgentChannelEligibility`, `VoiceLoadSnapshot`, repo/serwis `findMobileChannelUserIds`, `RoutingServiceImpl` javadoc, `MobileDeviceTestSupport`, testy.
+
+### Status zgloszonych poprawek
+1. Fail-closed EMAIL/SOCIAL + pamiec bledu w przebiegu: dziala wg zamierzenia (`ineligibleAmong` zwraca wszystkich dla async, pusty zbior dla glosu; `VoiceLoadSnapshot` pamieta wyjatek, jedno zapytanie i jeden WARN na przebieg). Patrz Should S1.
+2. Fallback sweepera: poprawny. `findMobileChannelUserIds` przekazuje `tenantId` jawnie i wola `setTenantContextInDb` (sweeper nadal bez `TenantContext`), batch po 1000, bez filtra `is_active/role` (nadzbior, wiec bezpieczny kierunek: pomija wiecej, nie mniej). Awaria fallbacku = pominiecie niepolaczonych nie-BUSY agentow tenanta; polaczeni (WS) i BUSY nie sa pomijani. Licznik `agent.presence.mobile_read_failures{scope=states|fallback|recheck}`.
+3. Ponowny odczyt przed `markOffline`: poprawny. Wykonywany tylko gdy `mobile != null` (stan istnieje wylacznie dla agentow `voice_endpoint=MOBILE`) i status != BUSY, po sprawdzeniu karencji i „agent wrocil tuz przed zapisem”. Agent WEB (mobile == null, takze po awarii odczytu zbiorczego, bo wtedy mapa stanow jest pusta) nigdy nie jest ponownie czytany ani nie moze zostac przez to pominiety/przelaczony. Blad ponownego odczytu = brak przelaczenia (bezpieczny kierunek), `again == null` (agent przeszedl na WEB) = zwykla regula WEB. Resztkowe okno (heartbeat miedzy re-readem a UPDATE) rzedu ms, pomijalne.
+4. Javadoc `onDirectAgentAssignment` z odeslaniem do BE-433/BE-360: jest.
+Nity: `MOBILE_DEVICE_GONE` vs `MOBILE_SILENCE` (rozrozniane po `liveDevice`), martwy LEFT JOIN usuniety, OpenAPI heartbeat i javadoc resolvera zmienione (pliki w diffie).
+
+### Test bridge
+`MobileDeviceTestSupport` lezy w `src/test`, brak referencji z `src/main` (grep pusty): nie przecieka do kodu produkcyjnego. Publiczna klasa w pakiecie domenowym tylko w classpath testow — akceptowalne.
+
+### Must-fix
+_Brak._
+
+### Should
+- **S1 AgentChannelEligibility.ineligibleAmong (catch, `async ? Set.copyOf(agentIds)`)** Fail-closed odrzuca WSZYSTKICH kandydatow, takze agentow WEB, a nie tylko MOBILE. Przy dluzszym zaklóceniu samego zapytania `findMobileAgentStates` (np. blokada/timeout na `refresh_token`, a reszta DB zdrowa) routing EMAIL/SOCIAL calego tenanta staje, mimo ze agenci WEB nie maja z tym nic wspolnego; kontakty czekaja w kolejce, bez metryki/alarmu po stronie routingu. Przy calkowitej awarii DB koszt jest zerowy (przydzial i tak wymaga zapisu), wiec to nie blokuje merge, ale to dokladnie ta sama klasa problemu, ktora S2 rozwiazano w sweeperze. Rekomendacja: w catch sprobowac `findMobileChannelUserIds(tenantId, agentIds)` (tani fallback, ten sam kontrakt co w sweeperze) i odrzucic tylko agentow MOBILE; dopiero przy awarii fallbacku odrzucic wszystkich; dodac licznik (np. `routing.mobile_state_read_failures{channel,scope}`). Mozna tez przyjac obecne zachowanie swiadomie: kontakt nie ginie, wraca w nastepnym przebiegu, a przebieg i tak ponawia odczyt (blad pamietany tylko w ramach przebiegu, nie miedzy przebiegami), wiec zatrzymanie trwa dokladnie tak dlugo jak awaria. Dla mnie to akceptowalne, jesli decyzja zostanie opisana w ticketcie.
+
+### Nit
+- `VoiceLoadSnapshot.mobileStatesAmong` javadoc nadal mowi „An exception from the probe propagates, nothing is memoised”; teraz blad jest pamietany do konca przebiegu. Zaktualizowac.
+- `DefaultRoutingEngine.filterByChannelEligibility` javadoc „fail-open inside” i javadoc klasy `AgentChannelEligibility` („Fail-open on a read error”) sa nieaktualne: glos fail-open, async fail-closed.
+- `firstMobileFailureReport()` jest metoda stanu w snapshotcie wywolywana z komponentu polityki — drobny przeciek odpowiedzialnosci; akceptowalne.
+- Fallback `findMobileChannelUserIds` zwraca nadzbior (bez `is_active/role`); warto to jednym zdaniem zaznaczyc w javadoc repo (jest „active agents” w opisie, a zapytanie tego nie filtruje).
+
+### Testy
+Pokrycie dobre: sweeper — awaria odczytu (tylko MOBILE pominiety, WEB idzie OFFLINE, licznik), awaria fallbacku, wyscig heartbeatu, nieudany re-read, `MOBILE_DEVICE_GONE`; `AgentChannelEligibilityTest` — fail-open glos, fail-closed async, pamiec bledu; `AgentPresenceSweeperIntegrationTest` — prawdziwy SQL bez `TenantContext`, limit per tenant, heartbeat, odwolane urzadzenie, WEB obok MOBILE. Brak: testu eligibility z fallbackiem po stronie routingu (po ewentualnym S1) oraz testu licznika na `scope=recheck` w integracji (pokryty jednostkowo).
+
+### Summary
+4.5/5 — wszystkie zgloszone poprawki sa poprawne i zgodne z kontraktem multi-tenant/RLS, re-read nie moze ruszyc agenta WEB, a most testowy nie wycieka do main; zostaje jedno swiadome Should (fail-closed dla async dotyka tez agentow WEB przy awarii samego zapytania mobilnego) i nity w javadocach. Uruchomienie testow zalezy od trwajacego `mvn verify`.

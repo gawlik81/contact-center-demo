@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-447 ⬜ 2026-12-28) | 18 | 0 | 39 | 0 | 57 | — |
-| **RAZEM** | | **324** | **2** | **122** | **3** | **451** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-452 ⬜ 2026-12-28) | 18 | 0 | 44 | 0 | 62 | — |
+| **RAZEM** | | **324** | **2** | **127** | **3** | **456** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -344,6 +344,11 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-445 | Zaległe e-maile i czaty blokują ponowny przydział telefonów (wspólny limit 50) (Must Have) | ⬜ Do zrobienia |
 | BE-446 | Pierwszeństwo poprzedniego konsultanta (sticky agent) nigdy się nie włącza (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 | BE-447 | Błąd Twilio przy odbieraniu: kontakt `ACTIVE` i agent `BUSY` bez połączenia audio (Must Have) | ⬜ Do zrobienia |
+| BE-448 | Oddzwonienie kampanijne rozłączane po kilku sekundach dzwonienia (Must Have) | ⬜ Do zrobienia |
+| BE-449 | Nieodebrane oddzwonienie spoza kampanii zostaje `COMPLETED` i przepada (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-450 | Oddzwonienia nieobecnych konsultantów czekają bez końca i blokują nowsze (limit 50) (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-451 | Zmiana lub anulowanie oddzwonienia w chwili wybierania numeru: wyścig z wykonaniem (Should Have) | ⬜ Do zrobienia |
+| BE-452 | Pełny numer telefonu klienta w logach oddzwonień i połączeń wychodzących (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -19033,6 +19038,175 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Testy:** Jednostkowe adaptera (4xx, 5xx, brak odpowiedzi), MockMvc odpowiedzi, integracyjny stanu kontaktu; Vitest, jeśli zmieni się panel.
 
 **Nie wchodzi w zakres:** aplikacja mobilna (BE-357); jakość dźwięku w trakcie rozmowy.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-448 – Oddzwonienie kampanijne rozłączane po kilku sekundach dzwonienia
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie oddzwonień; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-042 ✅, BE-237 ✅, BE-265 (stan w Redis po wykonaniu telefonu), BE-422 ⬜ (wygasanie tego samego klucza), BE-433 ⬜
+**Epic:** Bez epiku (telefonia, oddzwonienia)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ScheduledCallbackExecutor#saveCampaignCallbackRedisState` zapisuje `dialer:call:{callSid}` i `dialer:callback-attempt:{callSid}`, ale nie zapisuje `dialer:timeout:{callSid}`. Zwykły dialer robi to przez `scheduleNoAnswerTimeout` z `ringTimeoutSeconds` kampanii. `DialerCallbackHandlerImpl#checkRingTimeouts` działa co 5 s i brak tego klucza uznaje za przekroczony czas dzwonienia: gdy klient jeszcze nie odebrał, rozłącza go i zapisuje rekordowi `NO_ANSWER`. Oddzwonienie jest wtedy już `COMPLETED`, a rekord przejmuje zwykły dialer, niekoniecznie z tym samym konsultantem. Wniosek z kodu, nie odtworzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie: `checkRingTimeouts` zaraz po wykonaniu oddzwonienia nie może rozłączyć klienta
+- [ ] Oddzwonienie dzwoni tyle, ile ustawiono w kampanii (`ringTimeoutSeconds`); przy braku kampanii lub wartości obowiązuje ustalona wartość domyślna
+- [ ] Klucz czasu dzwonienia istnieje, zanim `checkRingTimeouts` może zobaczyć `dialer:call:` (kolejność zapisu); sprawdzone także w zwykłym dialerze i w `DialerController`, które dziś zapisują stan połączenia przed czasem dzwonienia
+- [ ] Po przekroczeniu czasu klient jest rozłączany, a rekord dostaje `NO_ANSWER` jak dotąd
+- [ ] Odebranie przez klienta nadal usuwa ograniczenie; trwająca rozmowa nie jest rozłączana
+- [ ] Częściowy błąd Redis (zapisany tylko jeden klucz) nie rozłącza klienta przed czasem
+- [ ] Oddzwonienia spoza kampanii bez zmian
+
+**Testy:** Jednostkowe executora i handlera; integracyjny na prawdziwym Redis: wykonanie oddzwonienia, przebieg kontroli przed i po czasie; test ręczny na local-demo z prawdziwym telefonem.
+
+**Nie wchodzi w zakres:** klucz `dialer:call:` wygasający po 30 minutach (BE-422); wstrzymana kampania (BE-423).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-449 – Nieodebrane oddzwonienie spoza kampanii zostaje `COMPLETED` i przepada
+
+**Typ:** Bug / Feature
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie oddzwonień; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-066 ✅, BE-237 ✅, BE-448 ⬜, PRD US-08-05
+**Epic:** Bez epiku (telefonia, oddzwonienia)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ScheduledCallbackExecutor` ustawia `COMPLETED` zaraz po wykonaniu telefonu. Dla oddzwonienia bez kampanii nie ma dalszej obsługi wyniku: gdy klient nie odbierze, kontakt dostaje `NOT_REACHED`, a oddzwonienie zostaje `COMPLETED`. Nie ma kolejnej próby, a na liście oddzwonień nie widać, że się nie udało. Wniosek z kodu, nie odtworzony na żywo.
+
+**Do decyzji właściciela (przed implementacją):**
+1. Po braku odbioru: automatyczne ponowienie (ile razy, co ile minut) czy tylko informacja dla konsultanta, który sam umówi nowy termin.
+2. Czy to samo dotyczy zajętego numeru i błędu połączenia (`FAILED`).
+
+**Kryteria akceptacji:**
+- [ ] Decyzje właściciela zapisane przed implementacją
+- [ ] Test odtwarza obecne zachowanie: brak odbioru zostawia `COMPLETED` bez śladu
+- [ ] Wynik oddzwonienia odróżnia rozmowę od braku odbioru w bazie i w API; osobna wartość lub kolumna, bez przeciążania istniejących pól
+- [ ] Konsultant dowiaduje się o nieudanym oddzwonieniu
+- [ ] Jeśli wybrano ponawianie: limit prób, odstęp i brak podwójnego telefonu przy powtórzonym webhooku lub dwóch instancjach
+- [ ] Rozłączenie przez konsultanta przed odebraniem ma ustalony wynik
+- [ ] `OrphanedDialingReaper` i raporty nadal działają poprawnie z nowym wynikiem
+- [ ] Oddzwonienia kampanijne bez zmian (ponawia je dialer)
+
+**Testy:** Integracyjne: odebrane, nieodebrane, zajęte, błąd, powtórzony webhook; MockMvc listy oddzwonień.
+
+**Nie wchodzi w zakres:** wygląd listy w panelu (osobne zadanie FE po decyzji); ewentualna migracja jako osobne zadanie DB.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-450 – Oddzwonienia nieobecnych konsultantów czekają bez końca i blokują nowsze (limit 50)
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie oddzwonień; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-445 ⬜ (podobny limit w routingu), BE-042 ✅ (zmiana konsultanta przez supervisora), BE-423 ⬜
+**Epic:** Bez epiku (telefonia, oddzwonienia)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ScheduledCallbackRepository#findDueCallbacks` bierze 50 najstarszych oddzwonień `PENDING` po terminie w danej firmie. Gdy konsultant nie jest `AVAILABLE` albo ma połączenie, `prepareDial` przywraca `PENDING` i próbuje znowu za minutę, bez końca. Oddzwonienia osoby na urlopie lub z usuniętym kontem nigdy się nie wykonają, nikt nie dostaje o tym informacji, a 50 takich pozycji wstrzymuje wszystkie nowsze w firmie. Wniosek z kodu, nie odtworzony na żywo.
+
+**Do decyzji właściciela (przed implementacją):**
+1. Po jakim czasie od terminu oddzwonienie uznać za zaległe i co wtedy: alert dla supervisora, przekazanie innej osobie z kolejki lub kampanii, czy oba.
+2. Co zrobić z oddzwonieniami przy usunięciu lub dezaktywacji konta.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje właściciela zapisane przed implementacją
+- [ ] Test odtwarza błąd: 50 zaległych oddzwonień niedostępnej osoby i jedno nowsze dla wolnej
+- [ ] Oddzwonienie wolnego konsultanta wykonuje się w najbliższym przebiegu niezależnie od liczby zaległych
+- [ ] Zaległe oddzwonienie jest widoczne dla supervisora i nie czeka bez końca w ciszy
+- [ ] Usunięcie lub dezaktywacja konta nie zostawia oddzwonień, których nikt nie wykona
+- [ ] Koszt przebiegu nadal ma górny limit; plan zapytania sprawdzony (`EXPLAIN`)
+- [ ] Bez zmian: zmiana `PENDING` na `PROCESSING` jednym warunkowym zapisem i ponowne sprawdzenie dostępności konsultanta pod blokadą
+
+**Testy:** Integracyjne na prawdziwej bazie: zaległe, wolny konsultant, usunięte konto, dwa tenanty.
+
+**Nie wchodzi w zakres:** wstrzymana kampania i godziny dzwonienia (BE-423); limit w routingu (BE-445).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-451 – Zmiana lub anulowanie oddzwonienia w chwili wybierania numeru: wyścig z wykonaniem
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie oddzwonień; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-039 ✅, BE-042 ✅, BE-237 ✅
+**Epic:** Bez epiku (telefonia, oddzwonienia)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Zmiana terminu (`PUT` i `PATCH /api/dialer/callbacks/{id}`) czyta oddzwonienie, sprawdza `PENDING`, a potem zapisuje całą encję przez `em.merge` bez wersji. Jeśli w międzyczasie `ScheduledCallbackExecutor` ustawił `PROCESSING`, zapis może przywrócić `PENDING` i klient dostanie drugi telefon. Anulowanie sprawdza tylko, czy status nie jest `PROCESSING`, a potem zapisuje `CANCELLED` bez warunku: może trafić w trwające wybieranie (odpowiedź 204, a telefon i tak dzwoni) i nadpisać `COMPLETED` lub `FAILED`. Wniosek z kodu, nie odtworzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza oba wyścigi na obecnym kodzie
+- [ ] Zmiana i anulowanie działają jednym zapisem warunkowym na `PENDING`; gdy status jest już inny, odpowiedź to 409, a wiersz się nie zmienia
+- [ ] Zmiana terminu nigdy nie zapisuje pola statusu
+- [ ] Zakończonego oddzwonienia (`COMPLETED`, `FAILED`) nie da się anulować; ponowne anulowanie ma ustalony wynik
+- [ ] Jednoczesna zmiana przez konsultanta i supervisora nie gubi po cichu jednej z nich
+- [ ] Zapisy statusu w executorze nie nadpisują `CANCELLED`; anulowane oddzwonienie nie dzwoni
+- [ ] Rekord kampanii (`campaign_contact`) jest spójny z wynikiem zmiany lub anulowania
+- [ ] Sprawdzone, czy panel pokazuje komunikat przy 409; brak zgłoszony jako zadanie FE
+
+**Testy:** Integracyjne wyścigów na prawdziwej bazie (dwa wątki); MockMvc kodów odpowiedzi.
+
+**Nie wchodzi w zakres:** przerywanie telefonu, który już dzwoni.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-452 – Pełny numer telefonu klienta w logach oddzwonień i połączeń wychodzących
+
+**Typ:** Bug (RODO)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie oddzwonień; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-142 (maskowanie w `audit_log`), BE-125 (dane osobowe w wiadomościach)
+**Epic:** Bez epiku (telefonia, oddzwonienia)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ScheduledCallbackRepository#save` zapisuje do logu na poziomie INFO pełny numer klienta przy każdym nowym oddzwonieniu, a `TwilioTelephonyAdapter#initiateCall` numery `from` i `to` przy każdym połączeniu wychodzącym. Webhook statusu w tym samym adapterze też loguje oba numery. Logi nie podlegają anonimizacji klienta, więc numer zostaje w nich po jego usunięciu. Wniosek z kodu; zawartość logów nie była sprawdzana.
+
+**Kryteria akceptacji:**
+- [ ] Numer klienta w logach jest maskowany jedną wspólną metodą (np. ostatnie 3 cyfry); najpierw sprawdzić, czy taka metoda już istnieje
+- [ ] Poprawione wskazane miejsca oraz pozostałe logi z numerem w pakietach `domain.telephony`, `domain.campaign`, `api.telephony` i `api.dialer`; lista miejsc w notatce wykonania
+- [ ] Komunikaty wyjątków trafiające do logu nie zawierają pełnego numeru
+- [ ] Diagnostyka nadal możliwa po `callSid`, `contactId` i `callbackId`
+- [ ] Wartości puste, krótkie i `client:` nie powodują błędu
+- [ ] Test pilnuje, że pełny numer nie wraca do logu we wskazanych miejscach
+
+**Testy:** Jednostkowe metody maskującej; przechwycenie logów dla oddzwonienia i połączenia wychodzącego.
+
+**Nie wchodzi w zakres:** czyszczenie istniejących logów i czas ich przechowywania; adresy e-mail w logach.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

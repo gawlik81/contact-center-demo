@@ -13,6 +13,7 @@
 **2026-12-25:** MOB-008 ✅ (wyszukiwanie klienta i karta klienta z historią kontaktów: debounce 300 ms, historia stronicowana po 20, dane tylko w pamięci i czyszczone przy końcu sesji; test na telefonie Samsung Galaxy S24, klient z 456 kontaktami; code review APPROVE 4,5/5 po re-review; Jest 502 testy na połączonej gałęzi z MOB-007). Z przeglądu sześć nowych ticketów backendowych BE-408…BE-413 (zatwierdzone przez właściciela), wszystkie przed MOB-013; zależność MOB-013 i MOB-017 od MOB-008 spełniona. Otwarte na później (Low): odczyt statusu wyszukiwania przez TalkBack (N1).  
 **2026-12-26:** MOB-009 ✅ (dyspozycja po rozmowie i odtworzenie zaległej po restarcie: lista zaległych z `GET /api/agent/me/active-contacts` odświeżana po logowaniu, przywróceniu sesji, ponownym połączeniu STOMP, powrocie na pierwszy plan i ok. 1,5 s po `CALL_HANGUP` / zmianie statusu na „Po rozmowie”; formularz `/acw/[id]` z dyspozycją, notatką i opcjonalnym oddzwonieniem z natywnym pickerem Androida, nowa zależność natywna `@react-native-community/datetimepicker` 9.2.1; zapis: sprawdzenie `GET /api/contacts/{id}/related`, `POST /callback` tylko gdy brak oddzwonienia, potem `PATCH /disposition`; commit eb5bdeeb na develop 99197d56, niewypchnięty; code review 4/5, po poprawkach re-review 4,5/5 APPROVE; Jest 565 testów w 36 zestawach, ESLint, typecheck i Prettier czyste; test na telefonie Samsung Galaxy S24). Decyzje właściciela 2026-12-25/26: Przerwa po zapisie przechodzi do MOB-010 (teraz „Przerwa” tylko z „Po rozmowie”); natywny picker Androida; `/related` sprawdzane przed każdym `POST /callback`, anulowane i nieudane pomijane; różnice względem web (notatka oddzwonienia, schowek) bez zmian; test błędu sieci przy zapisie na telefonie pominięty (pokrywają go testy jednostkowe). NIE sprawdzone na telefonie: przejście „Po rozmowie” → „Przerwa” (agent był już Offline, bo wylogowanie sesji ustawiło OFFLINE przed zapisem; pokryte testami na prawdziwym `AgentStatusStore`, do potwierdzenia przy teście MOB-010), TalkBack, skala czcionki 1,3, wylogowanie z otwartym pickerem (testy). Zależność MOB-018 od MOB-009 spełniona.  
 **2026-12-27:** MOB-010 ✅ (`VoiceClient` w `mobile/`: `@twilio/voice-react-native-sdk` 1.9.0 na Expo 58 / RN 0.88 / New Architecture, rejestracja urządzenia (`PUT`), token Voice i `voice.register`, przejęcie kanału „Odbieraj na tym urządzeniu”, automatyczny status „Dostępny”, świadome wylogowanie i kolejka unieważnień po wylogowaniu offline; gałąź `feature/epic36-mobile-voice-client`, commit w PR; code review 4/5 → re-review 4,5/5 → re-review 2 4,5/5 bez must-fix; Jest 709 testów w 42 zestawach, ESLint, typecheck i Prettier czyste; test na telefonie Samsung Galaxy S24). Trzy kryteria dotyczące dzwonienia (podzbiór MOB-026 na S24 i Redmi, SIP 480 po wylogowaniu, brak dzwonienia po zdalnym unieważnieniu urządzenia lub zmianie klucza JWT) przeniesione do MOB-011, bo wymagają ring-first po stronie backendu (BE-355…BE-358). Szczegóły: sekcja „Wynik” w MOB-010.  
+**2026-12-28:** BE-358 ✅ (backend: obecność agenta mobilnego bez WebSocketu, limit ciszy per tenant domyślnie 8 h, endpoint `POST /api/agent/me/mobile-devices/{installationId}/heartbeat`, routing głosu tylko do osiągalnego urządzenia; migracja V175 = DB-134 ✅). Nowy ticket MOB-029 (aplikacja woła heartbeat przy powrocie na pierwszy plan), przed MOB-011; MOB-011 zależy od BE-358 ✅ i MOB-029. Zob. BE-358 „Wynik”.  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -30,12 +31,12 @@
 | W1 | — |
 | W2 | — |
 | W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008 (✅ 2026-12-25), MOB-009 (✅ 2026-12-26), MOB-028 (Could Have, po MOB-005) |
-| W4 | BE-406 ✅, BE-407 ✅, BE-414 ✅ (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010 (✅ 2026-12-27), MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
+| W4 | BE-406 ✅, BE-407 ✅, BE-414 ✅ (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010 (✅ 2026-12-27), MOB-029 (przed MOB-011), MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 11/28** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005, MOB-006 ✅ 2026-12-24; MOB-007, MOB-008 ✅ 2026-12-25; MOB-009 ✅ 2026-12-26; MOB-010 ✅ 2026-12-27); pozostałe 17 ⬜ (w tym nowe MOB-027, MOB-028)
+**Ukończone 11/29** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005, MOB-006 ✅ 2026-12-24; MOB-007, MOB-008 ✅ 2026-12-25; MOB-009 ✅ 2026-12-26; MOB-010 ✅ 2026-12-27); pozostałe 18 ⬜ (w tym nowe MOB-027, MOB-028, MOB-029)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -251,7 +252,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-006 ✅ (2026-12-24), BE-358
+**Zależy od:** MOB-006 ✅ (2026-12-24), BE-358 ✅ (2026-12-28)
 **Status:** ✅ Zrobione (2026-12-25; założony 2026-12-12; gałąź `feature/epic36-mobile-status`; code review APPROVE 4,5/5 po re-review; test na telefonie). Kod gotowy bez BE-358: do czasu jego wdrożenia serwer przełącza agenta na `OFFLINE` krótko po zejściu aplikacji w tło (zob. „Przekazane do BE-358”)
 **Blokuje:** MOB-009, MOB-010, MOB-023, MOB-025
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -273,7 +274,7 @@
 - Stan sieci: `@react-native-community/netinfo` 12.0.1 (moduł natywny; stan offline, ponowne połączenie ok. 3 s po powrocie sieci — sprawdzone w trybie samolotowym). Uprawnienie `ACCESS_WIFI_STATE` zablokowane w manifeście (aplikacja go nie potrzebuje).
 - Weryfikacja: Jest 413 testów na gałęzi.
 - **Decyzje właściciela 2026-12-25:** bez automatycznego „Dostępny” przy wejściu do aplikacji do czasu MOB-010; ręcznie tylko `AVAILABLE` / `BREAK` / `OFFLINE` (`BUSY` i `AFTER_CONTACT` ustawia system, w aplikacji tylko do odczytu); NetInfo dodane już teraz.
-- **Przekazane do BE-358:** odświeżanie `last_seen_at` przy każdym powrocie na pierwszy plan oraz obecność bez WebSocketu (dziś agent przechodzi na `OFFLINE` krótko po zejściu aplikacji w tło, o ile nie jest otwarty web); ustalenie z lokalnego demo — origin handshake WS (zob. BE-358 i `mobile/README.md`).
+- **Przekazane do BE-358 (✅ 2026-12-28; odświeżanie `last_seen_at` z aplikacji: MOB-029):** odświeżanie `last_seen_at` przy każdym powrocie na pierwszy plan oraz obecność bez WebSocketu (dziś agent przechodzi na `OFFLINE` krótko po zejściu aplikacji w tło, o ile nie jest otwarty web); ustalenie z lokalnego demo — origin handshake WS (zob. BE-358 i `mobile/README.md`).
 - **Przekazane do MOB-010:** zob. blok „Przejęte z MOB-007” w MOB-010.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
@@ -408,7 +409,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** L
-**Zależy od:** MOB-010 ✅ (2026-12-27), BE-355 ✅, BE-356 ✅, BE-357 ✅ (z BE-416 ✅, 2026-12-28), BE-358, MOB-003 (warunkowo zaliczona 2026-12-23), MOB-021, MOB-024
+**Zależy od:** MOB-010 ✅ (2026-12-27), BE-355 ✅, BE-356 ✅, BE-357 ✅ (z BE-416 ✅, 2026-12-28), BE-358 ✅ (2026-12-28), MOB-029, MOB-003 (warunkowo zaliczona 2026-12-23), MOB-021, MOB-024
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-012
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -423,6 +424,7 @@
 **Kryteria akceptacji:**
 - [ ] Dzwoni i daje dwukierunkowe audio w każdym stanie aplikacji na Androidzie (obie klasy telefonów z W0: S24 i Xiaomi Redmi Note 14 Pro+ z HyperOS; stany ze spike'u: pierwszy plan, tło, zablokowany ekran, ubity proces, głęboki Doze, tryb ograniczony HyperOS — `EPIC-36-PLAN.md` §19.7)
 - [ ] Odrzucenie i brak odpowiedzi → agent widzi status `BREAK` z wyjaśnieniem
+- [ ] Aplikacja w tle (telefon w kieszeni) nie przechodzi na `OFFLINE` przed limitem ciszy tenanta (domyślnie 8 h) i dalej dostaje połączenia; po limicie przechodzi na `OFFLINE` (test ręczny; w teście skrócić limit przez `PATCH /api/tenants/{id}/mobile-presence-max-silence`, minimum 15 min; z MOB-029 i BE-358 ✅)
 - [ ] Rozłączenie klienta natychmiast kończy dzwonienie
 - [ ] Na ekranie blokady brak imienia i nazwiska klienta
 - [ ] Dzwonek, wibracja i ich zatrzymanie działają w każdym stanie aplikacji (MOB-021); nad blokadą widoczny tylko ekran rozmowy (MOB-024)
@@ -903,6 +905,35 @@
 - [ ] Brak ostrzeżeń o przestarzałym runtime Node w logach przebiegu
 
 **Testy:** Przebieg CI na PR; `actionlint`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+---
+
+### MOB-029 – Aplikacja: sygnał obecności przy powrocie na pierwszy plan
+
+**Typ:** Feature
+**Priorytet:** Must Have (przed MOB-011)
+**Złożoność:** S
+**Zależy od:** BE-358 ✅ (2026-12-28), MOB-007 ✅, MOB-010 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z BE-358)
+**Blokuje:** MOB-011
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4 (przygotowanie do MOB-011)
+**Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`
+
+**Opis:** BE-358 ✅ liczy obecność agenta mobilnego z `last_seen_at` urządzenia i limitu ciszy tenanta (domyślnie 8 h, 15 min – 24 h). Dziś aplikacja dotyka `last_seen_at` tylko przy `PUT` rejestracji i `POST voice-token/mobile`, więc bez nowego sygnału agent z aplikacją w tle odpadłby na `OFFLINE` po limicie. Aplikacja wywołuje `POST /api/agent/me/mobile-devices/{installationId}/heartbeat` (204; zapis ograniczony po stronie serwera do jednego na 60 s, `mobile-device.last-seen-write-interval`) przy każdym powrocie `AppState` na pierwszy plan i, opcjonalnie, w timerze na pierwszym planie (nie częściej niż co 60 s). Heartbeat NIE przywraca statusu po `OFFLINE` wywołanym ciszą: po powrocie aplikacja pokazuje `OFFLINE` i agent ustawia status sam (jak w MOB-007/MOB-010).
+
+**Kryteria akceptacji:**
+- [ ] Heartbeat wywoływany przy każdym przejściu `AppState` do `active` (z `installationId` zapisanego przy rejestracji z MOB-010) i, jeśli włączony timer, co najwyżej raz na 60 s na pierwszym planie; bez ponowień w pętli przy błędzie sieci
+- [ ] Odpowiedź 403 `MOBILE_DEVICE_NOT_ACTIVE` (urządzenie unieważnione albo niezarejestrowane) → ponowna rejestracja przez `PUT`, potem jedna ponowna próba heartbeatu; przy kolejnym błędzie ścieżka z MOB-006/MOB-010 (bez pętli)
+- [ ] Brak danych osobowych w logach (bez tokenów, `installationId` skrócony lub pominięty)
+- [ ] Test jednostkowy na mocku `AppState` i klienta HTTP: wywołanie przy powrocie, brak wywołania w tle, obsługa 403 z ponowną rejestracją, brak pętli
+- [ ] Test ręczny na telefonie (łączy się z MOB-011): aplikacja w tle nie przechodzi na `OFFLINE` przed limitem ciszy tenanta i przechodzi po jego przekroczeniu (skrócony limit przez `PATCH /api/tenants/{id}/mobile-presence-max-silence`)
+
+**Testy:** Jest (zachowanie przy `AppState`, 403, brak pętli); ręcznie na telefonie w MOB-011; `npm run lint`, typecheck.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 

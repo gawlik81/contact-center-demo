@@ -45,7 +45,7 @@ class AgentPresenceSweeperTest {
     @BeforeEach
     void setUp() {
         clock = new MutableClock(Instant.parse("2026-11-08T12:00:00Z"));
-        sweeper = new AgentPresenceSweeper(userService, contactService, registry, props, meters, clock);
+        sweeper = new AgentPresenceSweeper(userService, contactService, registry, org.mockito.Mockito.mock(com.contactcenter.domain.mobiledevice.MobileDeviceService.class), props, meters, clock);
         stubRegistry();
     }
 
@@ -159,7 +159,7 @@ class AgentPresenceSweeperTest {
     @DisplayName("przebieg startowy nie blokuje watku startu: idzie przez executor; rownolegly przebieg jest pomijany")
     void startupPassIsAsyncAndPassesDoNotOverlap() {
         List<Runnable> queued = new java.util.ArrayList<>();
-        AgentPresenceSweeper async = new AgentPresenceSweeper(userService, contactService, registry, props, meters,
+        AgentPresenceSweeper async = new AgentPresenceSweeper(userService, contactService, registry, org.mockito.Mockito.mock(com.contactcenter.domain.mobiledevice.MobileDeviceService.class), props, meters,
                 clock, queued::add);
         candidates();
 

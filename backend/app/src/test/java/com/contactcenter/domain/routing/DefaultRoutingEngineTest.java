@@ -52,6 +52,9 @@ class DefaultRoutingEngineTest {
     @Mock
     private ContactService contactService;
 
+    @Mock
+    private com.contactcenter.domain.mobiledevice.MobileDeviceService mobileDevices;
+
     /**
      * Spy na silniku – pozwala nadpisać scanAvailableAgents.
      *
@@ -67,7 +70,8 @@ class DefaultRoutingEngineTest {
 
     @BeforeEach
     void setUp() {
-        DefaultRoutingEngine realEngine = new DefaultRoutingEngine(redisTemplate, userService, contactService);
+        DefaultRoutingEngine realEngine = new DefaultRoutingEngine(redisTemplate, userService, contactService,
+                new AgentChannelEligibility(mobileDevices, new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         engine = spy(realEngine);
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOps);
     }
@@ -834,6 +838,85 @@ class DefaultRoutingEngineTest {
 
             assertThat(find(buildRequest("FIRST_AVAILABLE", List.of(), null)).get().agentId())
                     .isEqualTo(AGENT_A);
+        }
+    }
+
+    // =========================================================================
+    // BE-358: agenci na kanale MOBILE
+    // =========================================================================
+
+    @Nested
+    @DisplayName("Agenci MOBILE (BE-358)")
+    class MobileAgents {
+
+        private RoutingRequest requestFor(String channel, UUID preferred) {
+            return new RoutingRequest(TENANT_ID, QUEUE_ID, "FIRST_AVAILABLE", List.of(), preferred, channel, null);
+        }
+
+        private void mobileStates(boolean liveA, boolean freshA) {
+            when(mobileDevices.findMobileAgentStates(eq(TENANT_ID), any())).thenReturn(Map.of(
+                    AGENT_A, new com.contactcenter.domain.mobiledevice.MobileAgentState(AGENT_A, liveA, freshA)));
+        }
+
+        @Test
+        @DisplayName("glos: agent MOBILE bez zywego urzadzenia pominiety juz przy wyborze, kontakt idzie do agenta WEB")
+        void voiceSkipsMobileAgentWithoutLiveDevice() {
+            stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B));
+            mobileStates(false, false);
+
+            assertThat(find(requestFor("VOICE", null)).orElseThrow().agentId()).isEqualTo(AGENT_B);
+        }
+
+        @Test
+        @DisplayName("glos: agent MOBILE z zywym i swiezym urzadzeniem jest wybierany")
+        void voiceKeepsReachableMobileAgent() {
+            stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B));
+            mobileStates(true, true);
+
+            assertThat(find(requestFor("VOICE", null)).orElseThrow().agentId()).isEqualTo(AGENT_A);
+        }
+
+        @Test
+        @DisplayName("glos: jedyny agent MOBILE ma nieswieze urzadzenie (cisza ponad limit): brak kandydata")
+        void voiceSkipsSilentDevice() {
+            stubScan(TENANT_ID, List.of(AGENT_A));
+            mobileStates(true, false);
+
+            assertThat(find(requestFor("VOICE", null))).isEmpty();
+        }
+
+        @Test
+        @DisplayName("EMAIL: agent MOBILE nie dostaje kontaktu nawet z zywym telefonem (decyzja wlasciciela 2026-12-28)")
+        void emailNeverGoesToMobileAgent() {
+            stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B));
+            mobileStates(true, true);
+
+            assertThat(find(requestFor("EMAIL", null)).orElseThrow().agentId()).isEqualTo(AGENT_B);
+
+            stubScan(TENANT_ID, List.of(AGENT_A));
+            assertThat(find(requestFor("SOCIAL_FACEBOOK", null))).isEmpty();
+        }
+
+        @Test
+        @DisplayName("sticky agent MOBILE bez zywego urzadzenia: sticky pominiety, fallback na strategie")
+        void stickyMobileAgentWithoutDeviceIsSkipped() {
+            stubStickySession(AGENT_A, TENANT_ID, "AVAILABLE");
+            stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B));
+            mobileStates(false, false);
+
+            RoutingResult r = find(requestFor("VOICE", AGENT_A)).orElseThrow();
+
+            assertThat(r.agentId()).isEqualTo(AGENT_B);
+            assertThat(r.isSticky()).isFalse();
+        }
+
+        @Test
+        @DisplayName("blad odczytu stanu mobilnego: fail-open, routing dziala")
+        void readFailureDoesNotStopRouting() {
+            stubScan(TENANT_ID, List.of(AGENT_A));
+            when(mobileDevices.findMobileAgentStates(any(), any())).thenThrow(new IllegalStateException("db"));
+
+            assertThat(find(requestFor("VOICE", null))).isPresent();
         }
     }
 }

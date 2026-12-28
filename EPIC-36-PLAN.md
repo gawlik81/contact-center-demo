@@ -331,7 +331,7 @@ W0: MOB-001 + BE-348 ─► BE-349 ─► MOB-002 ─► MOB-003 (bramka go/no-g
         ▼                                         ▼                           ▼
  W1 DB-125/126 ─► BE-350..354               W3 MOB-004 ─► MOB-005, MOB-006   DB-127 (W5), DB-128 (W6)
         │             (BE-354 ✅ ─► MOB-006)         │
-        ▼                                         │   MOB-007 czeka też na BE-358 (W2)
+        ▼                                         │   MOB-007 czekał też na BE-358 (✅ 2026-12-28)
  W2 BE-355..362, FE-201/202 ──────────────────────┤   MOB-008 czeka na BE-363
         │                                         ▼
         └────────────────────────────────► W4 MOB-010 (BE-352/353), MOB-011 (BE-356/357),
@@ -342,9 +342,11 @@ Nowe po spike'u W0 (2026-12-22): W2 BE-399 (po BE-356, BE-358) i BE-400 (po BE-3
     MOB-024 prywatność ekranu blokady (po MOB-004) ─► MOB-011; MOB-023 gotowość: DND/pełny ekran/bateria (po MOB-007, MOB-010) ─► MOB-027 wskazówka o głośności dzwonka (po MOB-023) ─► MOB-014;
     MOB-025 utrata sieci w rozmowie (po MOB-012, MOB-007, BE-399); MOB-023 i MOB-025 ─► MOB-014
 
+Nowe po BE-358 (2026-12-28): BE-358 ✅ + DB-134 ✅ (V175) ─► MOB-029 (heartbeat z aplikacji, W4) ─► MOB-011; BE-365 i BE-399 po BE-358 ✅;
+
 Nowe po BE-414 (2026-12-25): BE-414 ✅ (własny limit `tenants-by-email`) ─► MOB-010; pozostałości bez epiku: FE-209 (obsługa 429 w logowaniu web, po BE-414 ✅) i BE-415 (HMAC w kluczach limiterów, po BE-414 ✅ i BE-354 ✅);
 
-Nowe po BE-354 (2026-12-24): twardy limit sesji mobilnej: DB-131 (W2, numer migracji w dniu realizacji, ≥ V175; V173 zajęła BE-406) ─► BE-405 (W7, po BE-354 ✅) ─► MOB-020; MOB-006 po BE-354 ✅;
+Nowe po BE-354 (2026-12-24): twardy limit sesji mobilnej: DB-131 (W2, numer migracji w dniu realizacji, ≥ V176; V173 zajęła BE-406, V175 DB-134) ─► BE-405 (W7, po BE-354 ✅) ─► MOB-020; MOB-006 po BE-354 ✅;
 
 W5: BE-364/367 (po DB-127) niezależnie od W4; BE-365/366 po BE-360 (W2) i BE-358;
     MOB-015/016 po MOB-013 (W4)
@@ -471,8 +473,8 @@ cd mobile && npm run lint && npx tsc --noEmit && npm test && npx expo-doctor   #
 | Q-9 | Pomiń: czy wymagany powód, limit, kiedy rekord wraca (i czy liczy się jako próba)? | powód z listy; wraca po 60 min do innych agentów; nie liczy się |
 | Q-10 | SMS: rynki, nadawca (numer czy alfanumeryczny), wymagana zgoda, szablony, odpowiedzi klientów? | numer tenanta, tylko wychodzące, wymagana zgoda |
 | Q-11 | ~~Czy naprawa egzekwowania MFA idzie jako pilny ticket poza epikiem?~~ **Zamknięte 2026-12-16:** DB-124, BE-347, FE-200 ✅ (potem BE-373, BE-375, FE-204) | — |
-| Q-12 | Czy agent mobilny ma dostawać e-maile/czaty (dziś: nie)? | nie |
-| Q-13 | Po jakim czasie milczenia agent mobilny przechodzi na `OFFLINE`? | 8 h |
+| Q-12 | ~~Czy agent mobilny ma dostawać e-maile/czaty (dziś: nie)?~~ **Zatwierdzone 2026-12-28 (właściciel):** na razie agent z kanałem głosowym na telefonie (`voice_endpoint=MOBILE`) nie dostaje e-maili ani czatów (social), także gdy ma otwarty web; w przyszłości możliwe rozszerzenie „dopuść, gdy web otwarty” — jedno miejsce polityki to `AgentChannelEligibility.canTake`; wdrożone w BE-358 ✅ | nie |
+| Q-13 | ~~Po jakim czasie milczenia agent mobilny przechodzi na `OFFLINE`?~~ **Zatwierdzone 2026-12-28 (właściciel):** limit ustawiany per tenant, domyślnie 8 h (480 min), zakres 15 min – 24 h (zakres dobrał wykonawca; właściciel wybrał ustawienie per tenant); zmienia go ADMIN własnego tenanta lub SUPER_ADMIN przez `PATCH /api/tenants/{id}/mobile-presence-max-silence` (body `{"mobilePresenceMaxSilenceMinutes": n}`, 422 poza zakresem, audyt `TENANT_MOBILE_PRESENCE_MAX_SILENCE_UPDATED`), pole `TenantResponse.mobilePresenceMaxSilenceMinutes` (V175 = DB-134 ✅); wdrożone w BE-358 ✅, panel w FE-219, sygnał z aplikacji w MOB-029 | 8 h |
 | Q-14 | Minimalna wersja Androida (SDK Twilio wymaga `minSdk` 24) i czy wymagane MDM / blokada zrzutów ekranu? | wg minimum Expo/SDK; bez MDM |
 | Q-16 | Utrata sieci agenta w rozmowie (ADR-23, decyzja kierunkowa 2026-12-21): po ilu sekundach N bez heartbeatu `/ws-native` backend zdejmuje nogę agenta? Ograniczenie: Twilio kończy martwą nogę po ok. 63–65 s, a aplikacja poddaje się po ok. 25 s | N poniżej 40 s, ustawialne per tenant (do pomiaru w BE-399) **DECYZJA 2026-12-22: N = 30 s** (wartość konfigurowalna, domyślnie 30 s; aplikacja poddaje się po ok. 25 s, przerwy do 10 s rozmowa przeżywa); brak heartbeatu `/ws-native` i/lub `reconnecting`/utrata nogi w Twilio przez 30 s = agent utracony. Zamknięte, ADR-23. |
 | Q-17 | Co dostaje klient po utracie agenta: treść komunikatu (pl/en/de/uk) oraz powrót do kolejki czy callback? | komunikat „Przepraszamy, połączenie z konsultantem zostało przerwane”, powrót na początek kolejki; callback dopiero gdy kolejka zamknięta **DECYZJA 2026-12-22:** komunikat „Przepraszamy, połączenie z konsultantem zostało przerwane. Łączymy z kolejnym wolnym konsultantem.” (per tenant, jeśli mechanizm komunikatów pozwala; inaczej domyślny, i18n); powrót do kolejki **z priorytetem** (początek kolejki), przy długim braku agentów zwykła obsługa przepełnienia kolejki, bez osobnej ścieżki callbacku. Zamknięte, ADR-23. |
@@ -511,9 +513,9 @@ DB/BE/FE w `TASKS-*.md`, aplikacja w `TASKS-MOBILE.md`.
 | P0 | Pilne: egzekwowanie MFA (poza falami) — **zrobione 2026-12-16**; kontynuacja: BE-373, BE-375, FE-204, FE-205 ✅ | DB-124 ✅, BE-347 ✅, FE-200 ✅ |
 | W0 | Spike, bramka go/no-go | MOB-001 ✅, BE-348 ✅, BE-349 ✅, MOB-002 ✅ (S24, 2026-12-22), MOB-003 ✅ (zaliczona warunkowo 2026-12-23, w pełni 2026-12-24), MOB-026 ✅ (2026-12-24, test na drugim telefonie) |
 | W1 | Baza, urządzenia, sesja, kanał | DB-125 ✅, DB-126 ✅, BE-350 ✅, BE-351 ✅, BE-352 ✅, BE-353 ✅, BE-354 ✅ (fala zakończona 2026-12-24) |
-| W2 | Telefonia mobilna (backend + web) | DB-131 (numer migracji w dniu realizacji, ≥ V175; pod BE-405, 2026-12-24), BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
+| W2 | Telefonia mobilna (backend + web) | DB-131 (numer migracji w dniu realizacji, ≥ V176; pod BE-405, 2026-12-24), BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
 | W3 | Aplikacja: fundament | MOB-004, MOB-005, MOB-006, MOB-007, BE-363, MOB-008, MOB-009 |
-| W4 | Połączenia w aplikacji | BE-414 ✅ (limit `tenants-by-email`, przed MOB-010), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
+| W4 | Połączenia w aplikacji | BE-414 ✅ (limit `tenants-by-email`, przed MOB-010), MOB-010, MOB-029 (heartbeat, przed MOB-011), MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | Akcje wychodzące | DB-127, BE-364, BE-365, BE-366, BE-367, MOB-015, MOB-016 |
 | W6 | SMS i e-mail | DB-128, BE-368, BE-369, BE-370 ✅, BE-391, FE-203, MOB-017 |
 | W7 | Stabilizacja i publikacja | BE-371, BE-372, BE-405 (twardy limit sesji mobilnej 180 dni, po DB-131), MOB-018, MOB-019, MOB-020 |
@@ -573,6 +575,7 @@ Spike jednorazowy (kod, wyniki i logi tylko lokalnie, poza repozytorium; w repoz
 - **2026-12-22 (R36-09, ADR-23 — zamknięcie Q-16 i Q-17):** N = 30 s (konfigurowalne; aplikacja poddaje się po ok. 25 s, przerwy do 10 s rozmowa przeżywa); komunikat dla klienta „Przepraszamy, połączenie z konsultantem zostało przerwane. Łączymy z kolejnym wolnym konsultantem.”; powrót do kolejki z priorytetem (początek kolejki), przy długim braku agentów zwykłe przepełnienie kolejki (bez osobnego callbacku); skutek uboczny zaakceptowany: noga `MOBILE` bez `endConferenceOnExit=true`, zwykłe rozłączenie kończy rozmowę jawnie po stronie backendu (BE-399); `WEB` bez zmian.
 - **2026-12-23 (bramka MOB-003 warunkowo):** patrz §19.6.
 - **2026-12-28 (BE-357, brak odbioru i odrzucenie):** (1) czas dzwonienia nogi agenta mobilnego ustawialny per tenant, 10–60 s, domyślnie 30 s (`tenant.mobile_ring_timeout_seconds`, V174 = DB-133 ✅); zmienia go ADMIN swojego tenanta lub SUPER_ADMIN (`PATCH /api/tenants/{id}/mobile-ring-timeout`), flaga `mobileAppEnabled` zostaje tylko dla SUPER_ADMIN; (2) powód `BREAK` (`NO_ANSWER` / `REJECTED` / `UNREACHABLE`) w kolumnie `app_user.status_reason`, czyszczony przy następnej prawdziwej zmianie statusu; (3) BE-416: przerwanie połączenia kampanii bez celu dzwonienia nie zużywa próby kontaktu. Nowe tickety FE-218, FE-219; BE-433 (ring-first dla dialera i oddzwonień) nadal przed włączeniem aplikacji dla tenantów produkcyjnych.
+- **2026-12-28 (BE-358, obecność i routing agenta mobilnego):** Q-12 i Q-13 zamknięte w §14 (limit ciszy per tenant, domyślnie 8 h, zakres 15 min – 24 h; agent `MOBILE` bez e-maili i czatów, polityka w `AgentChannelEligibility.canTake`). Nowe: DB-134 ✅ (V175), MOB-029 (heartbeat z aplikacji przed MOB-011); FE-219 rozszerzony o limit ciszy. Luka przekazana dalej: `onDirectAgentAssignment`, lista celów transferu i wybór agenta przez dialer nie stosują jeszcze kwalifikacji agenta (BE-433, BE-360, BE-362).
 - **2026-12-22 („Nie przeszkadzać”):** respektować DND, bez uprawnienia do jego omijania; w aplikacji ostrzeżenie dla „dostępnego” agenta przy włączonym DND; brak odpowiedzi → kontakt do kolejki i agent `BREAK` (już w ADR-17; BE-357 uzupełnione o DND, „Wymuś zatrzymanie” i utratę sieci).
 
 ### 19.3 Otwarte (stan 2026-12-23; punkt 1 zamknięty 2026-12-24 w MOB-026, §19.7)
@@ -663,3 +666,4 @@ Dzwonek (pętla) i wibracja zatrzymywały się przy odebraniu, przy anulowaniu p
 - **MOB-006:** Geist + Geist Mono; rozróżnienie 401 przy logowaniu od wygaśnięcia sesji; rozważyć pełny zakaz `no-console`; zapamiętywanie języka; sprawdzić `Intl.PluralRules` w Hermesie.
 - `react-native-reanimated`, `react-native-worklets`, `react-native-gesture-handler` są wyłączone z autolinkingu (expo-router 58 ściąga je tranzytywnie przez Drawer); kto doda Drawer, JS Stack lub animacje Reanimated, musi je dodać jawnie i zdjąć regułę ESLint (`mobile/README.md`).
 - **Liczby:** MOB 4/27 → 5/27 ✅ (MOB-004); następny wolny numer MOB: MOB-028.
+- **Liczby (2026-12-28, BE-358):** MOB 11/28 → 11/29 ✅ (MOB-029 ⬜); następny wolny numer MOB: MOB-030.

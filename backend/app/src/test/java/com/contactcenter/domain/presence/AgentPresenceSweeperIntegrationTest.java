@@ -75,6 +75,15 @@ class AgentPresenceSweeperIntegrationTest {
     static class NoOpConfig {
     }
 
+    private static com.contactcenter.domain.mobiledevice.MobileDeviceService mobileDevices;
+    /** Clock of the real device service: follows the per-test {@code clock} (set in setUp). */
+    private static volatile java.time.Clock testClock = java.time.Clock.systemUTC();
+    private static final java.time.Clock DEVICE_CLOCK = new java.time.Clock() {
+        @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+        @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+        @Override public Instant instant() { return testClock.instant(); }
+    };
+
     private MutableClock clock;
     private AgentPresenceProperties props;
     private AgentPresenceRegistry registry;
@@ -99,10 +108,16 @@ class AgentPresenceSweeperIntegrationTest {
         RedisTemplate<String, Object> sessionRedis = mock(RedisTemplate.class);
         when(sessionRedis.opsForValue()).thenReturn(sessionRedisOps);
 
-        ctx = JpaTestContext.create(pool, new Class<?>[]{AppUser.class}, new Class<?>[]{NoOpConfig.class},
-                c -> UserServiceTestSupport.registerUserService(c, rabbit, sessionRedis, contactService,
-                        event -> { }));
+        ctx = JpaTestContext.create(pool,
+                new Class<?>[]{AppUser.class, com.contactcenter.domain.mobiledevice.MobileDeviceTestSupport.entity()},
+                new Class<?>[]{NoOpConfig.class,
+                        com.contactcenter.domain.mobiledevice.MobileDeviceTestSupport.repository()},
+                c -> {
+                    UserServiceTestSupport.registerUserService(c, rabbit, sessionRedis, contactService, event -> { });
+                    com.contactcenter.domain.mobiledevice.MobileDeviceTestSupport.registerService(c, DEVICE_CLOCK);
+                });
         userService = ctx.getBean(UserService.class);
+        mobileDevices = ctx.getBean(com.contactcenter.domain.mobiledevice.MobileDeviceService.class);
     }
 
     @AfterAll
@@ -116,6 +131,7 @@ class AgentPresenceSweeperIntegrationTest {
         published.clear();
         org.mockito.Mockito.reset(sessionRedisOps, contactService);
         clock = new MutableClock(Instant.now());
+        testClock = clock;
         props = new AgentPresenceProperties();
         redis = RedisTestContainer.stringTemplate();
         epochKey = "presence:epoch:test:" + UUID.randomUUID();
@@ -132,6 +148,8 @@ class AgentPresenceSweeperIntegrationTest {
     void tearDown() {
         TenantContext.clear();
         for (UUID t : myTenants) {
+            jdbc.update("DELETE FROM agent_mobile_device WHERE tenant_id = ?", t);
+            jdbc.update("DELETE FROM refresh_token WHERE tenant_id = ?", t);
             jdbc.update("DELETE FROM app_user WHERE tenant_id = ?", t);
         }
     }
@@ -155,7 +173,7 @@ class AgentPresenceSweeperIntegrationTest {
         doAnswer(inv -> userService.findPresenceTrackedAgents().stream()
                 .filter(a -> myTenants.contains(a.tenantId())).toList())
                 .when(scoped).findPresenceTrackedAgents();
-        return new AgentPresenceSweeper(scoped, contactService, registry, props, new SimpleMeterRegistry(), clock);
+        return new AgentPresenceSweeper(scoped, contactService, registry, mobileDevices, props, new SimpleMeterRegistry(), clock);
     }
 
     private String status(UUID id) {
@@ -341,7 +359,7 @@ class AgentPresenceSweeperIntegrationTest {
             }
             return read;
         }).when(scoped).findPresenceTrackedAgents();
-        racing = new AgentPresenceSweeper(scoped, contactService, registry, props, new SimpleMeterRegistry(), clock);
+        racing = new AgentPresenceSweeper(scoped, contactService, registry, mobileDevices, props, new SimpleMeterRegistry(), clock);
         advanceSeconds(120);
         published.clear();
 
@@ -363,9 +381,9 @@ class AgentPresenceSweeperIntegrationTest {
         UserService second = mock(UserService.class, AdditionalAnswers.delegatesTo(userService));
         doAnswer(inv -> stale).when(first).findPresenceTrackedAgents();
         doAnswer(inv -> stale).when(second).findPresenceTrackedAgents();
-        AgentPresenceSweeper one = new AgentPresenceSweeper(first, contactService, registry, props,
+        AgentPresenceSweeper one = new AgentPresenceSweeper(first, contactService, registry, mobileDevices, props,
                 new SimpleMeterRegistry(), clock);
-        AgentPresenceSweeper two = new AgentPresenceSweeper(second, contactService, registry, props,
+        AgentPresenceSweeper two = new AgentPresenceSweeper(second, contactService, registry, mobileDevices, props,
                 new SimpleMeterRegistry(), clock);
         advanceSeconds(120); // both booted at T0, grace elapsed
 
@@ -513,7 +531,7 @@ class AgentPresenceSweeperIntegrationTest {
         doAnswer(inv -> userService.findPresenceTrackedAgents().stream()
                 .filter(a -> myTenants.contains(a.tenantId())).toList())
                 .when(scoped).findPresenceTrackedAgents();
-        return new AgentPresenceSweeper(scoped, contactService, reg, props, new SimpleMeterRegistry(), clock);
+        return new AgentPresenceSweeper(scoped, contactService, reg, mobileDevices, props, new SimpleMeterRegistry(), clock);
     }
 
     private void flushPresenceKeys(UUID... users) {
@@ -541,5 +559,92 @@ class AgentPresenceSweeperIntegrationTest {
 
         assertThat(ids).containsExactly(available);
         assertThat(ids).doesNotContain(offline, deleted, supervisor);
+    }
+
+    // ---------------------------------------------------------------------
+    // BE-358: agent mobilny (prawdziwe SQL urzadzen + sweeper)
+    // ---------------------------------------------------------------------
+
+    /** MOBILE-channel agent with a registered device on a live refresh family. */
+    private UUID mobileAgent(UUID tenant, UserStatus status) {
+        jdbc.update("UPDATE tenant SET mobile_app_enabled = TRUE WHERE tenant_id = ?", tenant);
+        UUID id = agent(tenant, status);
+        UUID sid = UUID.randomUUID();
+        jdbc.update("INSERT INTO refresh_token (token_id, user_id, tenant_id, token_hash, expires_at, is_revoked, "
+                + "session_id) VALUES (?, ?, ?, ?, now() + interval '30 days', FALSE, ?)", UUID.randomUUID(), id,
+                tenant, "t-" + UUID.randomUUID(), sid);
+        mobileDevices.register(new com.contactcenter.domain.mobiledevice.RegisterMobileDeviceCommand(tenant, id,
+                UUID.randomUUID(), "ANDROID", sid, "1.0", "14", "Pixel"));
+        jdbc.update("UPDATE app_user SET voice_endpoint = 'MOBILE' WHERE user_id = ?", id);
+        return id;
+    }
+
+    @Test
+    @DisplayName("BE-358: agent MOBILE bez WS: nietkniety do limitu tenanta (domyslnie 480 min), po limicie OFFLINE; bez TenantContext")
+    void mobileAgentStaysUntilTheTenantLimit() {
+        UUID id = mobileAgent(tenantA, UserStatus.AVAILABLE);
+        AgentPresenceSweeper sweeper = sweeper();
+
+        advanceSeconds(7 * 3600 + 59 * 60);
+        assertThat(sweeper.sweep()).as("under 8 h").isZero();
+        assertThat(status(id)).isEqualTo("AVAILABLE");
+
+        advanceSeconds(2 * 60);
+        assertThat(sweeper.sweep()).as("over 8 h").isEqualTo(1);
+        assertThat(status(id)).isEqualTo("OFFLINE");
+        assertThat(TenantContext.isSet()).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-358: limit ciszy jest per tenant (15 min u A, domyslne 480 u B)")
+    void silenceLimitIsPerTenant() {
+        UUID a = mobileAgent(tenantA, UserStatus.AVAILABLE);
+        UUID b = mobileAgent(tenantB, UserStatus.AVAILABLE);
+        jdbc.update("UPDATE tenant SET mobile_presence_max_silence_minutes = 15 WHERE tenant_id = ?", tenantA);
+        AgentPresenceSweeper sweeper = sweeper();
+
+        advanceSeconds(16 * 60);
+        assertThat(sweeper.sweep()).isEqualTo(1);
+
+        assertThat(status(a)).isEqualTo("OFFLINE");
+        assertThat(status(b)).isEqualTo("AVAILABLE");
+    }
+
+    @Test
+    @DisplayName("BE-358: heartbeat odsuwa OFFLINE; uniewazniony telefon = zwykla regula WEB (OFFLINE po karencji)")
+    void heartbeatKeepsAgentRevokedDeviceDoesNot() {
+        UUID kept = mobileAgent(tenantA, UserStatus.AVAILABLE);
+        UUID revoked = mobileAgent(tenantA, UserStatus.AVAILABLE);
+        jdbc.update("UPDATE agent_mobile_device SET revoked_at = now(), revoke_reason = 'UNREGISTERED' "
+                + "WHERE user_id = ?", revoked);
+        UUID installation = jdbc.queryForObject("SELECT installation_id FROM agent_mobile_device WHERE user_id = ?",
+                UUID.class, kept);
+        AgentPresenceSweeper sweeper = sweeper();
+
+        advanceSeconds(7 * 3600 + 30 * 60);
+        mobileDevices.heartbeat(tenantA, kept, installation);
+        advanceSeconds(60 * 60); // 8.5 h after registration, 1 h after the heartbeat
+
+        assertThat(sweeper.sweep()).isEqualTo(1);
+        assertThat(status(kept)).isEqualTo("AVAILABLE");
+        assertThat(status(revoked)).isEqualTo("OFFLINE");
+    }
+
+    @Test
+    @DisplayName("BE-358: agent WEB w tym samym tenancie ma karencje BE-210 bez zmian (obok agenta MOBILE)")
+    void webAgentGraceUnchangedNextToMobileAgent() {
+        UUID mobile = mobileAgent(tenantA, UserStatus.AVAILABLE);
+        UUID web = agent(tenantA, UserStatus.AVAILABLE);
+        AgentPresenceSweeper sweeper = sweeper();
+        registry.touch(principal(tenantA, web), "s1");
+        registry.sessionClosed(principal(tenantA, web), "s1");
+
+        advanceSeconds(89);
+        assertThat(sweeper.sweep()).isZero();
+        advanceSeconds(2);
+        assertThat(sweeper.sweep()).isEqualTo(1);
+
+        assertThat(status(web)).isEqualTo("OFFLINE");
+        assertThat(status(mobile)).isEqualTo("AVAILABLE");
     }
 }

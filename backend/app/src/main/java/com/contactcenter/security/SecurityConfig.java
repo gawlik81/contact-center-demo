@@ -192,6 +192,9 @@ public class SecurityConfig {
                 // Czas dzwonienia telefonu agenta mobilnego (BE-357) - SUPER_ADMIN lub ADMIN; wlasnosc tenanta
                 // weryfikuje TenantServiceImpl (CrossTenantAccessException -> 403). Przed regula /api/tenants/**.
                 .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/tenants/*/mobile-ring-timeout").hasAnyRole("SUPER_ADMIN", "ADMIN")
+                // Maksymalny czas ciszy aplikacji mobilnej (BE-358) - jak wyzej: SUPER_ADMIN lub ADMIN, wlasnosc tenanta
+                // weryfikuje TenantServiceImpl. Przed regula /api/tenants/**.
+                .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/tenants/*/mobile-presence-max-silence").hasAnyRole("SUPER_ADMIN", "ADMIN")
                 // Retencja danych per-tenant (polityki/purge/historia) – ADMIN własnego tenanta
                 // (BE-118, EPIC-29). {tenantId} z ścieżki jest jawnie weryfikowane przeciw
                 // TenantContext.getTenantId() w RetentionController (403 przy niezgodności) –

@@ -37,6 +37,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -181,5 +182,34 @@ class AgentMobileDeviceControllerMvcTest {
     @DisplayName("SUPER_ADMIN: 403")
     void superAdminIsForbidden() throws Exception {
         mockMvc.perform(delete(URL)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-358 POST heartbeat: 204, user i tenant z kontekstu, installationId z sciezki")
+    void heartbeat() throws Exception {
+        mockMvc.perform(post(URL + "/heartbeat")).andExpect(status().isNoContent());
+
+        verify(service).heartbeat(TENANT, USER, INSTALLATION);
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-358 POST heartbeat: nieaktywne urzadzenie -> 403 z code MOBILE_DEVICE_NOT_ACTIVE (aplikacja rejestruje ponownie)")
+    void heartbeatOfInactiveDevice() throws Exception {
+        doThrow(new MobileAccessDeniedException(Code.MOBILE_DEVICE_NOT_ACTIVE, "x"))
+                .when(service).heartbeat(TENANT, USER, INSTALLATION);
+
+        mockMvc.perform(post(URL + "/heartbeat")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MOBILE_DEVICE_NOT_ACTIVE"));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-358 POST heartbeat: tylko AGENT (ADMIN -> 403, serwis nietkniety)")
+    void heartbeatOnlyForAgents() throws Exception {
+        mockMvc.perform(post(URL + "/heartbeat")).andExpect(status().isForbidden());
+
+        verify(service, never()).heartbeat(any(), any(), any());
     }
 }

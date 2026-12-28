@@ -776,6 +776,63 @@ class TenantServiceTest {
         }
 
         @Test
+        @DisplayName("BE-358: limit ciszy - domyslnie 480 min, widoczny w odpowiedzi")
+        void presenceMaxSilenceDefaultsTo480() {
+            assertThat(Tenant.builder().name("x").build().getMobilePresenceMaxSilenceMinutes()).isEqualTo(480);
+            assertThat(TenantResponse.from(activeTenant).mobilePresenceMaxSilenceMinutes()).isEqualTo(480);
+        }
+
+        @Test
+        @DisplayName("BE-358: SUPER_ADMIN zmienia limit ciszy dowolnego tenanta; ta sama wartosc = bez zapisu")
+        void superAdminChangesPresenceMaxSilence() {
+            callerIs("SUPER_ADMIN");
+
+            assertThat(tenantService.updateMobilePresenceMaxSilence(TENANT_ID, 60).mobilePresenceMaxSilenceMinutes())
+                    .isEqualTo(60);
+            assertThat(activeTenant.getMobilePresenceMaxSilenceMinutes()).isEqualTo(60);
+
+            tenantService.updateMobilePresenceMaxSilence(TENANT_ID, 60);
+            verify(tenantRepository, org.mockito.Mockito.times(1)).save(any(Tenant.class));
+        }
+
+        @Test
+        @DisplayName("BE-358: ADMIN zmienia limit ciszy WLASNEGO tenanta, granice 15 i 1440 dozwolone")
+        void adminChangesOwnTenantPresenceMaxSilence() {
+            callerIs("ADMIN");
+            TenantContext.setTenantId(TENANT_ID);
+
+            tenantService.updateMobilePresenceMaxSilence(TENANT_ID, 15);
+            assertThat(activeTenant.getMobilePresenceMaxSilenceMinutes()).isEqualTo(15);
+            tenantService.updateMobilePresenceMaxSilence(TENANT_ID, 1440);
+            assertThat(activeTenant.getMobilePresenceMaxSilenceMinutes()).isEqualTo(1440);
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings = {"ADMIN", "SUPERVISOR", "AGENT"})
+        @DisplayName("BE-358: rola tenanta A nie zmieni limitu tenanta B: CrossTenantAccessException, bez zapisu")
+        void otherTenantCannotChangePresenceMaxSilence(String role) {
+            callerIs(role);
+            TenantContext.setTenantId(UUID.randomUUID());
+
+            assertThatThrownBy(() -> tenantService.updateMobilePresenceMaxSilence(TENANT_ID, 60))
+                    .isInstanceOf(com.contactcenter.domain.exception.CrossTenantAccessException.class);
+            assertThat(activeTenant.getMobilePresenceMaxSilenceMinutes()).isEqualTo(480);
+            verify(tenantRepository, org.mockito.Mockito.never()).save(any(Tenant.class));
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(ints = {-1, 0, 14, 1441, 100000})
+        @DisplayName("BE-358: obrona w serwisie: poza 15-1440 -> BusinessValidationException, bez zapisu")
+        void serviceRejectsPresenceMaxSilenceOutOfRange(int minutes) {
+            callerIs("SUPER_ADMIN");
+
+            assertThatThrownBy(() -> tenantService.updateMobilePresenceMaxSilence(TENANT_ID, minutes))
+                    .isInstanceOf(com.contactcenter.domain.exception.BusinessValidationException.class);
+            assertThat(activeTenant.getMobilePresenceMaxSilenceMinutes()).isEqualTo(480);
+            verify(tenantRepository, org.mockito.Mockito.never()).save(any(Tenant.class));
+        }
+
+        @Test
         @DisplayName("domyslnie wylaczona; odczyt tenanta zwraca pole")
         void defaultIsFalseAndReadable() {
             assertThat(Tenant.builder().name("x").build().isMobileAppEnabled()).isFalse();

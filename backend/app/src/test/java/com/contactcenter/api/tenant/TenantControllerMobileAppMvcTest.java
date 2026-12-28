@@ -57,7 +57,7 @@ class TenantControllerMobileAppMvcTest {
 
     private static TenantResponse response(boolean mobileAppEnabled) {
         return new TenantResponse(TENANT_ID, "Acme", TenantStatus.ACTIVE, Map.of("timezone", "Europe/Warsaw"),
-                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), false, mobileAppEnabled, 30,
+                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), false, mobileAppEnabled, 30, 480,
                 Instant.now(), Instant.now());
     }
 
@@ -198,6 +198,76 @@ class TenantControllerMobileAppMvcTest {
         when(tenantService.updateMobileRingTimeout(TENANT_ID, seconds)).thenReturn(response(true));
 
         patchRing("{\"mobileRingTimeoutSeconds\":" + seconds + "}").andExpect(status().isOk());
+    }
+
+    // ---- BE-358: limit ciszy aplikacji mobilnej (PATCH /api/tenants/{id}/mobile-presence-max-silence) ----
+
+    private org.springframework.test.web.servlet.ResultActions patchSilence(String body) throws Exception {
+        return mockMvc.perform(patch("/api/tenants/{id}/mobile-presence-max-silence", TENANT_ID)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"SUPER_ADMIN", "ADMIN"})
+    @DisplayName("BE-358: SUPER_ADMIN i ADMIN moga zmienic limit ciszy; wartosc trafia do serwisu")
+    void adminAndSuperAdminMayChangeSilenceLimit(String role) throws Exception {
+        when(tenantService.updateMobilePresenceMaxSilence(TENANT_ID, 60)).thenReturn(response(true));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("u", "p",
+                        java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_" + role))));
+        try {
+            patchSilence("{\"mobilePresenceMaxSilenceMinutes\":60}").andExpect(status().isOk())
+                    .andExpect(jsonPath("$.mobilePresenceMaxSilenceMinutes").value(480));
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        verify(tenantService).updateMobilePresenceMaxSilence(TENANT_ID, 60);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"AGENT", "SUPERVISOR"})
+    @DisplayName("BE-358: AGENT i SUPERVISOR: 403, serwis niewywolany")
+    void otherRolesCannotChangeSilenceLimit(String role) throws Exception {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("u", "p",
+                        java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_" + role))));
+        try {
+            patchSilence("{\"mobilePresenceMaxSilenceMinutes\":60}").andExpect(status().isForbidden());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        verifyNoInteractions(tenantService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {-1, 0, 14, 1441, 100000})
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-358: wartosc poza 15-1440 -> 422, serwis niewywolany")
+    void silenceOutOfRangeIs422(int minutes) throws Exception {
+        patchSilence("{\"mobilePresenceMaxSilenceMinutes\":" + minutes + "}")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errors.mobilePresenceMaxSilenceMinutes").exists());
+        verifyNoInteractions(tenantService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-358: brak pola -> 422")
+    void silenceMissingValueIs422() throws Exception {
+        patchSilence("{}").andExpect(status().isUnprocessableEntity());
+        verifyNoInteractions(tenantService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-358: ADMIN cudzego tenanta: 403 (CrossTenantAccessException z serwisu)")
+    void silenceAdminOfAnotherTenantIsForbidden() throws Exception {
+        when(tenantService.updateMobilePresenceMaxSilence(TENANT_ID, 60)).thenThrow(
+                new com.contactcenter.domain.exception.CrossTenantAccessException(TENANT_ID, UUID.randomUUID()));
+
+        patchSilence("{\"mobilePresenceMaxSilenceMinutes\":60}").andExpect(status().isForbidden());
     }
 
     @Test

@@ -56,8 +56,11 @@ class RoutingPassVoiceLoadQueryCountTest {
 
     private final ContactService contactService = mock(ContactService.class);
     private final RabbitTemplate rabbitTemplate = mock(RabbitTemplate.class);
+    private final com.contactcenter.domain.mobiledevice.MobileDeviceService mobileDevices =
+            mock(com.contactcenter.domain.mobiledevice.MobileDeviceService.class);
     private final DefaultRoutingEngine engine = spy(new DefaultRoutingEngine(
-            mock(RedisTemplate.class), mock(UserService.class), contactService));
+            mock(RedisTemplate.class), mock(UserService.class), contactService,
+            new AgentChannelEligibility(mobileDevices, new io.micrometer.core.instrument.simple.SimpleMeterRegistry())));
     private RoutingServiceImpl service;
 
     private void wire(List<Contact> queued) {
@@ -112,6 +115,21 @@ class RoutingPassVoiceLoadQueryCountTest {
 
             verify(contactService, times(1)).findAgentIdsWithVoiceLoad(eq(TENANT_ID), anyCollection());
             verify(contactService, never()).assignQueuedContact(any(), any(), any(), any());
+        }
+    }
+
+    @Test
+    @DisplayName("BE-358: stan agentow mobilnych = ZAWSZE jedno zapytanie na przebieg (1, 5, 40 kontaktow), bez N+1")
+    void mobileStateProbeIsOncePerPass() {
+        for (int contacts : new int[]{1, 5, 40}) {
+            org.mockito.Mockito.clearInvocations(mobileDevices);
+            wire(phoneContacts(contacts));
+            when(contactService.findAgentIdsWithVoiceLoad(eq(TENANT_ID), anyCollection())).thenReturn(Set.of());
+            when(contactService.assignQueuedContact(any(), any(), any(), any())).thenReturn(AssignmentResult.AGENT_BUSY);
+
+            runPass();
+
+            verify(mobileDevices, times(1)).findMobileAgentStates(eq(TENANT_ID), anyCollection());
         }
     }
 

@@ -534,6 +534,35 @@ class TenantServiceImpl implements TenantService {
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>BE-358 (Q-13): jak {@link #updateMobileRingTimeout}: ADMIN tylko własnego tenanta, SUPER_ADMIN dowolnego;
+     * zakres 15-1440 min (422). Zmiana działa od następnego przebiegu sweepera obecności (limit jest czytany z tenanta
+     * w każdym przebiegu, bez cache).
+     */
+    @Audited(action = "TENANT_MOBILE_PRESENCE_MAX_SILENCE_UPDATED", entityType = "TENANT")
+    @Transactional
+    @Override
+    public TenantResponse updateMobilePresenceMaxSilence(UUID tenantId, int minutes) {
+        assertSameTenantUnlessSuperAdmin(tenantId, "zaktualizować limit ciszy aplikacji mobilnej");
+        if (minutes < Tenant.MIN_MOBILE_PRESENCE_MAX_SILENCE_MINUTES
+                || minutes > Tenant.MAX_MOBILE_PRESENCE_MAX_SILENCE_MINUTES) {
+            throw new BusinessValidationException("mobilePresenceMaxSilenceMinutes musi byc w zakresie "
+                    + Tenant.MIN_MOBILE_PRESENCE_MAX_SILENCE_MINUTES + "-"
+                    + Tenant.MAX_MOBILE_PRESENCE_MAX_SILENCE_MINUTES);
+        }
+        Tenant tenant = findTenantOrThrow(tenantId);
+        if (minutes == tenant.getMobilePresenceMaxSilenceMinutes()) {
+            return TenantResponse.from(tenant); // idempotent: nothing to write
+        }
+        log.info("[TenantService] Zmiana limitu ciszy aplikacji mobilnej: tenant={}, {} -> {} min, rola={}",
+                tenantId, tenant.getMobilePresenceMaxSilenceMinutes(), minutes, TenantContext.getUserRole());
+        tenant.setMobilePresenceMaxSilenceMinutes(minutes);
+        tenant.setUpdatedAt(Instant.now());
+        return TenantResponse.from(tenantRepository.save(tenant));
+    }
+
+    /**
      * Sprawdza czy nazwa tenanta jest dostępna (nie zajęta przez innego tenanta).
      *
      * <p>Porównanie jest case-insensitive (zgodnie z indeksem bazy danych).

@@ -218,6 +218,97 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
                 ? com.contactcenter.domain.tenant.Tenant.DEFAULT_MOBILE_RING_TIMEOUT_SECONDS : v;
     }
 
+    /** Default of {@code tenant.mobile_presence_max_silence_minutes} (V175) for an unreadable value. */
+    private static final int DEFAULT_MAX_SILENCE_MINUTES =
+            com.contactcenter.domain.tenant.Tenant.DEFAULT_MOBILE_PRESENCE_MAX_SILENCE_MINUTES;
+
+    /**
+     * BE-358: the agents of the tenant (among {@code userIds}) whose voice channel is {@code MOBILE}, with the state of
+     * their device, in ONE statement (presence sweeper and routing, batch, no per-agent query). {@code liveDevice} =
+     * an active row with a live refresh family (the same {@link #LIVE_ACTIVE_BASE} predicates); {@code fresh} = that
+     * device's {@code last_seen_at} is younger than the tenant's {@code mobile_presence_max_silence_minutes}. Agents
+     * on the WEB channel (or not active agents of the tenant) are not returned. Read only, sets the RLS variable from
+     * the argument, so it works without a {@code TenantContext}. Uses {@code uq_amd_one_active_per_user}
+     * (partial, {@code revoked_at IS NULL}).
+     */
+    @Transactional
+    List<MobileAgentState> findMobileAgentStates(UUID tenantId, java.util.Collection<UUID> userIds, Instant now) {
+        if (userIds.isEmpty()) {
+            return List.of();
+        }
+        setTenantContextInDb(tenantId);
+        List<?> rows = em.createNativeQuery("""
+                        SELECT u.user_id,
+                               d.device_id IS NOT NULL AS live_device,
+                               COALESCE(d.last_seen_at > CAST(:now AS timestamptz) - make_interval(
+                                   mins => t.mobile_presence_max_silence_minutes), FALSE) AS fresh
+                        FROM app_user u
+                        JOIN tenant t ON t.tenant_id = u.tenant_id
+                        LEFT JOIN agent_mobile_device d
+                               ON d.tenant_id = u.tenant_id AND d.user_id = u.user_id AND d.revoked_at IS NULL
+                              AND t.mobile_app_enabled = TRUE
+                              AND\s""" + FAMILY_LIVE + """
+
+                        WHERE u.tenant_id = CAST(:tenantId AS uuid) AND u.user_id IN (:userIds)
+                          AND u.voice_endpoint = 'MOBILE'
+                          AND u.is_active = TRUE AND u.is_deleted = FALSE AND u.role = 'AGENT'""")
+                .setParameter("tenantId", tenantId.toString()).setParameter("now", now)
+                .setParameter("userIds", userIds).getResultList();
+        List<MobileAgentState> result = new java.util.ArrayList<>(rows.size());
+        for (Object row : rows) {
+            Object[] c = (Object[]) row;
+            result.add(new MobileAgentState((UUID) c[0], Boolean.TRUE.equals(c[1]), Boolean.TRUE.equals(c[2])));
+        }
+        return result;
+    }
+
+    /**
+     * BE-358: which of {@code userIds} are active agents of the tenant on the MOBILE voice channel (no device lookup).
+     * Fallback of the presence sweeper and async routing when {@link #findMobileAgentStates} failed: they then skip
+     * only these. A superset (no is_active / is_deleted / role filter), the safe direction for "skip these".
+     */
+    @Transactional
+    List<UUID> findMobileChannelUserIds(UUID tenantId, java.util.Collection<UUID> userIds) {
+        if (userIds.isEmpty()) {
+            return List.of();
+        }
+        setTenantContextInDb(tenantId);
+        List<?> rows = em.createNativeQuery("""
+                        SELECT u.user_id FROM app_user u
+                        WHERE u.tenant_id = CAST(:tenantId AS uuid) AND u.user_id IN (:userIds)
+                          AND u.voice_endpoint = 'MOBILE'""")
+                .setParameter("tenantId", tenantId.toString()).setParameter("userIds", userIds).getResultList();
+        List<UUID> result = new java.util.ArrayList<>(rows.size());
+        for (Object r : rows) {
+            result.add((UUID) r);
+        }
+        return result;
+    }
+
+    /** BE-358: limit of silence (minutes) of the tenant; native read (global table), default when unusable. */
+    @Transactional
+    int mobilePresenceMaxSilenceMinutes(UUID tenantId) {
+        List<?> rows = em.createNativeQuery(
+                        "SELECT mobile_presence_max_silence_minutes FROM tenant WHERE tenant_id = CAST(:t AS uuid)")
+                .setParameter("t", tenantId.toString()).getResultList();
+        if (rows.isEmpty() || !(rows.get(0) instanceof Number n)) {
+            return DEFAULT_MAX_SILENCE_MINUTES;
+        }
+        return n.intValue();
+    }
+
+    /** BE-358: is there an ACTIVE (not revoked) row of this installation of this agent (heartbeat 404 vs throttled). */
+    @Transactional
+    boolean existsActiveByInstallation(UUID tenantId, UUID userId, UUID installationId) {
+        setTenantContextInDb(tenantId);
+        return !em.createNativeQuery("""
+                        SELECT 1 FROM agent_mobile_device d
+                        WHERE d.tenant_id = CAST(:tenantId AS uuid) AND d.user_id = CAST(:userId AS uuid)
+                          AND d.installation_id = CAST(:installationId AS uuid) AND d.revoked_at IS NULL""")
+                .setParameter("tenantId", tenantId.toString()).setParameter("userId", userId.toString())
+                .setParameter("installationId", installationId.toString()).setMaxResults(1).getResultList().isEmpty();
+    }
+
     /**
      * Role of an ACTIVE, not deleted user of THIS tenant, or empty when the user is not visible in the tenant (other
      * tenant, SUPER_ADMIN, deleted, deactivated). The user/tenant match is checked before any device write.

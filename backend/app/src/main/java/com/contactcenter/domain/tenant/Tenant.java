@@ -90,6 +90,21 @@ public class Tenant {
     @Builder.Default
     private int mobileRingTimeoutSeconds = DEFAULT_MOBILE_RING_TIMEOUT_SECONDS;
 
+    /**
+     * How long (minutes) an agent on the mobile channel may stay silent (no {@code last_seen_at} refresh from the app)
+     * before the presence sweeper switches them to OFFLINE (EPIC-36, BE-358, V175; owner decision 2026-12-28, Q-13).
+     * 15-1440 (DB CHECK), default 480 (8 h). Changed by SUPER_ADMIN or by the ADMIN of the own tenant through
+     * {@code PATCH /api/tenants/{id}/mobile-presence-max-silence}.
+     */
+    @Column(name = "mobile_presence_max_silence_minutes", nullable = false)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.SMALLINT)
+    @Builder.Default
+    private int mobilePresenceMaxSilenceMinutes = DEFAULT_MOBILE_PRESENCE_MAX_SILENCE_MINUTES;
+
+    public static final int DEFAULT_MOBILE_PRESENCE_MAX_SILENCE_MINUTES = 480;
+    public static final int MIN_MOBILE_PRESENCE_MAX_SILENCE_MINUTES = 15;
+    public static final int MAX_MOBILE_PRESENCE_MAX_SILENCE_MINUTES = 1440;
+
     public static final int DEFAULT_MOBILE_RING_TIMEOUT_SECONDS = 30;
     public static final int MIN_MOBILE_RING_TIMEOUT_SECONDS = 10;
     public static final int MAX_MOBILE_RING_TIMEOUT_SECONDS = 60;

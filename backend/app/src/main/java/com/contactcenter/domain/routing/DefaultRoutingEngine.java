@@ -51,6 +51,7 @@ class DefaultRoutingEngine implements RoutingEngine {
     private final RedisTemplate<String, Object> redisTemplate;
     private final UserService userService;
     private final ContactService contactService;
+    private final AgentChannelEligibility channelEligibility;
 
     private static final long COUNT_FAILURE_WARN_INTERVAL_MS = 60_000;
     private final java.util.concurrent.atomic.AtomicLong lastCountFailureWarnAt =
@@ -136,6 +137,11 @@ class DefaultRoutingEngine implements RoutingEngine {
             availableAgents = filterAgentsWithoutVoiceLoad(request, availableAgents, voiceLoad);
         }
 
+        // 3d. BE-358: MOBILE-channel agents get no EMAIL/social and no voice without a reachable device
+        if (!availableAgents.isEmpty()) {
+            availableAgents = filterByChannelEligibility(request, availableAgents, voiceLoad);
+        }
+
         if (availableAgents.isEmpty()) {
             log.debug("[RoutingEngine] Brak dostępnych agentów dla tenant={}", request.tenantId());
             return Optional.empty();
@@ -211,6 +217,13 @@ class DefaultRoutingEngine implements RoutingEngine {
             // BE-230 S7: sticky agent already on a voice call / being dialled is skipped (fallback to the strategy)
             if (isVoiceRequest(request) && filterAgentsWithoutVoiceLoad(request, List.of(session), voiceLoad).isEmpty()) {
                 log.debug("[RoutingEngine] Sticky agent ma już połączenie głosowe: agentId={}", preferredAgentId);
+                return Optional.empty();
+            }
+
+            // BE-358: a MOBILE agent without a reachable device (voice) or any MOBILE agent (EMAIL/social) is skipped
+            if (filterByChannelEligibility(request, List.of(session), voiceLoad).isEmpty()) {
+                log.debug("[RoutingEngine] Sticky agent mobilny nieuprawniony do kanalu {}: agentId={}",
+                        request.contactChannel(), preferredAgentId);
                 return Optional.empty();
             }
 
@@ -310,6 +323,19 @@ class DefaultRoutingEngine implements RoutingEngine {
         log.debug("[RoutingEngine] Po filtrze obciążenia głosowego: {}/{} agentów, queue={}",
                 free.size(), agents.size(), request.queueId());
         return free;
+    }
+
+    /**
+     * BE-358: see {@link AgentChannelEligibility}. Never throws. On a read error PHONE is fail-open (NO_DIAL_TARGET and
+     * the monitor are the safety net); EMAIL/social excludes only the MOBILE-channel agents (fallback read), or all
+     * candidates for the pass when even the fallback fails.
+     */
+    private List<AgentSessionData> filterByChannelEligibility(RoutingRequest request, List<AgentSessionData> agents,
+                                                              VoiceLoadSnapshot voiceLoad) {
+        Set<UUID> ineligible = channelEligibility.ineligibleAmong(request.tenantId(), request.contactChannel(),
+                agents.stream().map(AgentSessionData::agentId).toList(), voiceLoad);
+        return ineligible.isEmpty() ? agents
+                : agents.stream().filter(a -> !ineligible.contains(a.agentId())).toList();
     }
 
     // =========================================================================

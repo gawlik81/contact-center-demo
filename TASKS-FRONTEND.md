@@ -163,7 +163,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 **EPIC-36 – Mobilna aplikacja agenta (nowe z BE-357)**
 
 - FE-218 – Powód przerwy po nieodebranym połączeniu na telefonie (agent i supervisor) (Should Have, S; zależy od BE-357 ✅) — ⬜ (założony 2026-12-28)
-- FE-219 – Panel administratora: czas dzwonienia na telefon agenta (Should Have, S; zależy od BE-357 ✅) — ⬜ (założony 2026-12-28)
+- FE-219 – Panel administratora: ustawienia aplikacji mobilnej — czas dzwonienia i limit ciszy (Should Have, S; zależy od BE-357 ✅, BE-358 ✅) — ⬜ (założony 2026-12-28; rozszerzony 2026-12-28)
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -8917,32 +8917,37 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ---
 
-### FE-219 – Panel administratora: czas dzwonienia na telefon agenta
+### FE-219 – Panel administratora: ustawienia aplikacji mobilnej (czas dzwonienia i limit ciszy)
 
 **Typ:** Feature
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-357 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-28, z BE-357)
-**Blokuje:** brak; powiązane: FE-202 (flaga aplikacji mobilnej w panelu platformy), BE-357 ✅
+**Zależy od:** BE-357 ✅, BE-358 ✅ (2026-12-28)
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z BE-357; 2026-12-28 rozszerzony o limit ciszy z BE-358)
+**Blokuje:** brak; powiązane: FE-202 (flaga aplikacji mobilnej w panelu platformy), BE-357 ✅, BE-358 ✅
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden` dla walidacji i błędów, `clarify` dla opisu ustawienia)
 
 **Opis:** Ustawienie czasu dzwonienia na telefon agenta (sekundy, 10–60, domyślnie 30), dostępne dla ADMIN (własny tenant) i SUPER_ADMIN (decyzja właściciela 2026-12-28). Aktualna wartość z `TenantResponse.mobileRingTimeoutSeconds`, zapis przez `PATCH /api/tenants/{id}/mobile-ring-timeout` (body `{"mobileRingTimeoutSeconds": n}`); błąd walidacji backendu to 422, obsłużyć go przy polu. Ustawienie widoczne tylko wtedy, gdy tenant ma włączoną aplikację mobilną (`mobileAppEnabled`); włączanie samej aplikacji zostaje wyłącznie dla SUPER_ADMIN (FE-202).
 
+**Rozszerzenie z BE-358 ✅ (2026-12-28):** obok czasu dzwonienia drugie ustawienie — limit ciszy aplikacji mobilnej (po ilu minutach bez sygnału z aplikacji, np. w tle albo telefon w kieszeni, agent mobilny przechodzi na `OFFLINE`; do tego czasu jest dostępny i dostaje połączenia na telefon). Zakres 15–1440 min (24 h), domyślnie 480 min (8 h). Aktualna wartość z `TenantResponse.mobilePresenceMaxSilenceMinutes`, zapis przez `PATCH /api/tenants/{id}/mobile-presence-max-silence` (body `{"mobilePresenceMaxSilenceMinutes": n}`); poza zakresem 422, pokazać przy polu. Uprawnienia jak dla czasu dzwonienia: ADMIN własnego tenanta i SUPER_ADMIN (decyzja właściciela 2026-12-28, §14 pyt. 13: ustawienie per tenant). Opis pola powinien zaznaczać, że po przekroczeniu limitu agent bez otwartego weba przechodzi na `OFFLINE` i przestaje dostawać połączenia.
+
 **Kryteria akceptacji:**
 - [ ] Pole z aktualną wartością i zapisem; zakres 10–60 s walidowany po stronie klienta, domyślnie 30
 - [ ] Odpowiedź 422 pokazana przy polu (komunikat serwera), bez utraty wpisanej wartości
 - [ ] Widoczne dla ADMIN (własny tenant) i SUPER_ADMIN; niewidoczne dla innych ról i gdy tenant nie ma włączonej aplikacji mobilnej
 - [ ] Po zapisie wartość odświeżona z odpowiedzi; stan ładowania i błędu sieci obsłużone
+- [ ] Drugie pole: limit ciszy w minutach (15–1440, domyślnie 480) z walidacją po stronie klienta, zapisem przez `PATCH .../mobile-presence-max-silence` i odświeżeniem wartości z odpowiedzi
+- [ ] Odpowiedź 422 dla limitu ciszy pokazana przy tym polu (osobno od pola czasu dzwonienia), bez utraty wpisanej wartości
+- [ ] Widoczność i uprawnienia drugiego pola jak pierwszego (ADMIN własny tenant, SUPER_ADMIN; tylko przy włączonej aplikacji mobilnej)
 - [ ] `pl`, `en`, `de`, `uk`; dostępność z klawiatury
 
-**Testy:** Vitest (serwis tenanta, komponent: walidacja zakresu, 422, widoczność wg roli i flagi); `npm run lint`, `npm run format:check`, `npm run build`.
+**Testy:** Vitest (serwis tenanta, komponent: walidacja zakresu obu pól, 422, widoczność wg roli i flagi); `npm run lint`, `npm run format:check`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` BE-357 ✅; `Blokuje` brak; powiązane FE-202.
+**Zależności:** `Zależy od` BE-357 ✅, BE-358 ✅; `Blokuje` brak; powiązane FE-202.
 
 ---
 

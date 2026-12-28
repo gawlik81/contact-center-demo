@@ -34,6 +34,10 @@ import java.util.regex.Pattern;
  * {@link AgentVoiceEndpointServiceImpl#get} / the device hooks; this resolver never writes it, so the answer for the
  * current attempt is "no target" even before the repair.
  *
+ * <p>Liveness only, NOT freshness ({@code last_seen_at}): presence and routing (BE-358) already refuse a device that
+ * has been silent past the tenant limit, but a call that was already assigned may still wake a device just past the
+ * limit through push, so the dial-time check must not be tightened to freshness.
+ *
  * <p>An id that is not an active, not deleted AGENT of the tenant has no {@code voice_endpoint} row; it keeps the
  * pre-BE-355 behaviour (a {@code WEB} address), the caller already validated the agent.
  *

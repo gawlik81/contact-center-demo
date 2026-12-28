@@ -138,6 +138,21 @@ public interface TenantService {
     TenantResponse updateMobileRingTimeout(UUID tenantId, int seconds);
 
     /**
+     * Sets how long (minutes, 15-1440, default 480) a mobile agent may stay silent before the presence sweeper
+     * switches them to OFFLINE (EPIC-36, BE-358).
+     *
+     * <p>SUPER_ADMIN changes any tenant, ADMIN only their own.
+     *
+     * @param tenantId UUID tenanta
+     * @param minutes  new limit in minutes
+     * @return DTO of the updated tenant
+     * @throws EntityNotFoundException     when the tenant does not exist
+     * @throws CrossTenantAccessException  when an ADMIN tries to change another tenant
+     * @throws BusinessValidationException when the value is outside 15-1440
+     */
+    TenantResponse updateMobilePresenceMaxSilence(UUID tenantId, int minutes);
+
+    /**
      * Sprawdza czy nazwa tenanta jest dostępna (nie zajęta przez innego tenanta).
      *
      * <p>Porównanie jest case-insensitive (zgodnie z indeksem bazy danych).

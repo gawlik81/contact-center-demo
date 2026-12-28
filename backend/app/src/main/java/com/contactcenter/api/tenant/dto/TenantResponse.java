@@ -51,6 +51,12 @@ public record TenantResponse(
                 example = "30")
         int mobileRingTimeoutSeconds,
 
+        @Schema(description = "Maksymalny czas ciszy aplikacji mobilnej agenta (minuty, 15-1440, domyslnie 480) - po nim "
+                              + "agent mobilny przechodzi na OFFLINE (EPIC-36, BE-358). Zmienia go SUPER_ADMIN lub ADMIN "
+                              + "wlasnego tenanta przez PATCH /api/tenants/{id}/mobile-presence-max-silence.",
+                example = "480")
+        int mobilePresenceMaxSilenceMinutes,
+
         @Schema(description = "Czas utworzenia (UTC)")
         Instant createdAt,
 
@@ -82,6 +88,7 @@ public record TenantResponse(
                 tenant.isAiAgentsEnabled(),
                 tenant.isMobileAppEnabled(),
                 tenant.getMobileRingTimeoutSeconds(),
+                tenant.getMobilePresenceMaxSilenceMinutes(),
                 tenant.getCreatedAt(),
                 tenant.getUpdatedAt()
         );

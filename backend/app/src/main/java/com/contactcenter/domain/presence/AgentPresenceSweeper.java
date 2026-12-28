@@ -1,6 +1,8 @@
 package com.contactcenter.domain.presence;
 
 import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.mobiledevice.MobileAgentState;
+import com.contactcenter.domain.mobiledevice.MobileDeviceService;
 import com.contactcenter.domain.presence.AgentPresenceRegistry.Presence;
 import com.contactcenter.domain.presence.AgentPresenceRegistry.AgentRef;
 import com.contactcenter.domain.user.AgentPresenceCandidate;
@@ -21,8 +23,10 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
@@ -46,6 +50,20 @@ import java.util.stream.Stream;
  * restarted without persistence). Either way a Redis problem gives every agent a full new grace period to ping
  * again instead of switching them all OFFLINE at once.
  *
+ * <p>BE-358 (EPIC-36, owner decisions 2026-12-28, Q-13): an agent whose voice channel is {@code MOBILE} needs no
+ * WebSocket. While the agent has a LIVE device ({@link MobileDeviceService#findMobileAgentStates}: active row with a
+ * live session, tenant app on) whose {@code last_seen_at} is younger than the tenant's
+ * {@code mobile_presence_max_silence_minutes} (default 480), AVAILABLE / AFTER_CONTACT / BREAK are never switched OFFLINE;
+ * an open web session still counts as presence on its own (both open = present while either is alive). Past the limit
+ * the usual web rule applies (no WebSocket within the grace period = OFFLINE, cause {@value #CAUSE_MOBILE_SILENCE}).
+ * BUSY keeps the BE-210 rule (a PHONE contact in progress protects; otherwise orphan timeout) - the server side of
+ * BUSY/AFTER_CONTACT for the phone is BE-359. The device states are read per TENANT in batches, only for agents that
+ * are not connected over WebSocket, WITHOUT a {@code TenantContext} (the service sets the RLS variable from the
+ * tenant argument; scheduler thread, DB-125 review M1); a failed read means "present" for that tenant's MOBILE-channel
+ * agents only (nobody is switched on an error; counter {@value #METRIC_MOBILE_READ_FAILURE}); its web agents keep the
+ * BE-210 sweep. Right before the write the single agent's device is re-read, so a heartbeat that landed after the
+ * batch read wins.
+ *
  * <p>Cost: candidates are a light projection and the presence of all of them is read in pipelined batches
  * (not 2 round trips per agent); the startup pass runs asynchronously (does not block {@code ApplicationReadyEvent}).
  *
@@ -65,10 +83,16 @@ class AgentPresenceSweeper {
     static final String METRIC_AUTO_OFFLINE = "agent.presence.auto_offline";
     static final String CAUSE_WS_DISCONNECT = "WS_DISCONNECT";
     static final String CAUSE_NO_PRESENCE = "SWEEPER_NO_PRESENCE";
+    /** BE-358: a mobile agent whose app has been silent past the tenant limit. */
+    static final String CAUSE_MOBILE_SILENCE = "MOBILE_SILENCE";
+    /** BE-358: a mobile agent whose device is gone (revoked, session ended, app switched off) and who has no web. */
+    static final String CAUSE_MOBILE_DEVICE_GONE = "MOBILE_DEVICE_GONE";
+    static final String METRIC_MOBILE_READ_FAILURE = "agent.presence.mobile_read_failures";
 
     private final UserService userService;
     private final ContactService contactService;
     private final AgentPresenceRegistry registry;
+    private final MobileDeviceService mobileDevices;
     private final AgentPresenceProperties props;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
@@ -82,23 +106,26 @@ class AgentPresenceSweeper {
 
     @Autowired
     AgentPresenceSweeper(UserService userService, ContactService contactService, AgentPresenceRegistry registry,
-                         AgentPresenceProperties props, MeterRegistry meterRegistry, TaskScheduler taskScheduler) {
-        this(userService, contactService, registry, props, meterRegistry, Clock.systemUTC(),
+                         MobileDeviceService mobileDevices, AgentPresenceProperties props, MeterRegistry meterRegistry,
+                         TaskScheduler taskScheduler) {
+        this(userService, contactService, registry, mobileDevices, props, meterRegistry, Clock.systemUTC(),
                 task -> taskScheduler.schedule(task, Instant.now()));
     }
 
     /** Test constructor: the startup pass runs inline. */
     AgentPresenceSweeper(UserService userService, ContactService contactService, AgentPresenceRegistry registry,
-                         AgentPresenceProperties props, MeterRegistry meterRegistry, Clock clock) {
-        this(userService, contactService, registry, props, meterRegistry, clock, Runnable::run);
+                         MobileDeviceService mobileDevices, AgentPresenceProperties props, MeterRegistry meterRegistry,
+                         Clock clock) {
+        this(userService, contactService, registry, mobileDevices, props, meterRegistry, clock, Runnable::run);
     }
 
     AgentPresenceSweeper(UserService userService, ContactService contactService, AgentPresenceRegistry registry,
-                         AgentPresenceProperties props, MeterRegistry meterRegistry, Clock clock,
-                         Executor startupExecutor) {
+                         MobileDeviceService mobileDevices, AgentPresenceProperties props, MeterRegistry meterRegistry,
+                         Clock clock, Executor startupExecutor) {
         this.userService = userService;
         this.contactService = contactService;
         this.registry = registry;
+        this.mobileDevices = mobileDevices;
         this.props = props;
         this.meterRegistry = meterRegistry;
         this.clock = clock;
@@ -168,6 +195,8 @@ class AgentPresenceSweeper {
             log.info("[Presence] Redis znowu dostepny - karencja liczona od {}", redisRecoveredAt);
         }
 
+        Map<UUID, TenantMobile> mobileByTenant = readMobileStates(candidates, presence);
+
         int switched = 0;
         for (AgentPresenceCandidate agent : candidates) {
             Presence agentPresence = presence.get(new AgentRef(agent.tenantId(), agent.id()));
@@ -177,7 +206,12 @@ class AgentPresenceSweeper {
             // Own thread (scheduler / startup): no inherited context; set per agent and always clear.
             TenantContext.setTenantId(agent.tenantId());
             try {
-                if (sweepAgent(agent, agentPresence, epoch)) {
+                TenantMobile tenantMobile = mobileByTenant.get(agent.tenantId());
+                if (tenantMobile != null && tenantMobile.skips(agent.id())) {
+                    continue; // BE-358: MOBILE agent whose device state is unreadable - nobody is switched on an error
+                }
+                MobileAgentState mobile = tenantMobile == null ? null : tenantMobile.states().get(agent.id());
+                if (sweepAgent(agent, agentPresence, epoch, mobile)) {
                     switched++;
                 }
             } catch (Exception e) {
@@ -194,10 +228,59 @@ class AgentPresenceSweeper {
         return switched;
     }
 
-    private boolean sweepAgent(AgentPresenceCandidate agent, Presence presence, Instant epoch) {
+    /**
+     * BE-358: device state of the agents that are NOT connected over WebSocket (the only ones whose device can change
+     * the verdict), per tenant, in batches; no {@code TenantContext} is needed (none is set at this point of the pass).
+     * When the batch read of a tenant fails, only that tenant's MOBILE-channel agents are skipped (found by a cheaper
+     * fallback read of {@code voice_endpoint}); when even that fails, all its UNCONNECTED agents are skipped.
+     */
+    private Map<UUID, TenantMobile> readMobileStates(List<AgentPresenceCandidate> candidates,
+                                                     Map<AgentRef, Presence> presence) {
+        Map<UUID, List<UUID>> unconnectedByTenant = new HashMap<>();
+        for (AgentPresenceCandidate c : candidates) {
+            Presence p = presence.get(new AgentRef(c.tenantId(), c.id()));
+            if (p != null && !p.connected() && c.status() != UserStatus.BUSY) {
+                unconnectedByTenant.computeIfAbsent(c.tenantId(), t -> new java.util.ArrayList<>()).add(c.id());
+            }
+        }
+        Map<UUID, TenantMobile> result = new HashMap<>();
+        unconnectedByTenant.forEach((tenantId, ids) -> {
+            try {
+                result.put(tenantId, new TenantMobile(mobileDevices.findMobileAgentStates(tenantId, ids),
+                        java.util.Set.of()));
+                return;
+            } catch (Exception e) {
+                meterRegistry.counter(METRIC_MOBILE_READ_FAILURE, "scope", "states").increment();
+                log.warn("[Presence] Nie mozna odczytac urzadzen mobilnych tenanta {}: {}", tenantId, e.getMessage());
+            }
+            try {
+                result.put(tenantId, new TenantMobile(Map.of(), mobileDevices.findMobileChannelUserIds(tenantId, ids)));
+            } catch (Exception e) {
+                meterRegistry.counter(METRIC_MOBILE_READ_FAILURE, "scope", "fallback").increment();
+                log.warn("[Presence] Nie mozna ustalic agentow mobilnych tenanta {} - pomijam jego niepolaczonych "
+                        + "agentow w tym przebiegu: {}", tenantId, e.getMessage());
+                result.put(tenantId, new TenantMobile(Map.of(), java.util.Set.copyOf(ids)));
+            }
+        });
+        return result;
+    }
+
+    /** Device states of one tenant's unconnected agents, or what to skip when they could not be read. */
+    private record TenantMobile(Map<UUID, MobileAgentState> states, java.util.Set<UUID> unreadableMobile) {
+        boolean skips(UUID agentId) {
+            return unreadableMobile.contains(agentId);
+        }
+    }
+
+    private boolean sweepAgent(AgentPresenceCandidate agent, Presence presence, Instant epoch,
+                               MobileAgentState mobile) {
         Instant now = clock.instant();
         UserStatus status = agent.status();
         if (presence.connected()) {
+            return false;
+        }
+        if (mobile != null && mobile.reachable() && status != UserStatus.BUSY) {
+            log.trace("[Presence] Agent mobilny z swiezym urzadzeniem - obecny: userId={}", agent.id());
             return false;
         }
 
@@ -218,10 +301,29 @@ class AgentPresenceSweeper {
             log.debug("[Presence] Agent wrocil tuz przed zapisem - pomijam: userId={}", agent.id());
             return false;
         }
+        // BE-358 race: a heartbeat may have landed after the batch read; re-read this one agent's device (one cheap
+        // statement, only for the rare agent about to be switched). A failed re-read = do not switch.
+        if (mobile != null && status != UserStatus.BUSY) {
+            try {
+                MobileAgentState again = mobileDevices.findMobileAgentStates(agent.tenantId(), List.of(agent.id()))
+                        .get(agent.id());
+                if (again != null && again.reachable()) {
+                    log.debug("[Presence] Heartbeat tuz przed zapisem - agent mobilny obecny: userId={}", agent.id());
+                    return false;
+                }
+            } catch (Exception e) {
+                meterRegistry.counter(METRIC_MOBILE_READ_FAILURE, "scope", "recheck").increment();
+                log.warn("[Presence] Ponowny odczyt urzadzenia agenta nieudany - pomijam: userId={}: {}", agent.id(),
+                        e.getMessage());
+                return false;
+            }
+        }
 
         boolean switched = userService.markOfflineOnPresenceTimeout(agent.id(), agent.tenantId(), status);
         if (switched) {
-            String cause = presence.lastSeen() != null && presence.lastSeen().isAfter(floor)
+            String cause = mobile != null && status != UserStatus.BUSY
+                    ? (mobile.liveDevice() ? CAUSE_MOBILE_SILENCE : CAUSE_MOBILE_DEVICE_GONE)
+                    : presence.lastSeen() != null && presence.lastSeen().isAfter(floor)
                     ? CAUSE_WS_DISCONNECT : CAUSE_NO_PRESENCE;
             log.info("[Presence] Auto-OFFLINE: userId={}, tenantId={}, poprzedni status={}, brak obecnosci od {}s, "
                             + "cause={}", agent.id(), agent.tenantId(), status, absent.toSeconds(), cause);

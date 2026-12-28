@@ -91,4 +91,37 @@ public interface MobileDeviceService {
      * a value outside 10-60 falls back to the 30 s default, so a caller never gets an unusable timeout.
      */
     int mobileRingTimeoutSeconds(UUID tenantId);
+
+    /**
+     * BE-358: how long (minutes, default 480) a mobile agent of the tenant may stay silent before the presence sweeper
+     * switches them OFFLINE ({@code tenant.mobile_presence_max_silence_minutes}). Native read of the global table;
+     * unknown tenant or a value outside 15-1440 falls back to the default.
+     */
+    int mobilePresenceMaxSilenceMinutes(UUID tenantId);
+
+    /**
+     * BE-358: the agents among {@code userIds} whose voice channel is {@code MOBILE}, with the state of their device
+     * (batch: one statement per 1000 ids, no per-agent query). WEB agents are absent from the result. Works without a
+     * {@code TenantContext} (the tenant is an argument), read only (no lazy sweep, unlike {@link #findActiveDevice}).
+     * Used by the presence sweeper and by routing.
+     */
+    java.util.Map<UUID, MobileAgentState> findMobileAgentStates(UUID tenantId, java.util.Collection<UUID> userIds);
+
+    /**
+     * BE-358: ids among {@code userIds} whose voice channel is {@code MOBILE} (no device lookup, batch). Cheap fallback
+     * of the presence sweeper and of async routing when {@link #findMobileAgentStates} failed, so only MOBILE agents
+     * are skipped. Returns a SUPERSET of the agents that have a MOBILE state: no {@code is_active}, deleted or role
+     * filter (the column alone), which is the safe direction for a "skip these" use.
+     */
+    java.util.Set<UUID> findMobileChannelUserIds(UUID tenantId, java.util.Collection<UUID> userIds);
+
+    /**
+     * BE-358: the app came to the foreground (or is otherwise alive): refreshes {@code last_seen_at} of the caller's own
+     * device, throttled in the statement ({@code mobile-device.last-seen-write-interval}, default 60 s), so calling it
+     * on every foreground return is cheap.
+     *
+     * @throws com.contactcenter.domain.exception.MobileAccessDeniedException {@code MOBILE_DEVICE_NOT_ACTIVE} when the
+     *         caller has no active device with this installation id (the app should register again)
+     */
+    void heartbeat(UUID tenantId, UUID userId, UUID installationId);
 }

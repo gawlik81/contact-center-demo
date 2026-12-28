@@ -540,6 +540,10 @@ class RoutingServiceImpl implements RoutingService {
      * (nie rzucamy wyjątku), bo klient jest już w konferencji i ponowna próba bez kontekstu
      * nie ma sensu.
      *
+     * <p>BE-358 known gap: this path assigns a SPECIFIC agent and does not go through {@link RoutingEngine}, so
+     * {@link AgentChannelEligibility} (MOBILE agent: no EMAIL/social, voice only with a reachable device) is NOT applied
+     * here, nor in the transfer-target picker or the dialer's agent choice. Closing it is handed off to BE-433 / BE-360.
+     *
      * @param message wiadomość z danymi przypisania
      */
     @RabbitListener(queues = RabbitMQConfig.QUEUE_AGENT_DIRECT)

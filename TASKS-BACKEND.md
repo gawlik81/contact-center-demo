@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27) | 18 | 0 | 25 | 0 | 43 | — |
-| **RAZEM** | | **322** | **2** | **110** | **3** | **437** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowy BE-434 ⬜ 2026-12-28) | 18 | 0 | 26 | 0 | 44 | — |
+| **RAZEM** | | **322** | **2** | **111** | **3** | **438** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -330,6 +330,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-430 | Reset hasła: jednorazowy link zamiast logowania starym hasłem (US-02-04) (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 | BE-431 | Refresh token: w bazie tylko skrót, a ponowne użycie zużytego tokenu kończy sesję (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 | BE-432 | Wylogowanie z wygasłym access tokenem nie kończy sesji na serwerze (Should Have) | ⬜ Do zrobienia |
+| BE-434 | Węzeł VOICEBOT bez działającego bota nagrywa dzwoniącego na próżno (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -18477,3 +18478,46 @@ Testy komponentu tego nie wykrywają, bo atrapa serwisu zwraca pełną wiadomoś
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
 **Zależności:** `Zależy od` BE-356 ✅, BE-357; `Blokuje` brak; powiązane BE-360, BE-362, BE-416.
+
+---
+
+### BE-434 – Węzeł VOICEBOT bez działającego bota nagrywa dzwoniącego na próżno
+
+**Typ:** Bug (obsługa połączeń)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie rozmowy z voicebotem; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-014 ✅ (usługa Python ASR/NLU), BE-324 ✅ (warunek `VoicebotAvailability#isActive`), BE-328 ✅ (limit i pauza bota), BE-336 ✅ (wyjścia węzła), BE-339 ✅ (kilka sesji bota w połączeniu)
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `IvrEngineServiceImpl#buildVoicebotTwiml` dla tenanta bez aktywnego bota ElevenLabs zwraca `<Record>`, nie sprawdzając, czy działa usługa Python ASR/NLU. Jest ona domyślnie wyłączona (`voicebot.enabled=false`, wtedy `voicebotClient == null`). Skutek:
+- dzwoniący słyszy komunikat węzła albo „Proszę mówić po sygnale”, potem sygnał, i mówi do nagrania (domyślnie do 30 s, najwyżej 120 s);
+- dopiero w `/voicebot-recording` metoda `executeVoicebot` stwierdza brak klienta i kieruje do wyjścia `fallback` lub domyślnej kolejki, z pominięciem kolejki węzła. Wypowiedzi nie analizuje żaden bot;
+- nagranie jest mimo to pobierane w `/voicebot-recording`, a callback `/recording` zleca jego pobranie i zapis.
+
+Grozi to po wyłączeniu bota przez administratora, odebraniu uprawnienia do AI lub przy niepełnej konfiguracji, a po użyciu `VOICEBOT_PLATFORM_ENABLED=false` u wszystkich tenantów z węzłem `VOICEBOT` naraz. Wniosek z kodu, nie odtworzony na żywo.
+
+**Proponowane rozwiązanie:** gdy nie działa ani bot ElevenLabs, ani usługa ASR/NLU, nie zwracać `<Record>`, tylko od razu iść wyjściem `fallback`, a bez niego do kolejki węzła (potem domyślnej), z krótkim komunikatem. Wykorzystać istniejącą obsługę niedostępnego bota (`followFallbackExit`, `queueWithoutElevenLabs`), o ile działa także przy `voicebot.platform.enabled=false`, gdy beana `ElevenLabsVoicebot` nie ma.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd na obecnym kodzie
+- [ ] Bez aktywnego bota i bez usługi ASR/NLU odpowiedź nie zawiera `<Record>`; żadne nagranie nie powstaje
+- [ ] Wyjście `fallback` ma pierwszeństwo; bez niego dzwoniący trafia do kolejki węzła, a gdy jej nie ma, do domyślnej
+- [ ] Dzwoniący słyszy komunikat o łączeniu z konsultantem, a nie prośbę o mówienie po sygnale; komunikat węzła (zapowiedź bota) nie jest odtwarzany
+- [ ] Wyjście `fallback` prowadzące do innego lub tego samego węzła `VOICEBOT` nie tworzy pętli
+- [ ] Działa przy `voicebot.platform.enabled=false`, bez NPE
+- [ ] Etap `VOICEBOT` na osi kontaktu ma wynik `FALLBACK` i jest zamknięty; kontakt nie zostaje w statusie IVR
+- [ ] Usługa ASR/NLU włączona: ścieżka `<Record>` bez zmian. Aktywny bot ElevenLabs: bez zmian
+- [ ] Połączenie, które czekało na `/voicebot-recording` w chwili wdrożenia, kończy się jak dziś (fallback lub kolejka)
+- [ ] `documentation/elevenlabs/voicebot-admin.md` (warunki działania i tabela objawów), `voicebot-developer.md` i `DEPLOYMENT.md` (przełącznik awaryjny) opisują nowe zachowanie
+- [ ] Sprawdzone, czy teksty trybu `ASR_NLU` w edytorze IVR są nadal prawdziwe; jeśli nie, osobne zadanie FE
+
+**Testy:** `IvrEngineElevenLabsTest`, `IvrEngineServiceVoicebotTest` (macierz: bot aktywny lub nie, ASR/NLU włączone lub nie, wyjście `fallback` lub jego brak, kolejka węzła lub jej brak, pętla węzłów, brak kontaktu).
+
+**Nie wchodzi w zakres:** usunięcie ścieżki `<Record>`/Whisper; zmiana warunków aktywności bota; transkrypcja rozmów z konsultantem.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.

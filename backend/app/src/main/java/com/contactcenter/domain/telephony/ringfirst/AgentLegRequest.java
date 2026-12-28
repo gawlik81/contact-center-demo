@@ -10,7 +10,15 @@ import java.util.UUID;
  * @param attemptId our id of the attempt (goes into the status callback URL)
  * @param address   WHERE to dial: the identity of the agent's ACTIVE device, from {@code AgentVoiceAddressResolver}
  * @param label     the only customer-related text for the phone, see {@link CallerLabel}
+ * @param ringTimeoutSeconds how long the provider rings the phone ({@code timeout} of the leg): the tenant's value
+ *                          (BE-357); {@code 0} = use the configured fallback
  */
 public record AgentLegRequest(UUID attemptId, UUID tenantId, UUID contactId, UUID agentId, AgentVoiceAddress address,
-                              String label) {
+                              String label, int ringTimeoutSeconds) {
+
+    /** Request with the fallback ring time. */
+    public AgentLegRequest(UUID attemptId, UUID tenantId, UUID contactId, UUID agentId, AgentVoiceAddress address,
+                           String label) {
+        this(attemptId, tenantId, contactId, agentId, address, label, 0);
+    }
 }

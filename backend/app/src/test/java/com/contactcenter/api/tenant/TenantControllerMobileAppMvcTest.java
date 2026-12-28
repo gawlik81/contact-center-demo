@@ -57,7 +57,7 @@ class TenantControllerMobileAppMvcTest {
 
     private static TenantResponse response(boolean mobileAppEnabled) {
         return new TenantResponse(TENANT_ID, "Acme", TenantStatus.ACTIVE, Map.of("timezone", "Europe/Warsaw"),
-                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), false, mobileAppEnabled,
+                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), false, mobileAppEnabled, 30,
                 Instant.now(), Instant.now());
     }
 
@@ -111,6 +111,99 @@ class TenantControllerMobileAppMvcTest {
     @WithMockUser(roles = "SUPERVISOR")
     @DisplayName("PATCH jako SUPERVISOR: 403")
     void supervisorGet403() throws Exception {
+        mockMvc.perform(patch("/api/tenants/{id}", TENANT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mobileAppEnabled\":true}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(tenantService);
+    }
+
+    // ---- BE-357: czas dzwonienia telefonu agenta mobilnego (PATCH /api/tenants/{id}/mobile-ring-timeout) ----
+
+    private static final String RING_URL = "/api/tenants/{id}/mobile-ring-timeout";
+
+    private org.springframework.test.web.servlet.ResultActions patchRing(String body) throws Exception {
+        return mockMvc.perform(patch(RING_URL, TENANT_ID).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"SUPER_ADMIN", "ADMIN"})
+    @DisplayName("BE-357: SUPER_ADMIN i ADMIN moga zmienic czas dzwonienia; wartosc trafia do serwisu")
+    void adminAndSuperAdminMayChange(String role) throws Exception {
+        when(tenantService.updateMobileRingTimeout(TENANT_ID, 45)).thenReturn(response(true));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("u", "p",
+                        java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_" + role))));
+        try {
+            patchRing("{\"mobileRingTimeoutSeconds\":45}")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.mobileRingTimeoutSeconds").value(30));
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        verify(tenantService).updateMobileRingTimeout(TENANT_ID, 45);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-357: ADMIN cudzego tenanta: 403 (CrossTenantAccessException z serwisu)")
+    void adminOfAnotherTenantIsForbidden() throws Exception {
+        when(tenantService.updateMobileRingTimeout(TENANT_ID, 20)).thenThrow(
+                new com.contactcenter.domain.exception.CrossTenantAccessException(TENANT_ID, UUID.randomUUID()));
+
+        patchRing("{\"mobileRingTimeoutSeconds\":20}").andExpect(status().isForbidden());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"AGENT", "SUPERVISOR"})
+    @DisplayName("BE-357: AGENT i SUPERVISOR: 403, serwis niewywolany")
+    void otherRolesAreForbidden(String role) throws Exception {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("u", "p",
+                        java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_" + role))));
+        try {
+            patchRing("{\"mobileRingTimeoutSeconds\":20}").andExpect(status().isForbidden());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        verifyNoInteractions(tenantService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {-1, 0, 9, 61, 1000})
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-357: wartosc poza 10-60 -> 422 (standard walidacji body w projekcie), serwis niewywolany")
+    void outOfRangeIs422(int seconds) throws Exception {
+        patchRing("{\"mobileRingTimeoutSeconds\":" + seconds + "}")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errors.mobileRingTimeoutSeconds").exists());
+        verifyNoInteractions(tenantService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-357: brak pola -> 422")
+    void missingValueIs422() throws Exception {
+        patchRing("{}").andExpect(status().isUnprocessableEntity());
+        verifyNoInteractions(tenantService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {10, 60})
+    @WithMockUser(roles = "SUPER_ADMIN")
+    @DisplayName("BE-357: granice 10 i 60 sa dozwolone")
+    void boundariesAreAccepted(int seconds) throws Exception {
+        when(tenantService.updateMobileRingTimeout(TENANT_ID, seconds)).thenReturn(response(true));
+
+        patchRing("{\"mobileRingTimeoutSeconds\":" + seconds + "}").andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("BE-357: ADMIN nadal nie zmieni mobileAppEnabled przez PATCH /api/tenants/{id} (tylko SUPER_ADMIN)")
+    void adminStillCannotChangeMobileAppFlag() throws Exception {
         mockMvc.perform(patch("/api/tenants/{id}", TENANT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"mobileAppEnabled\":true}"))

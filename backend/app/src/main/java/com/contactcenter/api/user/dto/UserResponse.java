@@ -1,5 +1,6 @@
 package com.contactcenter.api.user.dto;
 
+import com.contactcenter.domain.user.AgentStatusReason;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.AppUser.UserRole;
 import com.contactcenter.domain.user.AppUser.UserStatus;
@@ -33,7 +34,11 @@ public record UserResponse(
         Instant updatedAt,
         @Schema(description = "Start of the current agent status (ISO-8601 UTC). Null = unknown "
                 + "(never changed since the feature was introduced).", nullable = true)
-        Instant statusSince
+        Instant statusSince,
+        @Schema(description = "Why the SYSTEM put the agent on BREAK after an unanswered mobile call (EPIC-36, BE-357): "
+                + "NO_ANSWER, REJECTED or UNREACHABLE. Null = no system reason; cleared by any later status change.",
+                nullable = true, allowableValues = {"NO_ANSWER", "REJECTED", "UNREACHABLE"})
+        AgentStatusReason statusReason
 ) {
 
     /**
@@ -59,7 +64,8 @@ public record UserResponse(
                 user.getLastLoginAt(),
                 user.getCreatedAt(),
                 user.getUpdatedAt(),
-                user.getStatusChangedAt()
+                user.getStatusChangedAt(),
+                user.getStatusReason()
         );
     }
 }

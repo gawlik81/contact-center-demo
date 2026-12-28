@@ -150,10 +150,12 @@ class RoutingServiceImpl implements RoutingService {
 
         // 4. Zbuduj RoutingRequest
         // BE-160 anti-ping-pong: agents who just returned this async contact to the queue are skipped.
-        // Phone contacts are never excluded, so the phone path does not even touch Redis.
+        // BE-357: a PHONE contact honours ONLY the ring-first exclusions (an agent whose phone did not take the call
+        // must not get the same contact back); other exclusion entries (monitor resets after WebSocket retries,
+        // releases) keep their old meaning and never block a phone contact. The store swallows Redis errors.
         Set<UUID> excludedAgentIds = ContactChannels.isAsync(contact.getChannel())
                 ? releaseExclusionStore.excludedAgents(tenantId, contactId)
-                : Set.of();
+                : releaseExclusionStore.excludedForRingFirst(tenantId, contactId);
         RoutingRequest request = RoutingRequest.of(contact, queue, tenantId, eligibleAgentIds, excludedAgentIds);
 
         // 5. Wywołaj silnik routingu. BE-156: the engine already skips agents at their async limit, but the

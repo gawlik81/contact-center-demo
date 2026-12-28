@@ -46,6 +46,11 @@ public record TenantResponse(
                 example = "false")
         boolean mobileAppEnabled,
 
+        @Schema(description = "Czas dzwonienia telefonu agenta mobilnego (s, 10-60) przed uznaniem braku odpowiedzi "
+                              + "(EPIC-36, BE-357). Zmienia go SUPER_ADMIN lub ADMIN wlasnego tenanta przez PATCH /api/tenants/{id}/mobile-ring-timeout.",
+                example = "30")
+        int mobileRingTimeoutSeconds,
+
         @Schema(description = "Czas utworzenia (UTC)")
         Instant createdAt,
 
@@ -76,6 +81,7 @@ public record TenantResponse(
                 limits,
                 tenant.isAiAgentsEnabled(),
                 tenant.isMobileAppEnabled(),
+                tenant.getMobileRingTimeoutSeconds(),
                 tenant.getCreatedAt(),
                 tenant.getUpdatedAt()
         );

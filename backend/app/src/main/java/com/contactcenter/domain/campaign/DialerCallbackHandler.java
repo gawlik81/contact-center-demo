@@ -47,4 +47,19 @@ public interface DialerCallbackHandler {
                                                   UUID recordId, UUID agentId,
                                                   String phone, String firstName, String lastName,
                                                   Instant scheduledAt, String notes);
+
+    /**
+     * BE-416: a campaign call was aborted after the customer answered because the agent had no dial target (BE-355).
+     * Settles the campaign record so that the customer is called again: {@code DIALING -> NO_ANSWER} with the normal
+     * retry delay of the campaign, WITHOUT consuming the attempt (the attempt counted at claim is given back; a
+     * callback attempt never counted), the agent reservation ({@code dialing_agent_id}, Redis {@code dialer:agent:*})
+     * and the call state released. The agent is NOT moved to {@code AFTER_CONTACT} (they took no call). Idempotent:
+     * the call state is claimed atomically, so a second call (or the hangup that follows) changes nothing.
+     * Runs on the caller's thread and tenant context (no {@code TenantContext} is set or cleared here).
+     *
+     * @param callSid session id of the customer's call
+     * @return {@code true} when the call belonged to a campaign (state found and processed); {@code false} for a manual
+     *         call, or one whose state expired / was already settled
+     */
+    boolean releaseCallAbortedWithoutAgentTarget(String callSid);
 }

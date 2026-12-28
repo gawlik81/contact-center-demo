@@ -18,4 +18,14 @@ public interface ReleaseExclusionStore {
 
     /** Agents currently excluded for the contact; empty when none or when the store is unavailable. */
     Set<UUID> excludedAgents(UUID tenantId, UUID contactId);
+
+    /**
+     * BE-357: excludes {@code agentId} for a PHONE contact whose ring-first leg to the agent's phone was not answered
+     * (no answer / declined / unreachable). A separate set from {@link #exclude}: the entries that other paths write
+     * for phone contacts (e.g. the assignment monitor after WebSocket retries) never block routing of a phone contact.
+     */
+    void excludeForRingFirst(UUID tenantId, UUID contactId, UUID agentId);
+
+    /** Agents excluded by {@link #excludeForRingFirst}; empty when none or when the store is unavailable. */
+    Set<UUID> excludedForRingFirst(UUID tenantId, UUID contactId);
 }

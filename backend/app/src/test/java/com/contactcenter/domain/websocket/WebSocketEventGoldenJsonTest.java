@@ -204,6 +204,17 @@ class WebSocketEventGoldenJsonTest {
     }
 
     @Test
+    @DisplayName("AGENT_STATUS_CHANGED with statusReason (BE-357): the system reason of a BREAK reaches the agent and the wire")
+    void agentStatusChangedWithStatusReason() {
+        Map<String, String> payload = Map.of("userId", AGENT.toString(), "tenantId", TENANT.toString(),
+                "newStatus", "BREAK", "statusSince", "2026-11-04T10:15:30.123456Z", "statusReason", "NO_ANSWER");
+
+        relay.onAgentStatusEvent(payload, "agent.status.changed");
+
+        GoldenJson.assertMatches("websocket/agent-status-changed-status-reason.json", wire(unicastSentTo(AGENT)));
+    }
+
+    @Test
     @DisplayName("AGENT_STATUS_CHANGED manual change: no reason, no statusSince (both absent or null on the wire)")
     void agentStatusChangedMinimal() {
         Map<String, String> payload = Map.of("userId", AGENT.toString(), "tenantId", TENANT.toString(),

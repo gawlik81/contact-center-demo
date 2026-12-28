@@ -11,16 +11,11 @@ import java.util.UUID;
  * {@link Decision#NOT_APPLICABLE} and the caller continues exactly as before (CONTACT_ASSIGNED over WebSocket, the
  * agent answers in the browser).
  *
- * <p>Conditions for BE-357 (NOT done here, do not enable BE-356 for live agents without them): after no-answer /
- * busy / unregistered the contact stays ASSIGNED and the monitor re-queues it after ~45 s, so routing can pick the same
- * agent again (no exclusion, no BREAK); a state-changing callback lost despite the webhook's 5xx retry (above all
- * {@code in-progress}) leaves the attempt RINGING while the agent talks, so BE-357 must RECONCILE: fetch the leg by SID
- * over REST once the monitor shield (ring timeout + grace) expires and apply the real status before the contact is
- * released ({@link #onContactReleased} already asks for {@code completed} for a leg older than the ring timeout).
- * Likewise an agent who answered while assigning the contact failed on an INFRASTRUCTURE error stays on the live call
- * with {@code assignPending}: a later applied callback retries, and BE-357 must finish it (attempt ANSWERED +
- * {@code assignPending} + contact still ASSIGNED) before the monitor releases the contact.
- * Dialer / transfer / outbound assignment of MOBILE agents is not ring-first yet (separate ticket).
+ * <p>BE-357 (no answer / rejection): when an attempt ends unanswered ({@code NO_ANSWER}, {@code REJECTED},
+ * {@code UNREGISTERED}, {@code FAILED}) the contact goes back to {@code QUEUED} for ANOTHER agent (the agent is
+ * excluded for it) and the agent goes to {@code BREAK} with a reason; the ring time is the tenant's; a leg whose
+ * callbacks never settle it is RECONCILED by {@link #reconcileExpiredLeg} before the monitor releases the contact.
+ * Dialer / transfer / outbound assignment of MOBILE agents is not ring-first yet (separate ticket, BE-433).
  *
  * <p>Multi-tenancy: callers run with {@code TenantContext} of the tenant (routing thread, webhook controller); the
  * service takes explicit tenant ids and never sets or clears the context itself.
@@ -84,10 +79,31 @@ public interface RingFirstService {
 
     /**
      * Whether a ring-first leg of the contact is still in flight and recent enough to shield the contact from
-     * {@code ContactAssignmentMonitor}. Bounded by {@code ringTimeout + monitorSkipGrace}: a leg whose callbacks never
+     * {@code ContactAssignmentMonitor}. Bounded by the attempt's ring time (the tenant's) {@code + monitorSkipGrace}: a leg whose callbacks never
      * come cannot hold the contact forever.
      */
     boolean isLegInFlight(UUID tenantId, UUID contactId);
+
+    /** What {@link #reconcileExpiredLeg} did. */
+    enum ReconcileResult {
+        /** No attempt, or nothing to settle: the caller goes on (releases the contact) as before. */
+        NOTHING_TO_DO,
+        /** The attempt was settled (answered / ended / closed as lost / a failed step finished): the caller leaves the
+         * contact alone in this pass, its state has been decided by the attempt. */
+        SETTLED,
+        /** The provider could not be reached; the state is unknown: the caller waits for the next pass (bounded). */
+        RETRY_LATER
+    }
+
+    /**
+     * Reconciliation (BE-357), called by {@code ContactAssignmentMonitor} when a contact is still {@code ASSIGNED}
+     * and its leg no longer shields it (ring time + margin passed): fetches the leg from the provider by SID and
+     * applies the REAL state through the same transitions as the callbacks (in-progress = the answer path, ended =
+     * its outcome, not found / never bound = closed as {@link AgentLegOutcome#LOST}, still ringing = cancelled and
+     * closed as no answer). Also finishes an answered attempt left with {@code assignPending}, and the contact / agent
+     * step of an unanswered end that failed. The caller runs with the tenant's {@code TenantContext}.
+     */
+    ReconcileResult reconcileExpiredLeg(UUID tenantId, UUID contactId);
 
     /** The latest attempt of the contact (for BE-357 / diagnostics). */
     Optional<AgentLeg> findCurrentAttempt(UUID tenantId, UUID contactId);

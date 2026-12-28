@@ -463,4 +463,18 @@ class ContactServiceReleaseTest {
 
         verify(releaseExclusionStore, never()).exclude(any(), any(), any());
     }
+
+    @Test
+    @DisplayName("BE-357 isAssignedToAgent: tylko ASSIGNED do tego agenta; inny agent / inny status / brak kontaktu = false")
+    void isAssignedToAgentChecksStatusAndAgent() {
+        givenContact(contact("PHONE", "ASSIGNED", AGENT_ID, QUEUE_ID));
+        assertThat(contactService.isAssignedToAgent(CONTACT_ID, TENANT_ID, AGENT_ID)).isTrue();
+        assertThat(contactService.isAssignedToAgent(CONTACT_ID, TENANT_ID, UUID.randomUUID())).isFalse();
+
+        givenContact(contact("PHONE", "ACTIVE", AGENT_ID, QUEUE_ID));
+        assertThat(contactService.isAssignedToAgent(CONTACT_ID, TENANT_ID, AGENT_ID)).isFalse();
+
+        when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.empty());
+        assertThat(contactService.isAssignedToAgent(CONTACT_ID, TENANT_ID, AGENT_ID)).isFalse();
+    }
 }

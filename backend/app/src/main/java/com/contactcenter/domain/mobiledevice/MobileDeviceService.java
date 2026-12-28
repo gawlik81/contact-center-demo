@@ -84,4 +84,11 @@ public interface MobileDeviceService {
      * detection can lag a concurrent flip by one request.
      */
     boolean isMobileAppEnabled(UUID tenantId);
+
+    /**
+     * How long (seconds) the phone of an agent of the tenant rings in ring-first before "no answer" (BE-357,
+     * {@code tenant.mobile_ring_timeout_seconds}). Native read of the global {@code tenant} table; an unknown tenant or
+     * a value outside 10-60 falls back to the 30 s default, so a caller never gets an unusable timeout.
+     */
+    int mobileRingTimeoutSeconds(UUID tenantId);
 }

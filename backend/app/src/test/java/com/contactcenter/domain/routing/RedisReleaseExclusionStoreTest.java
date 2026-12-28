@@ -80,4 +80,33 @@ class RedisReleaseExclusionStoreTest {
 
         assertThatCode(() -> store.exclude(TENANT, CONTACT, AGENT_A)).doesNotThrowAnyException();
     }
+
+    @Test
+    @DisplayName("BE-357: wykluczenie ring-first w osobnym kluczu; zwykle wykluczenie go nie obejmuje")
+    void ringFirstExclusionsAreASeparateSet() {
+        String ringKey = "routing:ringfirst-excl:" + TENANT + ":" + CONTACT;
+        when(setOps.members(ringKey)).thenReturn(Set.of(AGENT_A.toString()));
+
+        store.excludeForRingFirst(TENANT, CONTACT, AGENT_A);
+
+        verify(setOps).add(ringKey, AGENT_A.toString());
+        verify(redis).expire(ringKey, Duration.ofMinutes(5));
+        assertThat(store.excludedForRingFirst(TENANT, CONTACT)).containsExactly(AGENT_A);
+        assertThat(store.excludedAgents(TENANT, CONTACT)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("BE-357 S-7: blad zapisu wykluczenia ring-first liczony metryka (ochrona przed ponowna oferta znika)")
+    void ringFirstWriteFailureIsCounted() {
+        io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        RedisReleaseExclusionStore counted = new RedisReleaseExclusionStore(redis, Duration.ofMinutes(5), meters);
+        when(setOps.add("routing:ringfirst-excl:" + TENANT + ":" + CONTACT, AGENT_A.toString()))
+                .thenThrow(new RuntimeException("redis down"));
+
+        assertThatCode(() -> counted.excludeForRingFirst(TENANT, CONTACT, AGENT_A)).doesNotThrowAnyException();
+
+        assertThat(meters.get(RedisReleaseExclusionStore.WRITE_FAILED_METRIC).tag("kind", "ring_first").counter()
+                .count()).isEqualTo(1.0);
+    }
 }

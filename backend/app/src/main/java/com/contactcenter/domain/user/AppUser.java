@@ -121,6 +121,15 @@ public class AppUser {
     @Column(name = "status_changed_at")
     private Instant statusChangedAt;
 
+    /**
+     * BE-357 (V174): why the system moved the agent to BREAK after an unanswered mobile call; {@code null} = none.
+     * Never set directly: {@link #changeStatus(UserStatus, Instant)} clears it on every real transition, and the
+     * reason is written together with the transition by {@code AppUserRepository#breakWithReasonIfCurrent}.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status_reason", length = 32)
+    private AgentStatusReason statusReason;
+
     @Column(name = "first_name", length = 100)
     private String firstName;
 
@@ -194,6 +203,7 @@ public class AppUser {
             return false;
         }
         this.status = newStatus;
+        this.statusReason = null; // BE-357: a reason belongs to ONE status period; any change by any path clears it
         this.statusChangedAt = now.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         return true;
     }

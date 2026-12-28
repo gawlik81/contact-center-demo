@@ -55,7 +55,10 @@ class AgentLegActiveDeviceTargetTest {
         TenantStatusGate gate = mock(TenantStatusGate.class);
         RingFirstServiceImpl service = new RingFirstServiceImpl(new InMemoryAgentLegStore(), adapter, resolver,
                 devices, mock(AgentVoiceEndpointService.class), gate, contactService, mock(UserService.class),
-                mock(ApplicationEventPublisher.class), new RingFirstProperties());
+                mock(ApplicationEventPublisher.class), new RingFirstProperties(),
+                mock(com.contactcenter.domain.routing.ReleaseExclusionStore.class),
+                new com.contactcenter.domain.telephony.ringfirst.RingFirstMetrics(
+                        new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         adapter.setRingFirstService(service);
         CallSession call = adapter.simulateIncomingCall(TENANT, "+15550100123", "+15550100999", null);
 

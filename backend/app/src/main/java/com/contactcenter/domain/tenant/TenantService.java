@@ -124,6 +124,20 @@ public interface TenantService {
     TenantResponse updateTwilioConfig(UUID tenantId, TenantTwilioConfigRequest request);
 
     /**
+     * Ustawia czas dzwonienia telefonu agenta mobilnego (EPIC-36, BE-357), 10-60 s.
+     *
+     * <p>SUPER_ADMIN zmienia dowolnego tenanta, ADMIN wyłącznie własnego.
+     *
+     * @param tenantId UUID tenanta
+     * @param seconds  nowy czas dzwonienia w sekundach
+     * @return DTO z zaktualizowanymi danymi tenanta
+     * @throws EntityNotFoundException    gdy tenant nie istnieje
+     * @throws CrossTenantAccessException gdy ADMIN próbuje zmienić cudzego tenanta
+     * @throws BusinessValidationException gdy wartość jest poza zakresem 10-60
+     */
+    TenantResponse updateMobileRingTimeout(UUID tenantId, int seconds);
+
+    /**
      * Sprawdza czy nazwa tenanta jest dostępna (nie zajęta przez innego tenanta).
      *
      * <p>Porównanie jest case-insensitive (zgodnie z indeksem bazy danych).

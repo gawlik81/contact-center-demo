@@ -11,6 +11,7 @@ import com.contactcenter.domain.telephony.ringfirst.AgentLegEndMode;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegException;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegHandle;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegRequest;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegSnapshot;
 import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -83,6 +84,10 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
     private final AtomicLong agentLegCounter = new AtomicLong(1);
     private volatile AgentLegException nextAgentLegFailure;
     private volatile boolean agentLegEndAccepted = true;
+    /** Provider-side status per leg, as the "provider" would report it on a fetch (BE-357 reconciliation). */
+    private final ConcurrentHashMap<String, String> agentLegProviderStatus = new ConcurrentHashMap<>();
+    private final java.util.Set<String> agentLegsUnknownToProvider = ConcurrentHashMap.newKeySet();
+    private volatile RuntimeException nextAgentLegFetchFailure;
 
     /** Coordinator the simulated status callbacks and the customer hangup are delivered to; absent in unit tests. */
     private RingFirstService ringFirst;
@@ -118,6 +123,34 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
     public boolean endAgentLeg(UUID tenantId, String legSid, AgentLegEndMode mode) {
         agentLegEnds.add(new MockAgentLegEnd(legSid, mode));
         return agentLegEndAccepted;
+    }
+
+    @Override
+    public java.util.Optional<AgentLegSnapshot> fetchAgentLeg(UUID tenantId, String legSid) {
+        RuntimeException failure = nextAgentLegFetchFailure;
+        if (failure != null) {
+            nextAgentLegFetchFailure = null;
+            throw failure;
+        }
+        if (agentLegsUnknownToProvider.contains(legSid)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(new AgentLegSnapshot(agentLegProviderStatus.getOrDefault(legSid, "queued")));
+    }
+
+    /** Sets what the "provider" reports for the leg on the next fetches (the status it has REALLY reached). */
+    public void setAgentLegProviderStatus(String legSid, String callStatus) {
+        agentLegProviderStatus.put(legSid, callStatus);
+    }
+
+    /** The "provider" has no such leg any more: fetches return empty (404). */
+    public void forgetAgentLegAtProvider(String legSid) {
+        agentLegsUnknownToProvider.add(legSid);
+    }
+
+    /** The next fetch fails (unreachable provider): one shot. */
+    public void failNextAgentLegFetch(RuntimeException failure) {
+        this.nextAgentLegFetchFailure = failure;
     }
 
     @Override
@@ -172,6 +205,7 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
                                                                   Integer sipCode) {
         MockAgentLeg leg = agentLegs.stream().filter(l -> l.legSid().equals(legSid)).findFirst()
                 .orElseThrow(() -> new TelephonyException(legSid, "Nieznana noga agenta: " + legSid));
+        agentLegProviderStatus.put(legSid, callStatus);
         if (ringFirst == null) {
             return null;
         }

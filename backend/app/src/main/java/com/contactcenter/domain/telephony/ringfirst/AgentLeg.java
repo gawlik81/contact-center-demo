@@ -30,6 +30,12 @@ import java.util.UUID;
  *                         unnoticed: released after the ring timeout / unknown state); {@code canceled} would be a no-op
  * @param assignPending   the agent answered but assigning the contact failed on an INFRASTRUCTURE error: the live call is
  *                         kept and the assignment is retried by the next applied callback / the BE-357 reconciliation
+ * @param ringTimeoutSeconds the ring time this attempt was created with (the tenant's value, BE-357); {@code 0} =
+ *                         unknown (an attempt stored before BE-357): the configured fallback applies
+ * @param dispositionStage what became of the contact and the agent after an UNANSWERED end: {@code 0} nothing yet,
+ *                         {@code 1} the contact went back to the queue (agent BREAK still pending), {@code 2} done.
+ *                         Lets a failed step be retried exactly (reconciliation) without doing a done step twice
+ * @param reconcileAttempts how many reconciliation passes could not reach the provider (bounded, BE-357)
  * @param createdAt        when the attempt was registered
  * @param ringingAt        when the phone started ringing ({@code ringing} callback); {@code null} = never
  * @param answeredAt       when the answer was applied to the contact; {@code null} = never
@@ -52,6 +58,9 @@ public record AgentLeg(
         boolean endDispatched,
         boolean completeOnEnd,
         boolean assignPending,
+        int ringTimeoutSeconds,
+        int dispositionStage,
+        int reconcileAttempts,
         Instant createdAt,
         Instant ringingAt,
         Instant answeredAt,

@@ -45,6 +45,39 @@ class RedisAgentLegStoreTest {
     }
 
     @Test
+    @DisplayName("BE-357: nowe pola (ringTimeoutSeconds, dispositionStage, reconcileAttempts) przechodza round-trip i zmiane przez CAS")
+    void newFieldsRoundTrip() {
+        AgentLeg leg = newLeg().toBuilder().ringTimeoutSeconds(45).dispositionStage(1).reconcileAttempts(2).build();
+
+        store.create(leg);
+
+        AgentLeg loaded = store.find(leg.attemptId()).orElseThrow();
+        assertThat(loaded.ringTimeoutSeconds()).isEqualTo(45);
+        assertThat(loaded.dispositionStage()).isEqualTo(1);
+        assertThat(loaded.reconcileAttempts()).isEqualTo(2);
+        assertThat(store.compareAndSet(0, loaded.toBuilder().dispositionStage(2).reconcileAttempts(3).build()))
+                .isTrue();
+        AgentLeg updated = store.find(leg.attemptId()).orElseThrow();
+        assertThat(updated.dispositionStage()).isEqualTo(2);
+        assertThat(updated.reconcileAttempts()).isEqualTo(3);
+        assertThat(updated.ringTimeoutSeconds()).isEqualTo(45);
+    }
+
+    @Test
+    @DisplayName("BE-357: proba zapisana przed zmiana (bez nowych pol) czyta sie jako 0 / 0 / 0 (zgodnosc wsteczna)")
+    void legacyEntryWithoutNewFieldsReadsAsZero() {
+        AgentLeg leg = newLeg();
+        store.create(leg);
+        redis.opsForHash().delete(RedisAgentLegStore.LEG_KEY.formatted(leg.attemptId()), "ringTimeoutSeconds",
+                "dispositionStage", "reconcileAttempts");
+
+        AgentLeg loaded = store.find(leg.attemptId()).orElseThrow();
+        assertThat(loaded.ringTimeoutSeconds()).isZero();
+        assertThat(loaded.dispositionStage()).isZero();
+        assertThat(loaded.reconcileAttempts()).isZero();
+    }
+
+    @Test
     @DisplayName("wskaźnik kontaktu -> bieżąca próba; nowa próba tego samego kontaktu go przejmuje")
     void contactPointerFollowsLatestAttempt() {
         AgentLeg first = newLeg();

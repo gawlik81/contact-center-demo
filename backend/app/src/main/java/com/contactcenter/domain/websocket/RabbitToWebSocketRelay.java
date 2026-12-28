@@ -154,7 +154,7 @@ class RabbitToWebSocketRelay {
 
             WebSocketEvent event = WebSocketEvent.agentStatusChanged(
                     tenantId, agentId, status, parseInstantOrNull(payload.get("statusSince")),
-                    blankToNull(payload.get("reason")));
+                    blankToNull(payload.get("reason")), blankToNull(payload.get("statusReason")));
 
             // Zmiana statusu agenta → unicast do samego agenta + broadcast do supervisorów tenanta
             broadcaster.sendToUser(agentId, event);

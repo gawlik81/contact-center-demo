@@ -256,6 +256,27 @@ public interface ContactService {
     ContactResponse releaseContact(UUID contactId, UUID tenantId, UUID agentId);
 
     /**
+     * BE-357 (ring-first): the agent's phone did not take the call (no answer, declined, unreachable), so the PHONE
+     * contact goes back to the queue for ANOTHER agent. Conditional write (same as the assignment monitor's reset):
+     * only while the contact is still {@code ASSIGNED} to {@code agentId}, so a contact the customer abandoned, or
+     * that already moved on, is not touched. {@code queued_at} is kept (the customer who has waited keeps their place).
+     * After the commit the agent is excluded for this contact ({@code ReleaseExclusionStore}) and
+     * {@code contact.queued} is published, so routing offers it to someone else.
+     *
+     * @return {@code true} when the contact was returned to {@code QUEUED}; {@code false} when it was no longer
+     *         {@code ASSIGNED} to this agent (nothing changed)
+     */
+    boolean returnUnansweredPhoneContactToQueue(UUID contactId, UUID tenantId, UUID agentId);
+
+    /**
+     * Cheap read-only check used before an irreversible step (BE-357: the agent's BREAK after an unanswered ring):
+     * is the contact still {@code ASSIGNED} to this agent?
+     *
+     * @return {@code false} when the contact is gone, closed, queued again or assigned to someone else
+     */
+    boolean isAssignedToAgent(UUID contactId, UUID tenantId, UUID agentId);
+
+    /**
      * Pobiera historię kontaktów dla konkretnego klienta.
      *
      * <p>Używane przez panel profilu klienta (FE-019). Dostępne dla AGENT,

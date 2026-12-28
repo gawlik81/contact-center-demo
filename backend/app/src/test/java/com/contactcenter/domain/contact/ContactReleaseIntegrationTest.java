@@ -96,6 +96,17 @@ class ContactReleaseIntegrationTest {
         public java.util.Set<UUID> excludedAgents(UUID tenantId, UUID contactId) {
             return exclusions.getOrDefault(tenantId + ":" + contactId, java.util.Set.of());
         }
+
+        @Override
+        public void excludeForRingFirst(UUID tenantId, UUID contactId, UUID agentId) {
+            exclusions.computeIfAbsent("rf:" + tenantId + ":" + contactId,
+                    k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(agentId);
+        }
+
+        @Override
+        public java.util.Set<UUID> excludedForRingFirst(UUID tenantId, UUID contactId) {
+            return exclusions.getOrDefault("rf:" + tenantId + ":" + contactId, java.util.Set.of());
+        }
     };
 
     private UUID tenantId;

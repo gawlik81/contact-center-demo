@@ -468,12 +468,28 @@ interface AppUserRepository extends JpaRepository<AppUser, UUID> {
      * @return 1 when the transition happened, 0 when the status had already changed (or user not in tenant)
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE AppUser u SET u.status = :newStatus, u.statusChangedAt = :at "
+    @Query("UPDATE AppUser u SET u.status = :newStatus, u.statusChangedAt = :at, u.statusReason = null "
             + "WHERE u.id = :userId AND u.tenantId = :tenantId AND u.deleted = false AND u.status = :expected")
     int changeStatusIfCurrent(@Param("userId") UUID userId, @Param("tenantId") UUID tenantId,
                               @Param("expected") AppUser.UserStatus expected,
                               @Param("newStatus") AppUser.UserStatus newStatus,
                               @Param("at") java.time.Instant at);
+
+    /**
+     * BE-357: compare-and-set AVAILABLE -> BREAK with the system reason, in one write. Applies only while the agent
+     * still has {@code expected} (the state the unanswered attempt left them in); a manual change, another path or
+     * another instance that got there first makes it 0 rows and nothing is overridden.
+     *
+     * @return 1 when the transition happened, 0 otherwise
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE AppUser u SET u.status = com.contactcenter.domain.user.AppUser.UserStatus.BREAK, "
+            + "u.statusChangedAt = :at, u.statusReason = :reason "
+            + "WHERE u.id = :userId AND u.tenantId = :tenantId AND u.deleted = false AND u.status = :expected")
+    int breakWithReasonIfCurrent(@Param("userId") UUID userId, @Param("tenantId") UUID tenantId,
+                                 @Param("expected") AppUser.UserStatus expected,
+                                 @Param("reason") AgentStatusReason reason,
+                                 @Param("at") java.time.Instant at);
 
     /**
      * Lista wszystkich użytkowników ze wszystkich tenantów (nie usuniętych) z paginacją.

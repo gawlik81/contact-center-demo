@@ -8,8 +8,10 @@ import com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver;
 import com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService;
 import com.contactcenter.domain.mobiledevice.MobileDeviceService;
 import com.contactcenter.domain.mobiledevice.VoiceEndpoint;
+import com.contactcenter.domain.routing.ReleaseExclusionStore;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.tenant.TenantStatusGate;
+import com.contactcenter.domain.user.AgentStatusReason;
 import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.domain.user.UserService;
 import lombok.extern.slf4j.Slf4j;
@@ -63,10 +65,22 @@ import java.util.function.Function;
  * rings, {@code completed} once answered; if the answer was already on its way (the "ringing" state was stale) the
  * answer callback finds {@code endRequested} and ends the leg with {@code completed} without assigning the contact.
  *
- * <h2>What this ticket does NOT do (left for BE-357 / BE-358 / BE-416)</h2>
- * Re-queuing after no-answer / rejection with the agent excluded, agent to {@code BREAK}, the "no ringing within ~5 s"
- * rule and the no-callback timeout (BE-357 / BE-400); skipping MOBILE agents without a device in routing (BE-358);
- * campaign records (BE-416). They subscribe to {@link AgentLegEndedEvent}.
+ * <h2>Unanswered ends (BE-357)</h2>
+ * <pre>
+ * outcome                         contact                         agent
+ * NO_ANSWER (phone rang)          back to QUEUED, agent excluded  BREAK / NO_ANSWER
+ * NO_ANSWER (never rang)          back to QUEUED, agent excluded  BREAK / UNREACHABLE (no invitation reached the phone)
+ * REJECTED (busy 600)             back to QUEUED, agent excluded  BREAK / REJECTED
+ * UNREGISTERED, FAILED            back to QUEUED, agent excluded  BREAK / UNREACHABLE
+ * LOST (reconciliation)           back to QUEUED, agent excluded  unchanged (nothing proves the phone is at fault)
+ * NOT_CREATED                     unchanged (monitor), agent excluded   unchanged
+ * CANCELED, COMPLETED, ASSIGN_REFUSED, NO_DIAL_TARGET   no change here (the customer left / it was taken / BE-355)
+ * </pre>
+ * The agent goes to BREAK only through a compare-and-set from AVAILABLE ({@code UserService#markBreakAfterUnansweredCall}),
+ * so an agent who meanwhile went OFFLINE / BREAK by hand is not overridden. The steps are idempotent and tracked in
+ * {@link AgentLeg#dispositionStage()}; a failed step is retried by {@link #reconcileExpiredLeg}. A Do-Not-Disturb,
+ * force-stopped app or no-network phone all end through the ring timeout or the UNREGISTERED / FAILED callbacks and so
+ * get the same effect (DND is indistinguishable from "rang, nobody answered" and is reported as NO_ANSWER).
  */
 @Slf4j
 @Service
@@ -85,6 +99,8 @@ public class RingFirstServiceImpl implements RingFirstService {
     private final UserService userService;
     private final ApplicationEventPublisher events;
     private final RingFirstProperties properties;
+    private final ReleaseExclusionStore exclusions;
+    private final RingFirstMetrics metrics;
     private final Clock clock;
 
     @Autowired
@@ -92,15 +108,17 @@ public class RingFirstServiceImpl implements RingFirstService {
                                 AgentVoiceAddressResolver addressResolver, MobileDeviceService mobileDevices,
                                 AgentVoiceEndpointService voiceEndpoints, TenantStatusGate tenantStatusGate,
                                 @Lazy ContactService contactService, @Lazy UserService userService,
-                                ApplicationEventPublisher events, RingFirstProperties properties) {
+                                ApplicationEventPublisher events, RingFirstProperties properties,
+                                ReleaseExclusionStore exclusions, RingFirstMetrics metrics) {
         this(store, telephony, addressResolver, mobileDevices, voiceEndpoints, tenantStatusGate, contactService,
-                userService, events, properties, Clock.systemUTC());
+                userService, events, properties, exclusions, metrics, Clock.systemUTC());
     }
 
     RingFirstServiceImpl(AgentLegStore store, TelephonyAdapter telephony, AgentVoiceAddressResolver addressResolver,
                          MobileDeviceService mobileDevices, AgentVoiceEndpointService voiceEndpoints,
                          TenantStatusGate tenantStatusGate, ContactService contactService, UserService userService,
-                         ApplicationEventPublisher events, RingFirstProperties properties, Clock clock) {
+                         ApplicationEventPublisher events, RingFirstProperties properties,
+                         ReleaseExclusionStore exclusions, RingFirstMetrics metrics, Clock clock) {
         this.store = store;
         this.telephony = telephony;
         this.addressResolver = addressResolver;
@@ -111,6 +129,8 @@ public class RingFirstServiceImpl implements RingFirstService {
         this.userService = userService;
         this.events = events;
         this.properties = properties;
+        this.exclusions = exclusions;
+        this.metrics = metrics;
         this.clock = clock;
     }
 
@@ -169,11 +189,15 @@ public class RingFirstServiceImpl implements RingFirstService {
     private Decision dial(UUID tenantId, UUID contactId, UUID agentId, AgentVoiceAddress address, String queueName,
                           String customerNumber) {
         UUID attemptId = UUID.randomUUID();
+        // BE-357: the tenant's ring time; it is stored on the attempt, so that the provider timeout and the monitor
+        // shield of THIS attempt agree even if the tenant changes the setting meanwhile
+        int ringTimeout = ringTimeoutOf(tenantId);
         // registered BEFORE the request, so that a callback that outruns the create response finds the attempt
         store.create(AgentLeg.builder().attemptId(attemptId).tenantId(tenantId).contactId(contactId)
-                .agentId(agentId).status(AgentLegStatus.DIALING).createdAt(clock.instant()).build());
+                .agentId(agentId).status(AgentLegStatus.DIALING).ringTimeoutSeconds(ringTimeout)
+                .createdAt(clock.instant()).build());
         AgentLegRequest request = new AgentLegRequest(attemptId, tenantId, contactId, agentId, address,
-                CallerLabel.label(queueName, customerNumber));
+                CallerLabel.label(queueName, customerNumber), ringTimeout);
         try {
             AgentLegHandle handle = telephony.startAgentLeg(request);
             bind(attemptId, handle);
@@ -183,7 +207,7 @@ public class RingFirstServiceImpl implements RingFirstService {
         } catch (AgentLegException.NotCreated e) {
             log.warn("[RingFirst] Noga agenta na pewno nie powstała: attemptId={}, contactId={}, error={}",
                     attemptId, contactId, e.getMessage());
-            endWithoutLeg(tenantId, attemptId, AgentLegOutcome.FAILED);
+            endWithoutLeg(tenantId, attemptId, AgentLegOutcome.NOT_CREATED);
             return Decision.NOT_CREATED;
         } catch (RuntimeException e) {
             // OutcomeUnknown or anything unexpected: the leg may exist. Never re-dial, never release the contact on
@@ -193,6 +217,20 @@ public class RingFirstServiceImpl implements RingFirstService {
             mutate(attemptId, leg -> Optional.of(leg.toBuilder().creationUnknown(true).build()));
             return Decision.OUTCOME_UNKNOWN;
         }
+    }
+
+    /** The tenant's ring time; a failing read must not stop the call, so it falls back to the configured default. */
+    private int ringTimeoutOf(UUID tenantId) {
+        try {
+            int seconds = mobileDevices.mobileRingTimeoutSeconds(tenantId);
+            if (seconds > 0) {
+                return seconds;
+            }
+        } catch (RuntimeException e) {
+            log.warn("[RingFirst] Nie udało się odczytać czasu dzwonienia tenanta - używam domyślnego: tenant={}, "
+                    + "error={}", tenantId, e.getMessage());
+        }
+        return properties.getRingTimeoutSeconds();
     }
 
     private void bind(UUID attemptId, AgentLegHandle handle) {
@@ -293,6 +331,13 @@ public class RingFirstServiceImpl implements RingFirstService {
                 }
             }
             default -> {
+                if (leg.status() == AgentLegStatus.ANSWERED && (event == LegEvent.NO_ANSWER
+                        || event == LegEvent.BUSY || event == LegEvent.FAILED)) {
+                    // BE-357 M1: an answered leg is a LIVE call; "no-answer" / "busy" / "failed" for it is a stale or
+                    // reordered report (e.g. a reconciliation fetch that raced the answer). Ignoring it keeps ONE
+                    // consistent state: the contact stays with the agent, the real "completed" ends the leg.
+                    return Optional.empty();
+                }
                 boolean impliedAnswer = event == LegEvent.COMPLETED && leg.status() != AgentLegStatus.ANSWERED
                         && Integer.valueOf(200).equals(cb.sipCode()) && !leg.endRequested();
                 Instant answeredAt = leg.answeredAt() != null ? leg.answeredAt() : (impliedAnswer ? now : null);
@@ -319,6 +364,10 @@ public class RingFirstServiceImpl implements RingFirstService {
 
     /** Side effects of an applied transition, outside the compare-and-set. */
     private void applyEffects(AgentLeg before, AgentLeg after) {
+        if (before.status().rank() < AgentLegStatus.RINGING.rank() && after.status() == AgentLegStatus.RINGING
+                && after.createdAt() != null && after.ringingAt() != null) {
+            metrics.timeToRinging(java.time.Duration.between(after.createdAt(), after.ringingAt()));
+        }
         boolean answeredNow = after.answeredAt() != null && before.answeredAt() == null;
         if (!answeredNow && after.assignPending() && after.answeredAt() != null) {
             after = retryPendingAssignment(after);
@@ -472,7 +521,7 @@ public class RingFirstServiceImpl implements RingFirstService {
             // S2: a leg older than the ring timeout (or whose creation is unknown) may have been answered while its
             // answer callback was lost - "canceled" would not touch an answered call, so ask for "completed".
             boolean maybeAnswered = leg.creationUnknown() || leg.createdAt() == null
-                    || !clock.instant().isBefore(leg.createdAt().plusSeconds(properties.getRingTimeoutSeconds()));
+                    || !clock.instant().isBefore(leg.createdAt().plusSeconds(ringTimeoutOfLeg(leg)));
             requestEnd(leg, "kontakt zwolniony", maybeAnswered);
         });
     }
@@ -530,7 +579,8 @@ public class RingFirstServiceImpl implements RingFirstService {
         return store.findCurrentByContact(tenantId, contactId)
                 .filter(leg -> leg.status() != AgentLegStatus.ENDED)
                 .filter(leg -> leg.createdAt() != null
-                        && clock.instant().isBefore(leg.createdAt().plus(properties.monitorSkipMaxAge())))
+                        && clock.instant().isBefore(leg.createdAt()
+                                .plus(properties.monitorSkipMaxAge(leg.ringTimeoutSeconds()))))
                 .isPresent();
     }
 
@@ -543,7 +593,14 @@ public class RingFirstServiceImpl implements RingFirstService {
     // Helpers
     // =========================================================================
 
+    private int ringTimeoutOfLeg(AgentLeg leg) {
+        return leg.ringTimeoutSeconds() > 0 ? leg.ringTimeoutSeconds() : properties.getRingTimeoutSeconds();
+    }
+
     private void publishEnded(AgentLeg leg) {
+        if (Disposition.of(leg.outcome(), leg.ringingAt() != null) != null) {
+            metrics.unanswered(leg.outcome(), leg.ringingAt() != null);
+        }
         try {
             events.publishEvent(new AgentLegEndedEvent(leg.tenantId(), leg.contactId(), leg.agentId(),
                     leg.attemptId(), leg.legSid(), leg.outcome(), leg.ringingAt() != null, leg.endedAt()));
@@ -554,6 +611,250 @@ public class RingFirstServiceImpl implements RingFirstService {
         log.info("[RingFirst] Próba zakończona: tenant={}, contactId={}, agentId={}, attemptId={}, outcome={}, "
                         + "ringed={}", leg.tenantId(), leg.contactId(), leg.agentId(), leg.attemptId(), leg.outcome(),
                 leg.ringingAt() != null);
+        applyDisposition(leg);
+    }
+
+    // =========================================================================
+    // BE-357: what becomes of the contact and the agent after an unanswered end
+    // =========================================================================
+
+    /**
+     * @param requeue whether the contact goes back to the queue (otherwise the agent is only excluded)
+     * @param reason  the BREAK reason, or {@code null} for no BREAK
+     */
+    private record Disposition(boolean requeue, AgentStatusReason reason) {
+
+        /** @return the plan for the outcome, or {@code null} when the outcome changes nothing here */
+        static Disposition of(AgentLegOutcome outcome, boolean ringed) {
+            if (outcome == null) {
+                return null;
+            }
+            return switch (outcome) {
+                // the phone rang and nobody answered (or Do-Not-Disturb): NO_ANSWER; no invitation ever reached the
+                // phone (no "ringing"): the phone is unreachable (force-stopped app, no network)
+                case NO_ANSWER -> new Disposition(true, ringed ? AgentStatusReason.NO_ANSWER
+                        : AgentStatusReason.UNREACHABLE);
+                case REJECTED -> new Disposition(true, AgentStatusReason.REJECTED);
+                case UNREGISTERED, FAILED -> new Disposition(true, AgentStatusReason.UNREACHABLE);
+                case LOST -> new Disposition(true, null);
+                case NOT_CREATED -> new Disposition(false, null);
+                default -> null; // COMPLETED, CANCELED, NO_DIAL_TARGET, ASSIGN_REFUSED
+            };
+        }
+    }
+
+    /**
+     * Runs the (idempotent, resumable) steps of an unanswered end: 1. the agent to {@code BREAK} (CAS from AVAILABLE,
+     * so repeating it is harmless), 2. the contact back to {@code QUEUED} with the agent excluded. The BREAK goes FIRST
+     * on purpose: when step 2 fails the contact is still {@code ASSIGNED}, so the {@code ContactAssignmentMonitor}
+     * visits it and {@link #reconcileExpiredLeg} finishes the work (the other order would leave a QUEUED, possibly
+     * re-assigned contact that the monitor never scans). Progress is stored on the attempt ({@code dispositionStage}:
+     * 1 = BREAK done / not needed, 2 = finished). Never throws.
+     *
+     * <p>Nothing is done when the agent answered ({@code answeredAt}) or when the server itself asked for the end
+     * ({@code endRequested}: customer hangup, contact released): the agent is never penalised for those.
+     */
+    private void applyDisposition(AgentLeg leg) {
+        Disposition plan = Disposition.of(leg.outcome(), leg.ringingAt() != null);
+        if (plan == null || leg.dispositionStage() >= 2) {
+            return;
+        }
+        if (leg.answeredAt() != null || leg.endRequested()) {
+            log.info("[RingFirst] Brak dyspozycji dla zakończonej próby (odebrana albo zakończona na żądanie serwera): "
+                    + "attemptId={}, outcome={}", leg.attemptId(), leg.outcome());
+            setDispositionStageQuietly(leg.attemptId(), 2);
+            return;
+        }
+        try {
+            if (leg.dispositionStage() == 0) {
+                if (plan.reason() != null && contactStillAssignedToAgent(leg)) {
+                    userService.markBreakAfterUnansweredCall(leg.agentId(), leg.tenantId(), plan.reason());
+                }
+                setDispositionStage(leg.attemptId(), 1);
+            }
+            if (plan.requeue()) {
+                contactService.returnUnansweredPhoneContactToQueue(leg.contactId(), leg.tenantId(), leg.agentId());
+            } else {
+                exclusions.excludeForRingFirst(leg.tenantId(), leg.contactId(), leg.agentId());
+            }
+            setDispositionStage(leg.attemptId(), 2);
+        } catch (RuntimeException e) {
+            log.error("[RingFirst] Obsługa nieodebranej próby nie powiodła się (zostanie ponowiona przez "
+                    + "rekoncyliację monitora): attemptId={}, outcome={}, stage={}, error={}", leg.attemptId(),
+                    leg.outcome(), leg.dispositionStage(), e.getMessage(), e);
+        }
+    }
+
+    /**
+     * The BREAK is irreversible, so it is applied only while the contact is still ASSIGNED to this agent (a manual
+     * reassignment, a contact closed by another path or a late callback must not put the agent on BREAK "for
+     * nothing"). A failing read keeps the old behaviour (BREAK), so that the resumability of the steps is not undone.
+     */
+    private boolean contactStillAssignedToAgent(AgentLeg leg) {
+        try {
+            boolean assigned = contactService.isAssignedToAgent(leg.contactId(), leg.tenantId(), leg.agentId());
+            if (!assigned) {
+                log.info("[RingFirst] Kontakt nie jest już ASSIGNED do agenta - bez BREAK: attemptId={}, contactId={}",
+                        leg.attemptId(), leg.contactId());
+            }
+            return assigned;
+        } catch (RuntimeException e) {
+            log.warn("[RingFirst] Nie udało się sprawdzić przydziału kontaktu przed BREAK - zachowuję BREAK: "
+                    + "attemptId={}, error={}", leg.attemptId(), e.getMessage());
+            return true;
+        }
+    }
+
+    private void setDispositionStageQuietly(UUID attemptId, int stage) {
+        try {
+            setDispositionStage(attemptId, stage);
+        } catch (RuntimeException e) {
+            log.warn("[RingFirst] Nie udało się zapisać etapu dyspozycji: attemptId={}, error={}", attemptId,
+                    e.getMessage());
+        }
+    }
+
+    private void setDispositionStage(UUID attemptId, int stage) {
+        mutate(attemptId, l -> l.dispositionStage() >= stage ? Optional.empty()
+                : Optional.of(l.toBuilder().dispositionStage(stage).build()));
+    }
+
+    // =========================================================================
+    // BE-357: reconciliation of a leg that its callbacks did not settle
+    // =========================================================================
+
+    @Override
+    public ReconcileResult reconcileExpiredLeg(UUID tenantId, UUID contactId) {
+        Optional<AgentLeg> current = store.findCurrentByContact(tenantId, contactId);
+        if (current.isEmpty() || !current.get().tenantId().equals(tenantId)) {
+            return ReconcileResult.NOTHING_TO_DO;
+        }
+        AgentLeg leg = current.get();
+        if (leg.status() == AgentLegStatus.ENDED) {
+            Disposition plan = Disposition.of(leg.outcome(), leg.ringingAt() != null);
+            if (plan != null && leg.dispositionStage() < 2) {
+                metrics.reconcile("disposition_retried");
+                applyDisposition(leg);
+                return ReconcileResult.SETTLED;
+            }
+            return ReconcileResult.NOTHING_TO_DO;
+        }
+        if (leg.status() == AgentLegStatus.ANSWERED && leg.answeredAt() != null && leg.assignPending()) {
+            metrics.reconcile("assignment_retried");
+            retryPendingAssignment(leg);
+            return ReconcileResult.SETTLED;
+        }
+        if (leg.status() == AgentLegStatus.ANSWERED) {
+            return ReconcileResult.NOTHING_TO_DO; // answered and assigned: nothing for the monitor to settle
+        }
+        if (leg.legSid() == null) {
+            metrics.reconcile("lost_without_sid");
+            log.warn("[RingFirst] Rekoncyliacja: noga bez znanego SID i bez callbacków - zamykam jako LOST: "
+                    + "attemptId={}, contactId={}", leg.attemptId(), contactId);
+            closeAs(leg, AgentLegOutcome.LOST);
+            return ReconcileResult.SETTLED;
+        }
+        AgentLegSnapshot snapshot;
+        try {
+            Optional<AgentLegSnapshot> fetched = telephony.fetchAgentLeg(tenantId, leg.legSid());
+            if (fetched.isEmpty()) {
+                metrics.reconcile("lost_not_found");
+                log.warn("[RingFirst] Rekoncyliacja: dostawca nie zna nogi - zamykam jako LOST: attemptId={}, "
+                        + "contactId={}", leg.attemptId(), contactId);
+                closeAs(leg, AgentLegOutcome.LOST);
+                return ReconcileResult.SETTLED;
+            }
+            snapshot = fetched.get();
+        } catch (RuntimeException e) {
+            return reconcileFetchFailed(leg, e);
+        }
+        return applyFetched(leg, snapshot);
+    }
+
+    private ReconcileResult reconcileFetchFailed(AgentLeg leg, RuntimeException e) {
+        Change change = mutate(leg.attemptId(), l -> l.status() == AgentLegStatus.ENDED ? Optional.empty()
+                : Optional.of(l.toBuilder().reconcileAttempts(l.reconcileAttempts() + 1).build()));
+        int attempts = change != null ? change.after().reconcileAttempts() : leg.reconcileAttempts() + 1;
+        if (attempts >= properties.getReconcileMaxAttempts()) {
+            metrics.reconcile("released_unreachable_provider");
+            log.error("[RingFirst] Rekoncyliacja nie dotarła do dostawcy {} razy - kontakt zostanie zwolniony: "
+                    + "attemptId={}, error={}", attempts, leg.attemptId(), e.getMessage());
+            return ReconcileResult.NOTHING_TO_DO;
+        }
+        metrics.reconcile("retry_later");
+        log.warn("[RingFirst] Rekoncyliacja: dostawca niedostępny (próba {}/{}) - ponowię w następnym przebiegu: "
+                + "attemptId={}, error={}", attempts, properties.getReconcileMaxAttempts(), leg.attemptId(),
+                e.getMessage());
+        return ReconcileResult.RETRY_LATER;
+    }
+
+    /** Applies what the provider reports through the same transitions as a callback (no sequence number). */
+    private ReconcileResult applyFetched(AgentLeg leg, AgentLegSnapshot snapshot) {
+        String status = snapshot.status() == null ? "" : snapshot.status().toLowerCase(java.util.Locale.ROOT);
+        LegEvent event = LegEvent.of(status);
+        if (event == null || event == LegEvent.INITIATED || event == LegEvent.RINGING) {
+            // still alive although the ring time and the margin are over: it must not ring on; closed as no answer
+            metrics.reconcile("cancelled_still_ringing");
+            log.warn("[RingFirst] Rekoncyliacja: noga nadal u dostawcy ({}) po czasie dzwonienia - anuluję: "
+                    + "attemptId={}", status, leg.attemptId());
+            if (event == LegEvent.RINGING) {
+                Instant now = clock.instant();
+                mutate(leg.attemptId(), l -> l.ringingAt() != null || l.status() == AgentLegStatus.ENDED
+                        ? Optional.empty() : Optional.of(l.toBuilder().ringingAt(now).build()));
+            }
+            dispatchEnd(leg, AgentLegEndMode.CANCEL);
+            // S-3: a cancel does nothing to a call the agent answered in the meantime, so the provider is asked once
+            // more; an answered / completed call is applied as such and is never requeued under a live conversation
+            String recheck;
+            try {
+                recheck = telephony.fetchAgentLeg(leg.tenantId(), leg.legSid()).map(AgentLegSnapshot::status)
+                        .orElse("");
+            } catch (RuntimeException e) {
+                return reconcileFetchFailed(store.find(leg.attemptId()).orElse(leg), e);
+            }
+            LegEvent after = LegEvent.of(recheck == null ? "" : recheck);
+            if (after != LegEvent.ANSWERED && after != LegEvent.COMPLETED) {
+                closeAs(store.find(leg.attemptId()).orElse(leg), AgentLegOutcome.NO_ANSWER);
+                return ReconcileResult.SETTLED;
+            }
+            metrics.reconcile("answered_during_cancel");
+            return applyProviderEvent(store.find(leg.attemptId()).orElse(leg), recheck.toLowerCase(
+                    java.util.Locale.ROOT), after);
+        }
+        if (event == LegEvent.CANCELED && !leg.endRequested()) {
+            // nobody on our side asked for the end (customer hangup / release would have set endRequested): the
+            // provider closed the leg (our own earlier cancel) - for the agent it is an unanswered call
+            metrics.reconcile("applied_canceled_unrequested");
+            closeAs(leg, AgentLegOutcome.NO_ANSWER);
+            return ReconcileResult.SETTLED;
+        }
+        return applyProviderEvent(leg, status, event);
+    }
+
+    private ReconcileResult applyProviderEvent(AgentLeg leg, String status, LegEvent event) {
+        metrics.reconcile("applied_" + event.name().toLowerCase(java.util.Locale.ROOT));
+        Integer sip = event == LegEvent.COMPLETED ? Integer.valueOf(200) : null; // completed = it was answered
+        AgentLegCallback synthetic = new AgentLegCallback(leg.tenantId(), leg.attemptId(), leg.legSid(),
+                status, null, sip);
+        Instant now = clock.instant();
+        Change change = mutate(leg.attemptId(), l -> compute(l, synthetic, event, now));
+        if (change == null) {
+            return ReconcileResult.NOTHING_TO_DO;
+        }
+        applyEffects(change.before(), change.after());
+        return ReconcileResult.SETTLED;
+    }
+
+    /** Ends an attempt that no callback will end, with the given outcome (CAS; the winner publishes the end). */
+    private void closeAs(AgentLeg leg, AgentLegOutcome outcome) {
+        Instant now = clock.instant();
+        // an ANSWERED leg is a live call: reconciliation never closes it as unanswered (BE-357 S-3)
+        Change change = mutate(leg.attemptId(), l -> l.status() == AgentLegStatus.ENDED
+                || l.status() == AgentLegStatus.ANSWERED ? Optional.empty()
+                : Optional.of(l.toBuilder().status(AgentLegStatus.ENDED).outcome(outcome).endedAt(now).build()));
+        if (change != null) {
+            publishEnded(change.after());
+        }
     }
 
     /** What a successful compare-and-set changed. */

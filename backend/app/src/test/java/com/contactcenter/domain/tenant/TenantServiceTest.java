@@ -709,6 +709,73 @@ class TenantServiceTest {
         }
 
         @Test
+        @DisplayName("BE-357: czas dzwonienia - domyslnie 30 s, widoczny w odpowiedzi")
+        void ringTimeoutDefaultsTo30() {
+            assertThat(Tenant.builder().name("x").build().getMobileRingTimeoutSeconds()).isEqualTo(30);
+            assertThat(TenantResponse.from(activeTenant).mobileRingTimeoutSeconds()).isEqualTo(30);
+        }
+
+        @Test
+        @DisplayName("BE-357: SUPER_ADMIN zmienia czas dzwonienia dowolnego tenanta; ta sama wartosc = bez zapisu")
+        void superAdminChangesRingTimeout() {
+            callerIs("SUPER_ADMIN");
+
+            TenantResponse response = tenantService.updateMobileRingTimeout(TENANT_ID, 45);
+            assertThat(response.mobileRingTimeoutSeconds()).isEqualTo(45);
+            assertThat(activeTenant.getMobileRingTimeoutSeconds()).isEqualTo(45);
+
+            tenantService.updateMobileRingTimeout(TENANT_ID, 45);
+            verify(tenantRepository, org.mockito.Mockito.times(1)).save(any(Tenant.class));
+        }
+
+        @Test
+        @DisplayName("BE-357: ADMIN zmienia czas dzwonienia WLASNEGO tenanta")
+        void adminChangesOwnTenantRingTimeout() {
+            callerIs("ADMIN");
+            TenantContext.setTenantId(TENANT_ID);
+
+            assertThat(tenantService.updateMobileRingTimeout(TENANT_ID, 20).mobileRingTimeoutSeconds())
+                    .isEqualTo(20);
+            assertThat(activeTenant.getMobileRingTimeoutSeconds()).isEqualTo(20);
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings = {"ADMIN", "SUPERVISOR", "AGENT"})
+        @DisplayName("BE-357: rola tenanta A nie zmieni tenanta B: CrossTenantAccessException, bez zapisu")
+        void adminCannotChangeAnotherTenant(String role) {
+            callerIs(role);
+            TenantContext.setTenantId(UUID.randomUUID());
+
+            assertThatThrownBy(() -> tenantService.updateMobileRingTimeout(TENANT_ID, 20))
+                    .isInstanceOf(com.contactcenter.domain.exception.CrossTenantAccessException.class);
+            assertThat(activeTenant.getMobileRingTimeoutSeconds()).isEqualTo(30);
+            verify(tenantRepository, org.mockito.Mockito.never()).save(any(Tenant.class));
+        }
+
+        @Test
+        @DisplayName("BE-357: ADMIN nadal nie zmieni flagi aplikacji mobilnej przez updateTenant")
+        void adminStillCannotChangeMobileAppFlag() {
+            callerIs("ADMIN");
+            TenantContext.setTenantId(TENANT_ID);
+
+            assertThatThrownBy(() -> tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest(null, null, null, null, true)))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(ints = {-5, 0, 9, 61, 500})
+        @DisplayName("BE-357: obrona w serwisie: poza 10-60 -> BusinessValidationException, bez zapisu")
+        void serviceRejectsOutOfRange(int seconds) {
+            callerIs("SUPER_ADMIN");
+
+            assertThatThrownBy(() -> tenantService.updateMobileRingTimeout(TENANT_ID, seconds))
+                    .isInstanceOf(com.contactcenter.domain.exception.BusinessValidationException.class);
+            assertThat(activeTenant.getMobileRingTimeoutSeconds()).isEqualTo(30);
+            verify(tenantRepository, org.mockito.Mockito.never()).save(any(Tenant.class));
+        }
+
+        @Test
         @DisplayName("domyslnie wylaczona; odczyt tenanta zwraca pole")
         void defaultIsFalseAndReadable() {
             assertThat(Tenant.builder().name("x").build().isMobileAppEnabled()).isFalse();

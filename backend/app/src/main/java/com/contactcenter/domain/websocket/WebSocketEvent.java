@@ -214,10 +214,20 @@ public record WebSocketEvent(
      */
     public static WebSocketEvent agentStatusChanged(UUID tenantId, UUID agentId, String newStatus,
                                                      Instant statusSince, String reason) {
+        return agentStatusChanged(tenantId, agentId, newStatus, statusSince, reason, null);
+    }
+
+    /**
+     * Zdarzenie zmiany statusu z {@code statusReason} (BE-357): powod systemowego przelaczenia na BREAK po
+     * nieodebranym polaczeniu mobilnym ({@code NO_ANSWER}, {@code REJECTED}, {@code UNREACHABLE}); {@code null} = brak
+     * (pole nie trafia do JSON). Nigdy dane osobowe.
+     */
+    public static WebSocketEvent agentStatusChanged(UUID tenantId, UUID agentId, String newStatus,
+                                                     Instant statusSince, String reason, String statusReason) {
         return new WebSocketEvent(
                 TYPE_AGENT_STATUS_CHANGED,
                 tenantId,
-                new AgentStatusPayload(agentId.toString(), newStatus, statusSince, reason),
+                new AgentStatusPayload(agentId.toString(), newStatus, statusSince, reason, statusReason),
                 Instant.now()
         );
     }
@@ -474,11 +484,18 @@ public record WebSocketEvent(
             String status,
             Instant statusSince,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            String reason
+            String reason,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String statusReason
     ) {
         /** Backward-compatible constructor: manual change, no reason. */
         public AgentStatusPayload(String agentId, String status, Instant statusSince) {
-            this(agentId, status, statusSince, null);
+            this(agentId, status, statusSince, null, null);
+        }
+
+        /** Backward-compatible constructor: origin reason only (BE-210). */
+        public AgentStatusPayload(String agentId, String status, Instant statusSince, String reason) {
+            this(agentId, status, statusSince, reason, null);
         }
     }
 

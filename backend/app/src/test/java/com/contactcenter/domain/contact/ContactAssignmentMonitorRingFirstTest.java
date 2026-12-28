@@ -129,4 +129,63 @@ class ContactAssignmentMonitorRingFirstTest {
 
         verify(rabbitTemplate).convertAndSend(anyString(), eq("contact.queued"), any(Object.class));
     }
+
+    // =========================================================================
+    // BE-357: reconciliation before the contact is released
+    // =========================================================================
+
+    @Test
+    @DisplayName("BE-357: tarcza wygasla -> rekoncyliacja z TenantContext tenanta, ktory jest czyszczony; SETTLED = kontakt nietkniety")
+    void settledReconciliationLeavesTheContactAlone() {
+        when(ringFirst.isLegInFlight(TENANT_ID, CONTACT_ID)).thenReturn(false);
+        when(ringFirst.reconcileExpiredLeg(TENANT_ID, CONTACT_ID)).thenAnswer(inv -> {
+            org.assertj.core.api.Assertions.assertThat(TenantContext.getTenantIdOrNull()).isEqualTo(TENANT_ID);
+            return RingFirstService.ReconcileResult.SETTLED;
+        });
+        when(valueOps.get(anyString())).thenReturn("3");
+
+        monitor.checkStaleAssignments();
+
+        verify(contactRepository, never()).resetAssignmentIfAssigned(any(), any(), any(), any());
+        verifyNoInteractions(broadcaster, rabbitTemplate);
+        org.assertj.core.api.Assertions.assertThat(TenantContext.getTenantIdOrNull()).as("cleared").isNull();
+    }
+
+    @Test
+    @DisplayName("BE-357: dostawca niedostepny (RETRY_LATER): kontakt czeka na nastepny przebieg, bez resetu")
+    void retryLaterKeepsTheContact() {
+        when(ringFirst.isLegInFlight(TENANT_ID, CONTACT_ID)).thenReturn(false);
+        when(ringFirst.reconcileExpiredLeg(TENANT_ID, CONTACT_ID)).thenReturn(RingFirstService.ReconcileResult.RETRY_LATER);
+        when(valueOps.get(anyString())).thenReturn("3");
+
+        monitor.checkStaleAssignments();
+
+        verify(contactRepository, never()).resetAssignmentIfAssigned(any(), any(), any(), any());
+        verify(ringFirst, never()).onContactReleased(any(), any());
+    }
+
+    @Test
+    @DisplayName("BE-357: NOTHING_TO_DO albo blad rekoncyliacji: monitor dziala jak dotad (reset + zakonczenie nogi)")
+    void nothingToDoOrFailureFallsBackToTheOldRelease() {
+        when(ringFirst.isLegInFlight(any(), any())).thenReturn(false);
+        when(ringFirst.reconcileExpiredLeg(any(), any()))
+                .thenThrow(new IllegalStateException("boom"));
+        when(valueOps.get(anyString())).thenReturn("3");
+        when(contactRepository.resetAssignmentIfAssigned(any(), any(), any(), any())).thenReturn(1);
+
+        monitor.checkStaleAssignments();
+
+        verify(rabbitTemplate).convertAndSend(anyString(), eq("contact.queued"), any(Object.class));
+        verify(ringFirst).onContactReleased(TENANT_ID, CONTACT_ID);
+    }
+
+    @Test
+    @DisplayName("BE-357: tarcza aktywna -> rekoncyliacja nie jest wolana")
+    void activeShieldDoesNotReconcile() {
+        when(ringFirst.isLegInFlight(TENANT_ID, CONTACT_ID)).thenReturn(true);
+
+        monitor.checkStaleAssignments();
+
+        verify(ringFirst, never()).reconcileExpiredLeg(any(), any());
+    }
 }

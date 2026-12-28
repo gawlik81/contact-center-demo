@@ -31,6 +31,10 @@ import java.util.UUID;
  * status; nullable = unknown). It is the last component, so older messages without it deserialize
  * with {@code null}; consumers (routing, dialer, WS relay) ignore it or tolerate null.
  *
+ * <p>{@code statusReason} (BE-357) is the persisted {@code app_user.status_reason} of the NEW status
+ * ({@code NO_ANSWER}, {@code REJECTED}, {@code UNREACHABLE}: why the system put the agent on BREAK after an unanswered
+ * mobile call); distinct from {@code reason}, which is the origin of an automatic change. Omitted when null.
+ *
  * <p>{@code reason} (BE-210) is the optional origin of an automatic change; today only
  * {@link #REASON_PRESENCE_TIMEOUT}. {@code null} (manual change) is omitted from the JSON. The record ignores
  * unknown properties and tolerates a missing {@code reason}, so old and new instances can exchange it during a
@@ -44,7 +48,8 @@ public record AgentStatusChangedEvent(
         UserStatus newStatus,
         Instant timestamp,
         @JsonFormat(shape = JsonFormat.Shape.STRING) Instant statusSince,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String reason
+        @JsonInclude(JsonInclude.Include.NON_NULL) String reason,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String statusReason
 ) {
     /** Agent moved to OFFLINE by the presence sweeper (no WebSocket presence past the grace period). */
     public static final String REASON_PRESENCE_TIMEOUT = "PRESENCE_TIMEOUT";
@@ -52,18 +57,32 @@ public record AgentStatusChangedEvent(
     /** Backward-compatible constructor: manual change, no reason. */
     public AgentStatusChangedEvent(UUID userId, UUID tenantId, UserStatus oldStatus, UserStatus newStatus,
                                    Instant timestamp, Instant statusSince) {
-        this(userId, tenantId, oldStatus, newStatus, timestamp, statusSince, null);
+        this(userId, tenantId, oldStatus, newStatus, timestamp, statusSince, null, null);
+    }
+
+    /** Constructor without a status reason (everything but BE-357). */
+    public AgentStatusChangedEvent(UUID userId, UUID tenantId, UserStatus oldStatus, UserStatus newStatus,
+                                   Instant timestamp, Instant statusSince, String reason) {
+        this(userId, tenantId, oldStatus, newStatus, timestamp, statusSince, reason, null);
     }
 
     public static AgentStatusChangedEvent of(UUID userId, UUID tenantId,
                                               UserStatus oldStatus, UserStatus newStatus,
                                               Instant statusSince) {
-        return new AgentStatusChangedEvent(userId, tenantId, oldStatus, newStatus, Instant.now(), statusSince, null);
+        return new AgentStatusChangedEvent(userId, tenantId, oldStatus, newStatus, Instant.now(), statusSince, null, null);
     }
 
     public static AgentStatusChangedEvent of(UUID userId, UUID tenantId,
                                               UserStatus oldStatus, UserStatus newStatus,
                                               Instant statusSince, String reason) {
-        return new AgentStatusChangedEvent(userId, tenantId, oldStatus, newStatus, Instant.now(), statusSince, reason);
+        return new AgentStatusChangedEvent(userId, tenantId, oldStatus, newStatus, Instant.now(), statusSince, reason, null);
+    }
+
+    /** BE-357: change carrying the persisted system reason of the new status (nullable). */
+    public static AgentStatusChangedEvent of(UUID userId, UUID tenantId,
+                                              UserStatus oldStatus, UserStatus newStatus,
+                                              Instant statusSince, String reason, String statusReason) {
+        return new AgentStatusChangedEvent(userId, tenantId, oldStatus, newStatus, Instant.now(), statusSince, reason,
+                statusReason);
     }
 }

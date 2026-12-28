@@ -79,6 +79,21 @@ public class Tenant {
     @Builder.Default
     private boolean mobileAppEnabled = false;
 
+    /**
+     * How long the phone of a MOBILE agent rings before the attempt counts as "no answer" and the contact is offered
+     * to another agent (EPIC-36, BE-357, V174). Seconds, 10-60 (DB CHECK), default 30. Used as the provider
+     * {@code timeout} of the ring-first leg. Changed by SUPER_ADMIN or by the ADMIN of the own tenant
+     * through {@code PATCH /api/tenants/{id}/mobile-ring-timeout} ({@link #mobileAppEnabled} stays SUPER_ADMIN only).
+     */
+    @Column(name = "mobile_ring_timeout_seconds", nullable = false)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.SMALLINT)
+    @Builder.Default
+    private int mobileRingTimeoutSeconds = DEFAULT_MOBILE_RING_TIMEOUT_SECONDS;
+
+    public static final int DEFAULT_MOBILE_RING_TIMEOUT_SECONDS = 30;
+    public static final int MIN_MOBILE_RING_TIMEOUT_SECONDS = 10;
+    public static final int MAX_MOBILE_RING_TIMEOUT_SECONDS = 60;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

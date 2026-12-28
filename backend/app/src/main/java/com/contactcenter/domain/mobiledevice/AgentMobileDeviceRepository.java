@@ -203,6 +203,21 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
         return !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0));
     }
 
+    /** BE-357: ring-first ring timeout of the tenant (native read, tenant is a global table); default when unusable. */
+    @Transactional
+    int mobileRingTimeoutSeconds(UUID tenantId) {
+        List<?> rows = em.createNativeQuery(
+                        "SELECT mobile_ring_timeout_seconds FROM tenant WHERE tenant_id = CAST(:t AS uuid)")
+                .setParameter("t", tenantId.toString()).getResultList();
+        if (rows.isEmpty() || !(rows.get(0) instanceof Number n)) {
+            return com.contactcenter.domain.tenant.Tenant.DEFAULT_MOBILE_RING_TIMEOUT_SECONDS;
+        }
+        int v = n.intValue();
+        return v < com.contactcenter.domain.tenant.Tenant.MIN_MOBILE_RING_TIMEOUT_SECONDS
+                || v > com.contactcenter.domain.tenant.Tenant.MAX_MOBILE_RING_TIMEOUT_SECONDS
+                ? com.contactcenter.domain.tenant.Tenant.DEFAULT_MOBILE_RING_TIMEOUT_SECONDS : v;
+    }
+
     /**
      * Role of an ACTIVE, not deleted user of THIS tenant, or empty when the user is not visible in the tenant (other
      * tenant, SUPER_ADMIN, deleted, deactivated). The user/tenant match is checked before any device write.

@@ -408,7 +408,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** L
-**Zależy od:** MOB-010 ✅ (2026-12-27), BE-355, BE-356, BE-357, BE-358, MOB-003 (warunkowo zaliczona 2026-12-23), MOB-021, MOB-024
+**Zależy od:** MOB-010 ✅ (2026-12-27), BE-355 ✅, BE-356 ✅, BE-357 ✅ (z BE-416 ✅, 2026-12-28), BE-358, MOB-003 (warunkowo zaliczona 2026-12-23), MOB-021, MOB-024
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-012
 **Epic:** EPIC-36 Mobilna aplikacja agenta

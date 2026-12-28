@@ -271,6 +271,12 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         return tenantId != null && repository.isMobileAppEnabled(tenantId);
     }
 
+    @Override
+    public int mobileRingTimeoutSeconds(UUID tenantId) {
+        return tenantId == null ? com.contactcenter.domain.tenant.Tenant.DEFAULT_MOBILE_RING_TIMEOUT_SECONDS
+                : repository.mobileRingTimeoutSeconds(tenantId);
+    }
+
     // ------------------------------------------------------------------------------------------------------------
     // MobileDeviceRevoker
     // ------------------------------------------------------------------------------------------------------------

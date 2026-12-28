@@ -344,7 +344,7 @@ Nowe po spike'u W0 (2026-12-22): W2 BE-399 (po BE-356, BE-358) i BE-400 (po BE-3
 
 Nowe po BE-414 (2026-12-25): BE-414 ✅ (własny limit `tenants-by-email`) ─► MOB-010; pozostałości bez epiku: FE-209 (obsługa 429 w logowaniu web, po BE-414 ✅) i BE-415 (HMAC w kluczach limiterów, po BE-414 ✅ i BE-354 ✅);
 
-Nowe po BE-354 (2026-12-24): twardy limit sesji mobilnej: DB-131 (W2, numer migracji w dniu realizacji, ≥ V174; V173 zajęła BE-406) ─► BE-405 (W7, po BE-354 ✅) ─► MOB-020; MOB-006 po BE-354 ✅;
+Nowe po BE-354 (2026-12-24): twardy limit sesji mobilnej: DB-131 (W2, numer migracji w dniu realizacji, ≥ V175; V173 zajęła BE-406) ─► BE-405 (W7, po BE-354 ✅) ─► MOB-020; MOB-006 po BE-354 ✅;
 
 W5: BE-364/367 (po DB-127) niezależnie od W4; BE-365/366 po BE-360 (W2) i BE-358;
     MOB-015/016 po MOB-013 (W4)
@@ -511,7 +511,7 @@ DB/BE/FE w `TASKS-*.md`, aplikacja w `TASKS-MOBILE.md`.
 | P0 | Pilne: egzekwowanie MFA (poza falami) — **zrobione 2026-12-16**; kontynuacja: BE-373, BE-375, FE-204, FE-205 ✅ | DB-124 ✅, BE-347 ✅, FE-200 ✅ |
 | W0 | Spike, bramka go/no-go | MOB-001 ✅, BE-348 ✅, BE-349 ✅, MOB-002 ✅ (S24, 2026-12-22), MOB-003 ✅ (zaliczona warunkowo 2026-12-23, w pełni 2026-12-24), MOB-026 ✅ (2026-12-24, test na drugim telefonie) |
 | W1 | Baza, urządzenia, sesja, kanał | DB-125 ✅, DB-126 ✅, BE-350 ✅, BE-351 ✅, BE-352 ✅, BE-353 ✅, BE-354 ✅ (fala zakończona 2026-12-24) |
-| W2 | Telefonia mobilna (backend + web) | DB-131 (numer migracji w dniu realizacji, ≥ V174; pod BE-405, 2026-12-24), BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
+| W2 | Telefonia mobilna (backend + web) | DB-131 (numer migracji w dniu realizacji, ≥ V175; pod BE-405, 2026-12-24), BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
 | W3 | Aplikacja: fundament | MOB-004, MOB-005, MOB-006, MOB-007, BE-363, MOB-008, MOB-009 |
 | W4 | Połączenia w aplikacji | BE-414 ✅ (limit `tenants-by-email`, przed MOB-010), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | Akcje wychodzące | DB-127, BE-364, BE-365, BE-366, BE-367, MOB-015, MOB-016 |
@@ -572,6 +572,7 @@ Spike jednorazowy (kod, wyniki i logi tylko lokalnie, poza repozytorium; w repoz
 - **2026-12-21 (R36-09, utrata sieci):** ADR-23 — backend wykrywa utraconego agenta mobilnego i obsługuje klienta; parametry N, komunikat, kolejka/callback otwarte (Q-16, Q-17).
 - **2026-12-22 (R36-09, ADR-23 — zamknięcie Q-16 i Q-17):** N = 30 s (konfigurowalne; aplikacja poddaje się po ok. 25 s, przerwy do 10 s rozmowa przeżywa); komunikat dla klienta „Przepraszamy, połączenie z konsultantem zostało przerwane. Łączymy z kolejnym wolnym konsultantem.”; powrót do kolejki z priorytetem (początek kolejki), przy długim braku agentów zwykłe przepełnienie kolejki (bez osobnego callbacku); skutek uboczny zaakceptowany: noga `MOBILE` bez `endConferenceOnExit=true`, zwykłe rozłączenie kończy rozmowę jawnie po stronie backendu (BE-399); `WEB` bez zmian.
 - **2026-12-23 (bramka MOB-003 warunkowo):** patrz §19.6.
+- **2026-12-28 (BE-357, brak odbioru i odrzucenie):** (1) czas dzwonienia nogi agenta mobilnego ustawialny per tenant, 10–60 s, domyślnie 30 s (`tenant.mobile_ring_timeout_seconds`, V174 = DB-133 ✅); zmienia go ADMIN swojego tenanta lub SUPER_ADMIN (`PATCH /api/tenants/{id}/mobile-ring-timeout`), flaga `mobileAppEnabled` zostaje tylko dla SUPER_ADMIN; (2) powód `BREAK` (`NO_ANSWER` / `REJECTED` / `UNREACHABLE`) w kolumnie `app_user.status_reason`, czyszczony przy następnej prawdziwej zmianie statusu; (3) BE-416: przerwanie połączenia kampanii bez celu dzwonienia nie zużywa próby kontaktu. Nowe tickety FE-218, FE-219; BE-433 (ring-first dla dialera i oddzwonień) nadal przed włączeniem aplikacji dla tenantów produkcyjnych.
 - **2026-12-22 („Nie przeszkadzać”):** respektować DND, bez uprawnienia do jego omijania; w aplikacji ostrzeżenie dla „dostępnego” agenta przy włączonym DND; brak odpowiedzi → kontakt do kolejki i agent `BREAK` (już w ADR-17; BE-357 uzupełnione o DND, „Wymuś zatrzymanie” i utratę sieci).
 
 ### 19.3 Otwarte (stan 2026-12-23; punkt 1 zamknięty 2026-12-24 w MOB-026, §19.7)

@@ -253,6 +253,28 @@ public class TenantController {
         return ResponseEntity.ok(response);
     }
 
+    @PatchMapping("/{id}/mobile-ring-timeout")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('ADMIN')")
+    @Operation(
+        summary = "Ustaw czas dzwonienia telefonu agenta mobilnego",
+        description = "Czas (10-60 s, domyslnie 30), po ktorym nieodebrane polaczenie do telefonu agenta uznaje sie za "
+                    + "brak odpowiedzi i kontakt trafia do innego agenta (EPIC-36, BE-357). SUPER_ADMIN zmienia "
+                    + "dowolnego tenanta, ADMIN wylacznie wlasnego (tenant_id z JWT). Zmiana dotyczy nowych polaczen.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Zapisano"),
+            @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
+            @ApiResponse(responseCode = "403", description = "Brak roli albo cudzy tenant"),
+            @ApiResponse(responseCode = "422", description = "Wartosc poza zakresem 10-60 albo tenant nie istnieje")
+        }
+    )
+    public ResponseEntity<TenantResponse> updateMobileRingTimeout(
+            @Parameter(description = "UUID tenanta", required = true)
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateMobileRingTimeoutRequest request
+    ) {
+        return ResponseEntity.ok(tenantService.updateMobileRingTimeout(id, request.mobileRingTimeoutSeconds()));
+    }
+
     // =========================================================================
     // Sprawdzenie dostępności nazwy
     // =========================================================================

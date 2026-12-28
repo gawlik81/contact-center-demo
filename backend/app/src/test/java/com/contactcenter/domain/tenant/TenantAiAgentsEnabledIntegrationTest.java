@@ -125,4 +125,23 @@ class TenantAiAgentsEnabledIntegrationTest {
         assertThat(seed.queryForObject("SELECT mobile_app_enabled FROM tenant WHERE tenant_id = ?", Boolean.class, id))
                 .isFalse();
     }
+
+    @Test
+    @DisplayName("BE-357: natywne zapytania list hydratuja mobileRingTimeoutSeconds (V174), zapis przez JPA dziala")
+    void nativeListQueriesHydrateMobileRingTimeout() {
+        String marker = "BE357nq" + UUID.randomUUID().toString().substring(0, 8);
+        UUID id = tenantWithFlag(marker, false);
+        seed.update("UPDATE tenant SET mobile_ring_timeout_seconds = 45 WHERE tenant_id = ?", id);
+
+        assertThat(repository.findAllByOptionalFilters(marker, null)).singleElement()
+                .extracting(Tenant::getMobileRingTimeoutSeconds).isEqualTo(45);
+        assertThat(repository.findPageByOptionalFilters(marker, null, PageRequest.of(0, 10)).getContent())
+                .singleElement().extracting(Tenant::getMobileRingTimeoutSeconds).isEqualTo(45);
+
+        Tenant loaded = repository.findById(id).orElseThrow();
+        loaded.setMobileRingTimeoutSeconds(20);
+        repository.save(loaded);
+        assertThat(seed.queryForObject("SELECT mobile_ring_timeout_seconds FROM tenant WHERE tenant_id = ?",
+                Integer.class, id)).isEqualTo(20);
+    }
 }

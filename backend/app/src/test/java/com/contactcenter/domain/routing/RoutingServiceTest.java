@@ -585,16 +585,62 @@ class RoutingServiceTest {
         }
 
         @Test
-        @DisplayName("kontakt telefoniczny: magazyn wykluczen nie jest w ogole odpytywany")
-        void phoneContactNeverQueriesStore() {
+        @DisplayName("kontakt telefoniczny: tylko wykluczenia ring-first trafiaja do RoutingRequest (BE-357)")
+        void phoneContactHonoursOnlyRingFirstExclusions() {
             Contact contact = buildContact(); // channel VOICE (phone path)
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(buildQueue("FIRST_AVAILABLE", List.of())));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(releaseExclusionStore.excludedForRingFirst(TENANT_ID, CONTACT_ID)).thenReturn(Set.of(AGENT_ID));
             when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.empty());
 
             routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
 
-            verifyNoInteractions(releaseExclusionStore);
+            ArgumentCaptor<RoutingRequest> captor = ArgumentCaptor.forClass(RoutingRequest.class);
+            verify(routingEngine).findBestAgent(captor.capture(), any());
+            assertThat(captor.getValue().excludedAgentIds()).containsExactly(AGENT_ID);
+            verify(releaseExclusionStore, never()).excludedAgents(any(), any());
+        }
+
+        @Test
+        @DisplayName("kontakt telefoniczny: wpis zwyklego wykluczenia (reset monitora dla agenta WEB) nie blokuje agenta (BE-357 A2)")
+        void phoneContactIgnoresOrdinaryExclusions() {
+            Contact contact = buildContact();
+            when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(buildQueue("FIRST_AVAILABLE", List.of())));
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            lenient().when(releaseExclusionStore.excludedAgents(TENANT_ID, CONTACT_ID)).thenReturn(Set.of(AGENT_ID));
+            when(releaseExclusionStore.excludedForRingFirst(TENANT_ID, CONTACT_ID)).thenReturn(Set.of());
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.empty());
+
+            routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
+
+            ArgumentCaptor<RoutingRequest> captor = ArgumentCaptor.forClass(RoutingRequest.class);
+            verify(routingEngine).findBestAgent(captor.capture(), any());
+            assertThat(captor.getValue().excludedAgentIds()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("jedyny agent wykluczony przez ring-first: kontakt czeka, po TTL (wpis wygasl) wraca do agenta (BE-357 A2)")
+        void onlyAgentRingFirstExcludedWaitsThenReturnsAfterTtl() {
+            Contact contact = buildContact();
+            when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(buildQueue("FIRST_AVAILABLE", List.of())));
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            // the real engine would skip the excluded agent; here the engine is asked with the exclusion set and
+            // answers like the real one: nobody, then (after the TTL) the same agent
+            when(releaseExclusionStore.excludedForRingFirst(TENANT_ID, CONTACT_ID))
+                    .thenReturn(Set.of(AGENT_ID)).thenReturn(Set.of());
+            when(routingEngine.findBestAgent(any(), any())).thenAnswer(inv -> {
+                RoutingRequest r = inv.getArgument(0);
+                return r.excludedAgentIds().contains(AGENT_ID) ? Optional.empty()
+                        : Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE"));
+            });
+            when(contactService.assignQueuedContact(eq(contact), eq(AGENT_ID), any(), any()))
+                    .thenReturn(AssignmentResult.ASSIGNED);
+
+            assertThat(routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID)).as("while excluded").isEmpty();
+            verify(contactService, never()).assignQueuedContact(any(), any(), any(), any());
+
+            assertThat(routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID)).as("after the TTL")
+                    .contains(AGENT_ID);
         }
     }
 
@@ -1230,7 +1276,10 @@ class RoutingServiceTest {
                     org.mockito.Mockito.mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
                     contactService, userService, org.mockito.Mockito.mock(
                             org.springframework.context.ApplicationEventPublisher.class),
-                    new com.contactcenter.domain.telephony.ringfirst.RingFirstProperties());
+                    new com.contactcenter.domain.telephony.ringfirst.RingFirstProperties(),
+                    org.mockito.Mockito.mock(com.contactcenter.domain.routing.ReleaseExclusionStore.class),
+                    new com.contactcenter.domain.telephony.ringfirst.RingFirstMetrics(
+                            new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
             routingService.setRingFirstService(real);
             Contact contact = buildContact();
             contact.setChannel("PHONE");

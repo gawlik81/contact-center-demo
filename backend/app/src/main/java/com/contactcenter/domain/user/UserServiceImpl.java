@@ -624,6 +624,33 @@ class UserServiceImpl implements UserService {
         return true;
     }
 
+    @Transactional
+    @Override
+    public boolean markBreakAfterUnansweredCall(UUID userId, UUID tenantId, AgentStatusReason reason) {
+        UUID contextTenantId = TenantContext.getTenantIdOrNull();
+        if (!tenantId.equals(contextTenantId)) {
+            log.warn("[UserService][Security] BREAK po nieodebranym odrzucony - tenant spoza kontekstu: userId={}, "
+                    + "contextTenant={}, requestedTenant={}", userId, contextTenantId, tenantId);
+            throw new com.contactcenter.domain.exception.CrossTenantAccessException(userId, contextTenantId, tenantId);
+        }
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        // Compare-and-set: only an agent still AVAILABLE (the state the unanswered attempt left them in)
+        int updated = appUserRepository.breakWithReasonIfCurrent(userId, tenantId, UserStatus.AVAILABLE, reason, now);
+        if (updated == 0) {
+            log.info("[UserService] BREAK po nieodebranym pominięty - agent nie jest już AVAILABLE: userId={}, "
+                    + "reason={}", userId, reason);
+            return false;
+        }
+        runAfterCommit(() -> {
+            writeAgentSessionToRedis(userId, tenantId, UserStatus.BREAK, now.toString());
+            publishStatusChangedEvent(userId, tenantId, UserStatus.AVAILABLE, UserStatus.BREAK, now, null,
+                    reason.name());
+        });
+        log.info("[UserService] Agent -> BREAK po nieodebranym połączeniu mobilnym: userId={}, reason={}", userId,
+                reason);
+        return true;
+    }
+
     /**
      * Single writer of the structured {@code session:agent:{userId}} entry (read by AdminMetricsService and
      * routing). Best-effort: a Redis failure never blocks the status change.
@@ -750,8 +777,14 @@ class UserServiceImpl implements UserService {
     private void publishStatusChangedEvent(UUID userId, UUID tenantId,
                                             UserStatus oldStatus, UserStatus newStatus,
                                             Instant statusSince, String reason) {
+        publishStatusChangedEvent(userId, tenantId, oldStatus, newStatus, statusSince, reason, null);
+    }
+
+    private void publishStatusChangedEvent(UUID userId, UUID tenantId,
+                                            UserStatus oldStatus, UserStatus newStatus,
+                                            Instant statusSince, String reason, String statusReason) {
         AgentStatusChangedEvent event =
-                AgentStatusChangedEvent.of(userId, tenantId, oldStatus, newStatus, statusSince, reason);
+                AgentStatusChangedEvent.of(userId, tenantId, oldStatus, newStatus, statusSince, reason, statusReason);
         try {
             rabbitTemplate.convertAndSend(
                     RabbitMQConfig.EXCHANGE_EVENTS,

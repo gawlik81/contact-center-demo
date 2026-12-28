@@ -909,6 +909,46 @@ class ContactServiceImpl implements ContactService {
         return getContactInternal(contactId, tenantId);
     }
 
+    @Transactional(readOnly = true)
+    @Override
+    public boolean isAssignedToAgent(UUID contactId, UUID tenantId, UUID agentId) {
+        return contactRepository.findById(contactId, tenantId)
+                .map(c -> "ASSIGNED".equals(c.getStatus()) && agentId.equals(c.getAgentId()))
+                .orElse(false);
+    }
+
+    @Transactional
+    @Override
+    public boolean returnUnansweredPhoneContactToQueue(UUID contactId, UUID tenantId, UUID agentId) {
+        Optional<Contact> found = contactRepository.findById(contactId, tenantId);
+        if (found.isEmpty()) {
+            return false;
+        }
+        Contact contact = found.get();
+        if (!"ASSIGNED".equals(contact.getStatus()) || !agentId.equals(contact.getAgentId())
+                || ContactChannels.isAsync(contact.getChannel())) {
+            log.info("[ContactService] Zwrot nieodebranego kontaktu pominięty (nie jest już ASSIGNED do agenta): "
+                    + "contactId={}, status={}", contactId, contact.getStatus());
+            return false;
+        }
+        int updated = contactRepository.resetAssignmentIfAssigned(contactId, tenantId, contact.getStartedAt(), agentId);
+        if (updated == 0) {
+            return false;
+        }
+        if (contact.getQueueId() != null) {
+            publishContactQueuedAfterCommit(new ContactQueuedMessage(contactId, contact.getQueueId(), tenantId),
+                    agentId, true);
+        } else {
+            // same as the assignment monitor: without a queue there is nothing to route; the exclusion still applies
+            releaseExclusionStore.excludeForRingFirst(tenantId, contactId, agentId);
+            log.warn("[ContactService] Nieodebrany kontakt bez kolejki wrócił do QUEUED, bez ponownego routingu: "
+                    + "contactId={}", contactId);
+        }
+        log.info("[ContactService] Nieodebrany kontakt zwrócony do kolejki dla innego agenta: contactId={}, "
+                + "agentId={}, tenant={}", contactId, agentId, tenantId);
+        return true;
+    }
+
     /** Queue of the contact; for a social contact without one, the tenant's default social queue (BE-155). */
     private UUID resolveReleaseQueueId(Contact contact, UUID tenantId) {
         if (contact.getQueueId() != null) {
@@ -960,10 +1000,20 @@ class ContactServiceImpl implements ContactService {
 
     /** Records the exclusion and publishes after the DB commit so routing never sees the pre-release row. */
     private void publishContactQueuedAfterCommit(ContactQueuedMessage message, UUID releasingAgentId) {
+        publishContactQueuedAfterCommit(message, releasingAgentId, false);
+    }
+
+    /** @param ringFirst whether the exclusion is the ring-first one (BE-357), the only kind PHONE routing honours */
+    private void publishContactQueuedAfterCommit(ContactQueuedMessage message, UUID releasingAgentId,
+                                                 boolean ringFirst) {
         Runnable publish = () -> {
             // Exclusion first, so the routing pass triggered below already sees it (anti-ping-pong, BE-156 slice);
             // the store swallows Redis errors (then: no exclusion, routing keeps working)
-            releaseExclusionStore.exclude(message.tenantId(), message.contactId(), releasingAgentId);
+            if (ringFirst) {
+                releaseExclusionStore.excludeForRingFirst(message.tenantId(), message.contactId(), releasingAgentId);
+            } else {
+                releaseExclusionStore.exclude(message.tenantId(), message.contactId(), releasingAgentId);
+            }
             try {
                 rabbitTemplate.convertAndSend(RabbitMQConfig.EXCHANGE_EVENTS, RabbitMQConfig.RK_CONTACT_QUEUED, message);
             } catch (Exception e) {

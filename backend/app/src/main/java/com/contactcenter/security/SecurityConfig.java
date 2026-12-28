@@ -189,6 +189,9 @@ public class SecurityConfig {
                 // Musi być przed ogólną regułą /api/tenants/** (Spring Security dopasowuje po kolei)
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/tenants/*/config").hasAnyRole("SUPER_ADMIN", "ADMIN", "SUPERVISOR")
                 .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/tenants/*/config").hasAnyRole("SUPER_ADMIN", "ADMIN", "SUPERVISOR")
+                // Czas dzwonienia telefonu agenta mobilnego (BE-357) - SUPER_ADMIN lub ADMIN; wlasnosc tenanta
+                // weryfikuje TenantServiceImpl (CrossTenantAccessException -> 403). Przed regula /api/tenants/**.
+                .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/tenants/*/mobile-ring-timeout").hasAnyRole("SUPER_ADMIN", "ADMIN")
                 // Retencja danych per-tenant (polityki/purge/historia) – ADMIN własnego tenanta
                 // (BE-118, EPIC-29). {tenantId} z ścieżki jest jawnie weryfikowane przeciw
                 // TenantContext.getTenantId() w RetentionController (403 przy niezgodności) –

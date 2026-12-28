@@ -97,6 +97,15 @@ class AmqpMessageGoldenJsonTest {
     }
 
     @Test
+    @DisplayName("agent.status.changed after an unanswered ring-first call (BE-357): statusReason NO_ANSWER, no origin reason")
+    void agentStatusChangedMessageWithStatusReason() throws IOException {
+        AgentStatusChangedEvent event = new AgentStatusChangedEvent(AGENT, TENANT, UserStatus.AVAILABLE,
+                UserStatus.BREAK, TS, Instant.parse("2026-11-04T10:15:30.5Z"), null, "NO_ANSWER");
+
+        GoldenJson.assertMatches("amqp/agent-status-changed-status-reason.json", publish(event));
+    }
+
+    @Test
     @DisplayName("agent.status.changed manual change: reason omitted (NON_NULL), null statusSince explicit")
     void agentStatusChangedMessageWithoutReason() throws IOException {
         AgentStatusChangedEvent event = new AgentStatusChangedEvent(AGENT, TENANT, UserStatus.OFFLINE,

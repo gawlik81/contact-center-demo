@@ -3,6 +3,7 @@ package com.contactcenter.domain.telephony;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegEndMode;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegException;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegHandle;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegSnapshot;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegRequest;
 
 import java.time.Instant;
@@ -115,6 +116,18 @@ public interface TelephonyAdapter {
      */
     default boolean endAgentLeg(UUID tenantId, String legSid, AgentLegEndMode mode) {
         return false;
+    }
+
+    /**
+     * Reconciliation (BE-357): fetches the agent leg from the provider by SID, with short timeouts (it runs on the
+     * assignment monitor thread). Used when the status callbacks of a leg did not settle it in time.
+     *
+     * @return the leg's state, or empty when the provider has no such leg (404)
+     * @throws RuntimeException when the provider could not be reached or answered with an error: the state is UNKNOWN,
+     *                          the caller must not release the contact on the strength of it
+     */
+    default java.util.Optional<AgentLegSnapshot> fetchAgentLeg(UUID tenantId, String legSid) {
+        throw new UnsupportedOperationException("Ring-first nie jest obsługiwany przez ten adapter");
     }
 
     /**

@@ -9,6 +9,7 @@ import com.contactcenter.domain.telephony.ringfirst.AgentLegEndMode;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegException;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegHandle;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegRequest;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegSnapshot;
 import com.contactcenter.domain.telephony.ringfirst.RingFirstProperties;
 import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
 import com.contactcenter.infrastructure.lock.LockSkipMetrics;
@@ -212,6 +213,26 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       throw new IllegalStateException("RingFirstService is not wired into TwilioTelephonyAdapter (BE-356)");
     }
     return ringFirst;
+  }
+
+  /**
+   * BE-416: settles the campaign record of a dialer call that is aborted because the agent has no dial target. REQUIRED
+   * ({@code @Lazy} setter: the handler itself needs this adapter); {@link #requireCampaignCallRelease()} fails loudly
+   * when it is missing, so a campaign record is never left DIALING by a silent miswiring.
+   */
+  private com.contactcenter.domain.campaign.DialerCallbackHandler campaignCallRelease;
+
+  @Lazy
+  @Autowired
+  public void setCampaignCallRelease(com.contactcenter.domain.campaign.DialerCallbackHandler campaignCallRelease) {
+    this.campaignCallRelease = java.util.Objects.requireNonNull(campaignCallRelease, "campaignCallRelease");
+  }
+
+  private com.contactcenter.domain.campaign.DialerCallbackHandler requireCampaignCallRelease() {
+    if (campaignCallRelease == null) {
+      throw new IllegalStateException("DialerCallbackHandler is not wired into TwilioTelephonyAdapter (BE-416)");
+    }
+    return campaignCallRelease;
   }
 
   private RingFirstProperties ringFirstProperties = new RingFirstProperties();
@@ -830,16 +851,64 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     return tenantId == null ? buildGlobalClient(http) : buildClientForTenant(tenantId, http);
   }
 
+  /**
+   * BE-357: the request that creates an agent leg runs on the routing listener thread, so it gets short timeouts
+   * ({@code telephony.ring-first.create-*-timeout}) and is sent ONCE (the SDK would repeat a 5xx POST and ring the phone
+   * twice); a timeout is an unknown outcome handled by the coordinator. The reconciliation fetch has its own pair.
+   */
+  private volatile com.twilio.http.HttpClient agentLegCreateHttpClient;
+  private volatile com.twilio.http.HttpClient agentLegFetchHttpClient;
+
+  private TwilioRestClient resolveAgentLegCreateClient(UUID tenantId) {
+    com.twilio.http.HttpClient http = agentLegCreateHttpClient;
+    if (http == null) {
+      synchronized (this) {
+        if (agentLegCreateHttpClient == null) {
+          agentLegCreateHttpClient = shortTimeoutSingleAttemptClient(ringFirstProperties.getCreateConnectTimeout(),
+              ringFirstProperties.getCreateReadTimeout());
+        }
+        http = agentLegCreateHttpClient;
+      }
+    }
+    return tenantId == null ? buildGlobalClient(http) : buildClientForTenant(tenantId, http);
+  }
+
+  private TwilioRestClient resolveAgentLegFetchClient(UUID tenantId) {
+    com.twilio.http.HttpClient http = agentLegFetchHttpClient;
+    if (http == null) {
+      synchronized (this) {
+        if (agentLegFetchHttpClient == null) {
+          agentLegFetchHttpClient = shortTimeoutSingleAttemptClient(ringFirstProperties.getFetchConnectTimeout(),
+              ringFirstProperties.getFetchReadTimeout());
+        }
+        http = agentLegFetchHttpClient;
+      }
+    }
+    return tenantId == null ? buildGlobalClient(http) : buildClientForTenant(tenantId, http);
+  }
+
+  private static com.twilio.http.HttpClient shortTimeoutSingleAttemptClient(java.time.Duration connect,
+                                                                            java.time.Duration read) {
+    return new SingleAttemptHttpClient(org.apache.http.client.config.RequestConfig.custom()
+        .setConnectTimeout((int) connect.toMillis())
+        .setConnectionRequestTimeout((int) connect.toMillis())
+        .setSocketTimeout((int) read.toMillis())
+        .build());
+  }
+
   /** Releases the shared lookup HTTP client (its connection pool); null-safe, never throws. */
   @PreDestroy
   void closeLookupHttpClient() {
-    for (com.twilio.http.HttpClient http : new com.twilio.http.HttpClient[] {lookupHttpClient, liveCallHttpClient}) {
+    for (com.twilio.http.HttpClient http : new com.twilio.http.HttpClient[] {lookupHttpClient, liveCallHttpClient,
+        agentLegCreateHttpClient, agentLegFetchHttpClient}) {
       if (http instanceof ClosableNetworkHttpClient closable) {
         closable.close();
       }
     }
     lookupHttpClient = null;
     liveCallHttpClient = null;
+    agentLegCreateHttpClient = null;
+    agentLegFetchHttpClient = null;
   }
 
   /** The SDK client exposes no close(); its protected {@code client} is the Apache pool we must release. */
@@ -1086,6 +1155,10 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
    * Safe outcome: the contact goes to ERROR (terminal, the later {@code completed} callback leaves it) and the
    * customer's leg is ended, so nobody waits in an empty conference. Failures here are logged, never thrown (this
    * runs inside the Twilio webhook).
+   *
+   * <p>BE-416: when the call belongs to a CAMPAIGN (the dialer's call state exists), the campaign record also goes back
+   * to a retryable state without consuming an attempt, and the dialer's agent reservation is released
+   * ({@code DialerCallbackHandler#releaseCallAbortedWithoutAgentTarget}); a manual call only gets the ERROR contact.
    */
   private void abortOutboundWithoutDialTarget(CallSession session) {
     log.warn("[TwilioAdapter] OUTBOUND in-progress: agent bez celu dzwonienia (kanał MOBILE bez żywego urządzenia) "
@@ -1097,6 +1170,17 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     } catch (Exception e) {
       log.warn("[TwilioAdapter] Nie udało się oznaczyć kontaktu ERROR (brak celu dzwonienia): callId={}, "
           + "contactId={}, error={}", session.getCallId(), session.getContactId(), e.getMessage());
+    }
+    try {
+      boolean campaignCall = requireCampaignCallRelease().releaseCallAbortedWithoutAgentTarget(session.getCallId());
+      if (campaignCall) {
+        log.info("[TwilioAdapter] Rekord kampanii wrócił do ponowienia bez zużycia próby (brak celu dzwonienia): "
+            + "callId={}", session.getCallId());
+      }
+    } catch (RuntimeException e) {
+      // the record stays DIALING: OrphanedDialingReaper releases it (and counts the attempt) - never fatal here
+      log.error("[TwilioAdapter] Nie udało się zwolnić rekordu kampanii po przerwaniu połączenia (brak celu "
+          + "dzwonienia): callId={}, error={}", session.getCallId(), e.getMessage(), e);
     }
     try {
       completeCallRetryingOnNetworkError(session.getCallId(), session.getTenantId());
@@ -1251,7 +1335,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     TwilioRestClient client;
     com.twilio.rest.api.v2010.account.CallCreator creator;
     try {
-      client = resolveRestClient(tenantId);
+      client = resolveAgentLegCreateClient(tenantId);
       String to = request.address().dialTarget() + "?contactId=" + request.contactId()
           + "&label=" + java.net.URLEncoder.encode(request.label(), java.nio.charset.StandardCharsets.UTF_8)
               .replace("+", "%20");
@@ -1260,11 +1344,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     } catch (RuntimeException e) {
       throw new AgentLegException.NotCreated("Nie można przygotować nogi agenta: " + e.getMessage(), e);
     }
-    creator.setStatusCallback(URI.create(callbackBase + "/agent-leg?tenantId=" + tenantId
-        + "&attemptId=" + request.attemptId()));
-    creator.setStatusCallbackMethod(com.twilio.http.HttpMethod.POST);
-    creator.setStatusCallbackEvent(List.of("initiated", "ringing", "answered", "completed"));
-    creator.setTimeout(ringFirstProperties.getRingTimeoutSeconds());
+    configureAgentLegCreator(creator, request, callbackBase);
 
     String legSid;
     try {
@@ -1288,6 +1368,21 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           e.getMessage());
     }
     return new AgentLegHandle(legSid, session.getCallId());
+  }
+
+  /**
+   * Callbacks and the ring time of the agent leg. BE-357: the provider {@code timeout} is the tenant's ring time that
+   * the attempt carries (the monitor shield of the attempt is derived from the same number); a request without one
+   * falls back to the configured default.
+   */
+  void configureAgentLegCreator(com.twilio.rest.api.v2010.account.CallCreator creator, AgentLegRequest request,
+                                String callbackBase) {
+    creator.setStatusCallback(URI.create(callbackBase + "/agent-leg?tenantId=" + request.tenantId()
+        + "&attemptId=" + request.attemptId()));
+    creator.setStatusCallbackMethod(com.twilio.http.HttpMethod.POST);
+    creator.setStatusCallbackEvent(List.of("initiated", "ringing", "answered", "completed"));
+    creator.setTimeout(request.ringTimeoutSeconds() > 0 ? request.ringTimeoutSeconds()
+        : ringFirstProperties.getRingTimeoutSeconds());
   }
 
   /**
@@ -1316,6 +1411,25 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       log.warn("[TwilioAdapter] Błąd przy kończeniu nogi agenta ({}): legSid={}, error={}", status,
           maskSid(legSid), e.getMessage());
       return false;
+    }
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>One request with short timeouts ({@code telephony.ring-first.fetch-*-timeout}); a 404 is "the provider has no such
+   * leg", every other failure propagates (unknown state, never taken for "gone").
+   */
+  @Override
+  public Optional<AgentLegSnapshot> fetchAgentLeg(UUID tenantId, String legSid) {
+    try {
+      Call call = Call.fetcher(legSid).fetch(resolveAgentLegFetchClient(tenantId));
+      return Optional.of(new AgentLegSnapshot(call.getStatus() == null ? null : call.getStatus().toString()));
+    } catch (ApiException e) {
+      if (TwilioErrors.isNotFound(e)) {
+        return Optional.empty();
+      }
+      throw e;
     }
   }
 

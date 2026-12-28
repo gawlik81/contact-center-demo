@@ -3,6 +3,7 @@ package com.contactcenter.api.telephony;
 import com.contactcenter.api.telephony.TwilioWebhookSignatureVerifier.SignedBy;
 import com.contactcenter.domain.telephony.TwilioTelephonyAdapter;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegCallback;
+import com.contactcenter.domain.telephony.ringfirst.RingFirstMetrics;
 import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,8 +42,11 @@ import java.util.regex.Pattern;
  *
  * <p>Signature note: {@code SignedBy.TENANT} (the tenant's own token) is deliberately treated like {@code GLOBAL}: the
  * service rejects an attempt of another tenant (FORBIDDEN), so a tenant with its own token can forge callbacks only
- * for its own attempts. BE-357 must add a reconciliation (REST fetch of the leg by SID) for a callback lost despite
- * the retry, see {@code RingFirstService}.
+ * for its own attempts.
+ *
+ * <p>BE-357: whether the provider retries a status callback after a 5xx is NOT verified, so a failed callback is an
+ * ALARM (counter {@code ringfirst.callback.failed} + ERROR log), never a guarantee: the attempt is settled by the
+ * reconciliation of {@code ContactAssignmentMonitor} ({@code RingFirstService#reconcileExpiredLeg}).
  */
 @Slf4j
 @RestController
@@ -55,11 +59,14 @@ public class TwilioAgentLegWebhookController {
 
     private final RingFirstService ringFirst;
     private final TwilioWebhookSignatureVerifier signatureVerifier;
+    private final RingFirstMetrics metrics;
 
     public TwilioAgentLegWebhookController(RingFirstService ringFirst,
-                                           TwilioWebhookSignatureVerifier signatureVerifier) {
+                                           TwilioWebhookSignatureVerifier signatureVerifier,
+                                           RingFirstMetrics metrics) {
         this.ringFirst = ringFirst;
         this.signatureVerifier = signatureVerifier;
+        this.metrics = metrics;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
@@ -109,7 +116,12 @@ public class TwilioAgentLegWebhookController {
             // S2: a lost state-changing callback (in-progress above all) means an answered call nobody recorded, so
             // those answer 5xx and the provider may retry (it retries on connection errors / 5xx, at most once). The
             // transitions are idempotent, so a retry is safe. Progress-only statuses (initiated, ringing) are not worth it.
-            if (isStateChanging(callStatus)) {
+            boolean stateChanging = isStateChanging(callStatus);
+            metrics.callbackFailed(stateChanging ? "state-changing" : "progress");
+            if (stateChanging) {
+                log.error("[AgentLegWebhook][ALARM] Callback zmieniający stan nie został zastosowany; ponowienie przez "
+                    + "dostawcę nie jest gwarantowane - próbę rozstrzygnie rekoncyliacja monitora: attemptId={}",
+                    attemptId);
                 return ResponseEntity.status(500).build();
             }
             return ResponseEntity.noContent().build();

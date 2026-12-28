@@ -138,6 +138,18 @@ public interface UserService {
     UserResponse updateStatus(UUID userId, UpdateStatusRequest request, UUID tenantId);
 
     /**
+     * BE-357: the agent did not take a ring-first call (no answer / declined / phone unreachable): moves them from
+     * {@code AVAILABLE} to {@code BREAK} and records the system reason ({@code app_user.status_reason}), as ONE
+     * compare-and-set. Nothing is changed when the agent is no longer {@code AVAILABLE} (went OFFLINE / BREAK by
+     * hand, took another contact, ...): the attempt does not own their state any more. After the commit the Redis
+     * session entry is written and {@code agent.status.changed} (carrying {@code statusReason}) is published.
+     * The caller runs with the tenant's {@code TenantContext}.
+     *
+     * @return {@code true} when the agent was moved to BREAK
+     */
+    boolean markBreakAfterUnansweredCall(UUID userId, UUID tenantId, AgentStatusReason reason);
+
+    /**
      * Publishes {@code agent.status.changed} (RabbitMQ; the WS relay forwards it to the agent and
      * supervisors) for a status change done outside {@link #updateStatus} (e.g. native dialer UPDATE).
      * Publishes after commit when a transaction is active, otherwise immediately. Failures are logged,

@@ -459,6 +459,97 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
     }
 
     // =========================================================================
+    // BE-416: przerwanie polaczenia kampanii bez celu dzwonienia agenta
+    // =========================================================================
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Status: {@code NO_ANSWER} (the state the dialer re-picks: {@code status IN (PENDING, NO_ANSWER)} and
+     * {@code next_attempt_at <= NOW()}), {@code next_attempt_at = NOW() + retryDelayMinutes} of the campaign (the normal
+     * delay: the cause may be transient, e.g. the phone is coming back). NEVER {@code NOT_REACHED}, because no attempt
+     * is consumed: {@code attempt_count} is decremented by the claim's increment (floor 0), except for a callback
+     * attempt, which never incremented it. Only a record still {@code DIALING}/{@code CONNECTED} of THIS agent is
+     * touched, so a re-claim by a newer dial or a final status is left alone.
+     */
+    @Transactional
+    @Override
+    public boolean releaseCallAbortedWithoutAgentTarget(String callSid) {
+        if (callSid == null) {
+            return false;
+        }
+        // GET -> conditional UPDATE -> DEL (not GETDEL + restore): the state stays visible to a concurrent hangup /
+        // ring-timeout job until the record is settled, so nothing sees "not a campaign call" in a restore window and a
+        // failed UPDATE needs no compensation (the OrphanedDialingReaper never counts an attempt for a transient
+        // error). Two winners are harmless: the UPDATE is conditional on status / agent, the loser gets rows == 0.
+        String callState = redisTemplate.opsForValue().get("dialer:call:" + callSid);
+        if (callState == null) {
+            return false;
+        }
+        String[] parts = callState.split(",");
+        UUID recordId;
+        UUID campaignId;
+        UUID agentId;
+        UUID tenantId;
+        try {
+            if (parts.length != 4) {
+                throw new IllegalArgumentException("format");
+            }
+            recordId = UUID.fromString(parts[0]);
+            campaignId = UUID.fromString(parts[1]);
+            agentId = UUID.fromString(parts[2]);
+            tenantId = UUID.fromString(parts[3]);
+        } catch (IllegalArgumentException e) {
+            log.error("[DialerHandler] Przerwanie bez celu dzwonienia: nieprawidłowy stan Redis dla callSid={}", callSid);
+            return false;
+        }
+        int rows;
+        boolean callbackAttempt;
+        try {
+            callbackAttempt = Boolean.TRUE.equals(redisTemplate.hasKey("dialer:callback-attempt:" + callSid));
+            Campaign campaign = loadCampaignOrNull(campaignId, tenantId);
+            int retryDelayMinutes = campaign != null ? campaign.getRetryDelayMinutes() : DEFAULT_RETRY_DELAY_MINUTES;
+
+            setTenantContextInJdbc(tenantId);
+            rows = jdbcTemplate.update(
+                    """
+                    UPDATE campaign_contact
+                    SET status = 'NO_ANSWER',
+                        attempt_count = CASE WHEN ? THEN attempt_count ELSE GREATEST(attempt_count - 1, 0) END,
+                        next_attempt_at = NOW() + (? * INTERVAL '1 minute'),
+                        dialing_agent_id = NULL,
+                        updated_at = NOW()
+                    WHERE record_id = ?::uuid
+                      AND campaign_id = ?::uuid
+                      AND tenant_id = ?::uuid
+                      AND status IN ('DIALING', 'CONNECTED')
+                      AND (dialing_agent_id IS NULL OR dialing_agent_id = ?::uuid)
+                    """,
+                    callbackAttempt, retryDelayMinutes, recordId.toString(), campaignId.toString(),
+                    tenantId.toString(), agentId.toString());
+        } catch (RuntimeException e) {
+            // nothing was claimed: the call state is untouched and the next pass / the reaper sees the record as before
+            throw e;
+        }
+        log.info("[DialerHandler] Połączenie kampanii przerwane bez celu dzwonienia agenta: rekord={}, kampania={}, "
+                + "agent={}, rows={}, próba zwrócona={}", recordId, campaignId, agentId, rows, !callbackAttempt);
+
+        // call state released; deliberately NOT cleanupRedisKeys (that moves the agent to AFTER_CONTACT)
+        redisTemplate.delete("dialer:call:" + callSid);
+        redisTemplate.delete("dialer:timeout:" + callSid);
+        redisTemplate.delete("dialer:callback-attempt:" + callSid);
+        redisTemplate.delete("dialer:answered:" + callSid);
+        // The agent lock value is the constant "locked" (it does not name the call), so ownership is proven by the
+        // UPDATE: only when THIS call's record was still ours (rows > 0) is the reservation ours to release. With
+        // rows == 0 the record was settled by someone else and the agent may already hold a newer call's lock.
+        if (rows > 0 && !new UUID(0L, 0L).equals(agentId)) {
+            redisTemplate.delete("dialer:agent:" + agentId);
+        }
+        // nothing to release: the record was already closed / re-claimed by someone else
+        return rows > 0;
+    }
+
+    // =========================================================================
     // Pomocnicze – baza danych
     // =========================================================================
 
@@ -634,7 +725,7 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
             List<AfterContactTransition> transitions = jdbcTemplate.query(
                 "WITH prev AS (SELECT user_id, status FROM app_user " +
                 "              WHERE user_id = ?::uuid AND status IN ('AVAILABLE', 'BUSY') FOR UPDATE) " +
-                "UPDATE app_user u SET status = 'AFTER_CONTACT', status_changed_at = NOW(), updated_at = NOW() " +
+                "UPDATE app_user u SET status = 'AFTER_CONTACT', status_changed_at = NOW(), status_reason = NULL, updated_at = NOW() " +
                 "FROM prev WHERE u.user_id = prev.user_id " +
                 "RETURNING prev.status AS old_status, u.tenant_id AS tenant_id, u.status_changed_at AS since",
                 (rs, i) -> new AfterContactTransition(

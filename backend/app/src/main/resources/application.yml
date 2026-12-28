@@ -506,14 +506,23 @@ telephony:
   # wymaga havingValue="mock"). Nadpisywalne przez ENV var TELEPHONY_PROVIDER=mock
   # np. w testach integracyjnych bez dostępu do Twilio API.
   provider: ${TELEPHONY_PROVIDER:twilio}
-  # EPIC-36 ring-first (BE-356): agent leg of a MOBILE agent created at assignment
+  # EPIC-36 ring-first (BE-356, BE-357): agent leg of a MOBILE agent created at assignment
   ring-first:
-    # seconds the provider rings the phone before no-answer (set on the created leg)
+    # FALLBACK ring time (seconds) when the tenant's own tenant.mobile_ring_timeout_seconds (10-60) is unavailable
     ring-timeout-seconds: ${TELEPHONY_RING_FIRST_RING_TIMEOUT_SECONDS:30}
-    # extra time after the ring timeout during which ContactAssignmentMonitor leaves the contact alone
-    monitor-skip-grace: ${TELEPHONY_RING_FIRST_MONITOR_SKIP_GRACE:PT30S}
+    # margin after the attempt's ring time during which ContactAssignmentMonitor leaves the contact alone; after it the
+    # leg is reconciled with the provider before the contact is released
+    monitor-skip-grace: ${TELEPHONY_RING_FIRST_MONITOR_SKIP_GRACE:PT15S}
     # how long an attempt stays in Redis (covers a late callback)
     attempt-ttl: ${TELEPHONY_RING_FIRST_ATTEMPT_TTL:PT2H}
+    # timeouts of the request creating the agent leg (routing listener thread; sent once, no SDK retry)
+    create-connect-timeout: ${TELEPHONY_RING_FIRST_CREATE_CONNECT_TIMEOUT:PT2S}
+    create-read-timeout: ${TELEPHONY_RING_FIRST_CREATE_READ_TIMEOUT:PT3S}
+    # timeouts of the reconciliation fetch of a leg by SID (monitor thread)
+    fetch-connect-timeout: ${TELEPHONY_RING_FIRST_FETCH_CONNECT_TIMEOUT:PT2S}
+    fetch-read-timeout: ${TELEPHONY_RING_FIRST_FETCH_READ_TIMEOUT:PT3S}
+    # monitor passes the reconciliation may fail to reach the provider before the contact is released anyway
+    reconcile-max-attempts: ${TELEPHONY_RING_FIRST_RECONCILE_MAX_ATTEMPTS:3}
   webhook:
     # Shared secret weryfikowany w nagłówku X-Webhook-Secret przez TelephonyWebhookController
     # W prod WYMAGANY wlasny secret (min. 32 znaki, `openssl rand -hex 32`): TelephonyWebhookSecretGuard (BE-386)

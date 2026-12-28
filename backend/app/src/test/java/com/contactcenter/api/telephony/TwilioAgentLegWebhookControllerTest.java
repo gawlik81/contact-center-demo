@@ -53,7 +53,9 @@ class TwilioAgentLegWebhookControllerTest {
         when(configService.getDecryptedConfig(any())).thenReturn(Optional.empty());
         properties.setAuthToken(GLOBAL_TOKEN);
         mvc = MockMvcBuilders.standaloneSetup(new TwilioAgentLegWebhookController(ringFirst,
-                new TwilioWebhookSignatureVerifier(properties, configService, BASE_URL))).build();
+                new TwilioWebhookSignatureVerifier(properties, configService, BASE_URL),
+                new com.contactcenter.domain.telephony.ringfirst.RingFirstMetrics(
+                        new io.micrometer.core.instrument.simple.SimpleMeterRegistry()))).build();
     }
 
     @AfterEach

@@ -507,6 +507,33 @@ class TenantServiceImpl implements TenantService {
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>BE-357: ADMIN zmienia czas dzwonienia wyłącznie własnego tenanta (tenant_id z JWT musi zgadzać się z
+     * {@code tenantId}), SUPER_ADMIN dowolnego. Zakres 10-60 s pilnuje Bean Validation w żądaniu (422); tu obrona na
+     * wypadek wywołania spoza kontrolera. Zmiana dotyczy nowych połączeń (czas jest zapisany na każdej próbie).
+     */
+    @Audited(action = "TENANT_MOBILE_RING_TIMEOUT_UPDATED", entityType = "TENANT")
+    @Transactional
+    @Override
+    public TenantResponse updateMobileRingTimeout(UUID tenantId, int seconds) {
+        assertSameTenantUnlessSuperAdmin(tenantId, "zaktualizować czas dzwonienia");
+        if (seconds < Tenant.MIN_MOBILE_RING_TIMEOUT_SECONDS || seconds > Tenant.MAX_MOBILE_RING_TIMEOUT_SECONDS) {
+            throw new BusinessValidationException("mobileRingTimeoutSeconds musi byc w zakresie "
+                    + Tenant.MIN_MOBILE_RING_TIMEOUT_SECONDS + "-" + Tenant.MAX_MOBILE_RING_TIMEOUT_SECONDS);
+        }
+        Tenant tenant = findTenantOrThrow(tenantId);
+        if (seconds == tenant.getMobileRingTimeoutSeconds()) {
+            return TenantResponse.from(tenant); // idempotent: nothing to write
+        }
+        log.info("[TenantService] Zmiana czasu dzwonienia aplikacji mobilnej: tenant={}, {} -> {} s, rola={}",
+                tenantId, tenant.getMobileRingTimeoutSeconds(), seconds, TenantContext.getUserRole());
+        tenant.setMobileRingTimeoutSeconds(seconds);
+        tenant.setUpdatedAt(Instant.now());
+        return TenantResponse.from(tenantRepository.save(tenant));
+    }
+
+    /**
      * Sprawdza czy nazwa tenanta jest dostępna (nie zajęta przez innego tenanta).
      *
      * <p>Porównanie jest case-insensitive (zgodnie z indeksem bazy danych).

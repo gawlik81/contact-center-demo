@@ -69,6 +69,10 @@ class RingFirstFlowOnMockAdapterTest {
     private final TenantStatusGate tenantGate = mock(TenantStatusGate.class);
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final RingFirstProperties properties = new RingFirstProperties();
+    private final com.contactcenter.domain.routing.ReleaseExclusionStore exclusions =
+            mock(com.contactcenter.domain.routing.ReleaseExclusionStore.class);
+    private final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
 
     private MockTelephonyAdapter adapter;
     private RingFirstServiceImpl service;
@@ -80,7 +84,7 @@ class RingFirstFlowOnMockAdapterTest {
         adapter = new MockTelephonyAdapter(mock(TelephonyEventPublisher.class), contactService,
                 mock(CustomerService.class), mock(CliLookupService.class));
         service = new RingFirstServiceImpl(store, adapter, resolver, devices, voiceEndpoints, tenantGate,
-                contactService, userService, events, properties, clock);
+                contactService, userService, events, properties, exclusions, new RingFirstMetrics(meters), clock);
         adapter.setRingFirstService(service);
         customerCall = adapter.simulateIncomingCall(TENANT, CUSTOMER_NUMBER, "+15550100999", null);
         contactId = customerCall.getContactId();
@@ -613,9 +617,13 @@ class RingFirstFlowOnMockAdapterTest {
                 assertThat(e.contactId()).isEqualTo(contactId);
                 assertThat(e.agentId()).isEqualTo(AGENT);
             });
-            // BE-356 only RECORDS the outcome: nothing is released, assigned or switched on its strength
+            // the contact is never GIVEN to the agent on the strength of an unanswered end (BE-357 acts on it in
+            // RingFirstNoAnswerFlowTest: requeue, exclusion, BREAK); a customer cancel changes nothing at all
             verify(contactService, never()).assignAgent(any(), any(), any());
-            verifyNoInteractions(userService);
+            if (outcome == AgentLegOutcome.CANCELED) {
+                verifyNoInteractions(userService);
+                verify(contactService, never()).returnUnansweredPhoneContactToQueue(any(), any(), any());
+            }
         }
 
         @Test
@@ -677,15 +685,17 @@ class RingFirstFlowOnMockAdapterTest {
         }
 
         @Test
-        @DisplayName("noga na pewno nie powstała (odmowa providera): próba FAILED, zdarzenie, nic więcej")
+        @DisplayName("noga na pewno nie powstała (odmowa providera): próba NOT_CREATED, zdarzenie, tylko wykluczenie agenta")
         void certainFailureEndsTheAttempt() {
             adapter.failNextAgentLegCreate(new AgentLegException.NotCreated("21211", null));
 
             assertThat(assign()).isEqualTo(Decision.NOT_CREATED);
 
             assertThat(attempt().status()).isEqualTo(AgentLegStatus.ENDED);
-            assertThat(attempt().outcome()).isEqualTo(AgentLegOutcome.FAILED);
+            assertThat(attempt().outcome()).isEqualTo(AgentLegOutcome.NOT_CREATED);
             assertThat(endedEvents()).singleElement().satisfies(e -> assertThat(e.ringed()).isFalse());
+            verify(exclusions).excludeForRingFirst(TENANT, contactId, AGENT);
+            verifyNoInteractions(userService);
             assertThat(service.isLegInFlight(TENANT, contactId)).isFalse();
         }
 

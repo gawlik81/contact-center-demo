@@ -74,8 +74,9 @@ class ContactAssignmentMonitor {
     /**
      * BE-356: ring-first. A contact whose agent leg still rings (recent, not ended) is left alone: the WebSocket
      * re-send is pointless for a phone that is already ringing and a reset would pull the contact from under it. The
-     * shield is BOUNDED ({@code RingFirstService#isLegInFlight}: ring timeout + grace), so a leg whose callbacks never
-     * arrive cannot hold the contact forever; BE-357 replaces the bound with its own no-callback timeout. Optional
+     * shield is BOUNDED ({@code RingFirstService#isLegInFlight}: the tenant's ring time + a configurable margin), so a leg
+     * whose callbacks never arrive cannot hold the contact forever. BE-357: once the shield is over, the leg is
+     * RECONCILED with the provider before the contact is released ({@code RingFirstService#reconcileExpiredLeg}). Optional
      * setter (positional constructor used by tests): absent = behaviour as before BE-356.
      */
     private RingFirstService ringFirst;
@@ -149,6 +150,16 @@ class ContactAssignmentMonitor {
 
         if (isRingFirstLegInFlight(tenantId, contactId)) {
             log.debug("[AssignmentMonitor] Noga agenta mobilnego jeszcze dzwoni - pomijam: contactId={}", contactId);
+            return;
+        }
+
+        // BE-357: the shield is over - what became of the leg decides first (answered / ended unanswered / lost); only
+        // when there is nothing to settle does the monitor go on as before BE-356
+        RingFirstService.ReconcileResult reconciled = reconcileRingFirstLeg(tenantId, contactId);
+        if (reconciled == RingFirstService.ReconcileResult.SETTLED
+                || reconciled == RingFirstService.ReconcileResult.RETRY_LATER) {
+            log.debug("[AssignmentMonitor] Noga agenta mobilnego rozstrzygnięta rekoncyliacją - pomijam: contactId={}",
+                    contactId);
             return;
         }
 
@@ -314,6 +325,26 @@ class ContactAssignmentMonitor {
             log.warn("[AssignmentMonitor] Nie można sprawdzić nogi agenta mobilnego: contactId={}, error={}",
                     contactId, e.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * The services behind the reconciliation need the tenant's context (RLS); the monitor thread has none, so it is set
+     * for the call and ALWAYS cleared (scheduler thread). A failure is never fatal: the monitor goes on as before.
+     */
+    private RingFirstService.ReconcileResult reconcileRingFirstLeg(UUID tenantId, UUID contactId) {
+        if (ringFirst == null) {
+            return RingFirstService.ReconcileResult.NOTHING_TO_DO;
+        }
+        try {
+            TenantContext.setTenantId(tenantId);
+            return ringFirst.reconcileExpiredLeg(tenantId, contactId);
+        } catch (RuntimeException e) {
+            log.warn("[AssignmentMonitor] Rekoncyliacja nogi agenta mobilnego nie powiodła się: contactId={}, error={}",
+                    contactId, e.getMessage(), e);
+            return RingFirstService.ReconcileResult.NOTHING_TO_DO;
+        } finally {
+            TenantContext.clear();
         }
     }
 

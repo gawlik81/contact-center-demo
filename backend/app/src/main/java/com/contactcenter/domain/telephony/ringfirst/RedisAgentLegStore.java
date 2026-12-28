@@ -126,6 +126,9 @@ public class RedisAgentLegStore implements AgentLegStore {
         m.put("endDispatched", Boolean.toString(l.endDispatched()));
         m.put("completeOnEnd", Boolean.toString(l.completeOnEnd()));
         m.put("assignPending", Boolean.toString(l.assignPending()));
+        m.put("ringTimeoutSeconds", Integer.toString(l.ringTimeoutSeconds()));
+        m.put("dispositionStage", Integer.toString(l.dispositionStage()));
+        m.put("reconcileAttempts", Integer.toString(l.reconcileAttempts()));
         m.put("createdAt", str(l.createdAt()));
         m.put("ringingAt", str(l.ringingAt()));
         m.put("answeredAt", str(l.answeredAt()));
@@ -150,6 +153,9 @@ public class RedisAgentLegStore implements AgentLegStore {
                 .endDispatched(Boolean.parseBoolean(get(raw, "endDispatched")))
                 .completeOnEnd(Boolean.parseBoolean(get(raw, "completeOnEnd")))
                 .assignPending(Boolean.parseBoolean(get(raw, "assignPending")))
+                .ringTimeoutSeconds(intOrZero(get(raw, "ringTimeoutSeconds")))
+                .dispositionStage(intOrZero(get(raw, "dispositionStage")))
+                .reconcileAttempts(intOrZero(get(raw, "reconcileAttempts")))
                 .createdAt(instant(get(raw, "createdAt")))
                 .ringingAt(instant(get(raw, "ringingAt")))
                 .answeredAt(instant(get(raw, "answeredAt")))
@@ -168,6 +174,11 @@ public class RedisAgentLegStore implements AgentLegStore {
 
     private static String blankToNull(String value) {
         return value == null || value.isEmpty() ? null : value;
+    }
+
+    /** Fields added by BE-357 are absent in an attempt stored by an older instance: 0. */
+    private static int intOrZero(String value) {
+        return value.isEmpty() ? 0 : Integer.parseInt(value);
     }
 
     private static Instant instant(String value) {

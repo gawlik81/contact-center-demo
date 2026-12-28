@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-452 ⬜ 2026-12-28) | 18 | 0 | 44 | 0 | 62 | — |
-| **RAZEM** | | **324** | **2** | **127** | **3** | **456** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-458 ⬜ 2026-12-28) | 18 | 0 | 50 | 0 | 68 | — |
+| **RAZEM** | | **324** | **2** | **133** | **3** | **462** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -349,6 +349,12 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-450 | Oddzwonienia nieobecnych konsultantów czekają bez końca i blokują nowsze (limit 50) (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 | BE-451 | Zmiana lub anulowanie oddzwonienia w chwili wybierania numeru: wyścig z wykonaniem (Should Have) | ⬜ Do zrobienia |
 | BE-452 | Pełny numer telefonu klienta w logach oddzwonień i połączeń wychodzących (Should Have) | ⬜ Do zrobienia |
+| BE-453 | Przełącznik „Usuwaj automatycznie” nie działa dla nagrań: są kasowane mimo ustawienia „Wyłączone” (Must Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-454 | Dane nieaktywnych i zawieszonych tenantów nie podlegają automatycznej retencji (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
+| BE-455 | Retencja usuwa niezakończone kontakty razem z nowymi wiadomościami (Should Have) | ⬜ Do zrobienia |
+| BE-456 | Usuwanie danych: wpis `RUNNING` na stałe po restarcie i brak blokady równoległych przebiegów (Should Have) | ⬜ Do zrobienia |
+| BE-457 | Zmiana polityki retencji nie trafia do dziennika audytu (Should Have) | ⬜ Do zrobienia |
+| BE-458 | Oddzwonienia (`scheduled_callback`) bez okresu przechowywania (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -19207,6 +19213,212 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Testy:** Jednostkowe metody maskującej; przechwycenie logów dla oddzwonienia i połączenia wychodzącego.
 
 **Nie wchodzi w zakres:** czyszczenie istniejących logów i czas ich przechowywania; adresy e-mail w logach.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-453 – Przełącznik „Usuwaj automatycznie” nie działa dla nagrań: są kasowane mimo ustawienia „Wyłączone”
+
+**Typ:** Bug (UX, RODO)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie retencji danych; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-116 ✅, BE-118 ✅, BE-438 ⬜ (inne luki tego samego zadania), FE-109 ✅
+**Epic:** Bez epiku (retencja danych)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `RecordingRetentionJob#processRetentionForTenant` czyta tylko okres kategorii `RECORDINGS` i nie sprawdza `auto_purge_enabled`. `RetentionPolicyServiceImpl#seedDefaultPolicies` zakłada politykę z wyłączonym automatem, a panel (`data-retention.component.html`) pokazuje przy nagraniach zwykły przełącznik „Usuwaj automatycznie: Wyłączone”. Nagrania i EML są więc kasowane po terminie mimo wyłączonego przełącznika. Wniosek z kodu, nie odtworzony na żywo.
+
+**Do decyzji właściciela (przed implementacją):**
+1. Przełącznik ma działać także dla nagrań czy zniknąć przy tej kategorii, z informacją, że nagrania są usuwane zawsze po terminie.
+2. Jeśli ma działać: jaką wartość dostają obecni tenanci. Pozostawienie wyłączonej wstrzyma dzisiejsze kasowanie nagrań (ryzyko RODO i rosnące koszty S3).
+
+**Kryteria akceptacji:**
+- [ ] Decyzje właściciela zapisane przed implementacją
+- [ ] Panel, API i zadanie nocne są zgodne: nagrania nie są kasowane, gdy interfejs mówi „Wyłączone”
+- [ ] Jeśli przełącznik działa: `RecordingRetentionJob` go respektuje dla mp3 i EML, a obecne polityki dostają wartość ustaloną przez właściciela (osobna migracja DB)
+- [ ] Jeśli przełącznik znika: API nie przyjmuje po cichu ustawienia, które nic nie zmienia, a panel wyjaśnia stałe usuwanie (osobne zadanie FE)
+- [ ] Panel nie pokazuje przy nagraniach „Jeszcze nie przeliczono” jako stanu przejściowego, skoro ta kategoria nigdy nie jest liczona
+- [ ] Opis API i dokumentacja retencji poprawione
+
+**Testy:** Jednostkowe i integracyjne zadania dla obu wartości ustawienia; MockMvc polityk.
+
+**Nie wchodzi w zakres:** nieusunięte pliki i limit paczki (BE-438); ręczne usuwanie nagrań z panelu.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-454 – Dane nieaktywnych i zawieszonych tenantów nie podlegają automatycznej retencji
+
+**Typ:** Bug (RODO)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie retencji danych; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-112 ✅, BE-115 ✅, BE-145 (pomijanie niepustych partycji), BE-150 ⬜ (planuje przejście `RecordingRetentionJob` na listę aktywnych tenantów, co powiększyłoby tę lukę)
+**Epic:** Bez epiku (retencja danych)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `RetentionEvaluationServiceImpl#runForAllActiveTenants` liczy i uruchamia usuwanie tylko dla tenantów `ACTIVE`. Dane tenantów `INACTIVE` i `SUSPENDED` nie są usuwane mimo włączonego automatu, a administrator takiej firmy nie może się zalogować i zrobić tego ręcznie. Dezaktywacja tenanta to soft delete. Pozostałe wiersze blokują też `PartitionReclaimJob`, który usuwa tylko puste partycje kontaktów. Nagrania są dziś usuwane u wszystkich tenantów. Wniosek z kodu, nie odtworzony na żywo.
+
+**Do decyzji właściciela (przed implementacją):**
+1. Czy polityki tenanta zawieszonego i nieaktywnego mają działać dalej bez zmian, czy usuwanie ma być wstrzymane (np. na czas sporu).
+2. Co z danymi firmy, która odeszła i miała automat wyłączony: usunięcie po ustalonym czasie czy tylko ręcznie przez SUPER_ADMIN.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje właściciela zapisane przed implementacją
+- [ ] Test odtwarza lukę: nieaktywny tenant z włączonym automatem i danymi po terminie
+- [ ] Ocena i usuwanie obejmują statusy ustalone przez właściciela
+- [ ] Ta sama zasada obowiązuje nagrania; BE-150 dostaje dopisek, żeby nie zawęzić ich do aktywnych tenantów
+- [ ] Dane po terminie, których nic nie usunie, są widoczne dla SUPER_ADMIN lub w metryce
+- [ ] Po usunięciu danych partycje mogą zostać skasowane przez `PartitionReclaimJob`
+- [ ] Błąd u jednego tenanta nie zatrzymuje pozostałych; izolacja tenantów zachowana
+
+**Testy:** Integracyjne: trzy statusy tenanta, automat włączony i wyłączony, wspólna partycja dwóch tenantów.
+
+**Nie wchodzi w zakres:** trwałe usunięcie tenanta ze wszystkimi danymi; pozostałe zadania cykliczne.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-455 – Retencja usuwa niezakończone kontakty razem z nowymi wiadomościami
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie retencji danych; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-126 ✅, BE-127 ✅, BE-419 ⬜ (kontakt social nie ma zakończenia), BE-438 ⬜
+**Epic:** Bez epiku (retencja danych)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ContactRepository` wybiera kontakty do usunięcia tylko po `started_at` starszym niż granica, bez sprawdzenia statusu ani daty zakończenia. `purgeByContactIds` usuwa potem wszystkie wiadomości tych kontaktów niezależnie od ich wieku. Otwarta sprawa e-mail lub social zaczęta przed granicą znika więc z odpowiedziami z ostatnich dni. Najkrótszy okres to 1 miesiąc. Nagrania liczone są inaczej, od `ended_at`. Wniosek z kodu, nie odtworzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza błąd: otwarty kontakt e-mail starszy niż okres, z nową wiadomością
+- [ ] Niezakończony kontakt nie jest usuwany; przydzielona konsultantowi sprawa nie znika podczas pracy
+- [ ] Okres liczony jest od ustalonego zdarzenia (zakończenie lub ostatnia wiadomość), zapisanego w notatce i w opisie API
+- [ ] Kontakty porzucone w stanie otwartym nie omijają retencji na zawsze: jest górna granica albo ich zamykanie
+- [ ] Zakończony kontakt z nowszą wiadomością w tym samym wątku ma ustalone zachowanie
+- [ ] Liczba w panelu i warunek uruchomienia automatu są zgodne z tym, co zostanie usunięte
+- [ ] `PartitionReclaimJob` nie zgłasza awarii z powodu celowo zachowanych kontaktów
+- [ ] Objęta także starsza ścieżka (`purgeContactsOlderThan`, przy wyłączonym usuwaniu wiadomości)
+- [ ] Usuwanie nadal stronicuje do końca; plan zapytania sprawdzony (`EXPLAIN`)
+
+**Testy:** Integracyjne na prawdziwej bazie: każdy status kontaktu, e-mail, social i telefon, dwa tenanty.
+
+**Nie wchodzi w zakres:** zakończenie kontaktu social (BE-419); pliki nagrań (BE-438).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-456 – Usuwanie danych: wpis `RUNNING` na stałe po restarcie i brak blokady równoległych przebiegów
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie retencji danych; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-113 ✅, BE-126 ✅, BE-118 ✅
+**Epic:** Bez epiku (retencja danych)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `RetentionPurgeServiceImpl#purge` zapisuje `RUNNING` i oddaje pracę wątkowi w pamięci instancji. Po restarcie w trakcie usuwania nikt nie kończy wpisu, więc historia pokazuje operację w toku na stałe, a wykonana część usuwania nie ma wpisu z wynikiem w audycie. Nic nie blokuje też drugiego uruchomienia tej samej kategorii: podwójne kliknięcie, dwóch administratorów albo ręczne usuwanie podczas automatycznego. Wniosek z kodu, nie odtworzony na żywo.
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarza oba przypadki na obecnym kodzie
+- [ ] Wpis `RUNNING` bez żywego wykonawcy jest po ustalonym czasie oznaczany jako przerwany lub `FAILED`, z powodem i wpisem w audycie
+- [ ] Długo trwające, ale żywe usuwanie nie jest uznawane za przerwane; działa to przy wielu instancjach
+- [ ] Na tenanta i kategorię działa najwyżej jedno usuwanie; drugie żądanie ręczne dostaje 409 z identyfikatorem trwającego, a automat je pomija
+- [ ] Blokada nie przeżywa awarii instancji na stałe
+- [ ] Odrzucenie zadania przez pełną pulę wątków nie zostawia wpisu `RUNNING`
+- [ ] Po przerwaniu ponowne uruchomienie dokańcza usuwanie; liczba już usuniętych rekordów jest zachowana lub opisana jako nieznana
+- [ ] Panel pokazuje zrozumiały komunikat przy 409; brak zgłoszony jako zadanie FE
+
+**Testy:** Integracyjne: przerwane usuwanie, dwa równoległe żądania, dwie instancje, pełna pula wątków.
+
+**Nie wchodzi w zakres:** wznawianie usuwania od miejsca przerwania; pasek postępu.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-457 – Zmiana polityki retencji nie trafia do dziennika audytu
+
+**Typ:** Bug (audyt)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie retencji danych; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-111 ✅, BE-118 ✅, BE-151 (tam zauważone i zostawione poza zakresem)
+**Epic:** Bez epiku (retencja danych)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `RetentionPolicyServiceImpl#updatePolicy` nie ma `@Audited` i nie publikuje `AuditLogEvent`. W wierszu polityki zostaje tylko ostatnio zmieniający użytkownik, bez poprzedniej wartości. Skrócenie okresu albo włączenie automatu może następnej nocy trwale usunąć dane, a w dzienniku widać tylko samo usunięcie. Wniosek z kodu.
+
+**Kryteria akceptacji:**
+- [ ] Każda zmiana polityki zapisuje w audycie: kto, tenant, kategoria, stary i nowy okres, stara i nowa wartość automatu
+- [ ] Skrócenie okresu i włączenie automatu są rozpoznawalne we wpisie
+- [ ] Zapis bez zmiany wartości nie tworzy wpisu; pierwsze utworzenie polityki ma ustalony wpis
+- [ ] Zmiana, która się nie powiodła, nie zostawia wpisu o powodzeniu
+- [ ] Sprawdzone, czy zmiana okresu archiwizacji kampanii (BE-151) jest audytowana tym samym sposobem
+- [ ] Wpis widoczny w istniejącym podglądzie audytu
+
+**Testy:** Jednostkowe serwisu; integracyjny zapisu do `audit_log`; MockMvc aktualizacji polityki.
+
+**Nie wchodzi w zakres:** powiadomienie e-mail o zmianie; potwierdzanie skrócenia okresu w panelu.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-458 – Oddzwonienia (`scheduled_callback`) bez okresu przechowywania
+
+**Typ:** Feature (RODO)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy diagramie retencji danych; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-111 ✅, BE-435 ⬜ (anonimizacja), BE-450 ⬜ (zaległe oddzwonienia)
+**Epic:** Bez epiku (retencja danych)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `scheduled_callback` przechowuje numer telefonu klienta i notatki, a żadna kategoria retencji jej nie obejmuje. Wykonane, nieudane i anulowane oddzwonienia zostają bezterminowo; dane czyści tylko anonimizacja klienta. Wniosek z kodu.
+
+**Do decyzji właściciela (przed implementacją):**
+1. Okres przechowywania i sposób: razem z kategorią kontaktów i wiadomości czy osobny.
+2. Usuwanie całych wierszy czy czyszczenie numeru i notatek, żeby zostały dane do raportów.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje właściciela zapisane przed implementacją
+- [ ] Zakończone oddzwonienia (`COMPLETED`, `FAILED`, `CANCELLED`) po terminie są usuwane lub czyszczone zgodnie z decyzją
+- [ ] Oddzwonienia `PENDING` i `PROCESSING` nie są usuwane; zaległe obsługuje BE-450
+- [ ] Termin liczony jest od zakończenia, a nie od umówienia
+- [ ] Kontakt wskazujący na usunięte oddzwonienie (`callback_id`) nadal się wyświetla
+- [ ] Usuwanie w paczkach, per tenant, z wpisem w historii i w audycie; ponowny przebieg nic nie zmienia
+- [ ] Panel pokazuje te rekordy w liczbie danych do usunięcia lub opis kategorii o nich mówi
+- [ ] Ewentualna migracja i indeks jako osobne zadanie DB
+
+**Testy:** Integracyjne: wszystkie statusy, dwa tenanty, granica okresu, powiązany kontakt.
+
+**Nie wchodzi w zakres:** retencja karty klienta; kontakty w niezakończonych kampaniach.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

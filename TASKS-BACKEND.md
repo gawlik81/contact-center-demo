@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-462 ⬜ 2026-12-28) | 18 | 0 | 54 | 0 | 72 | — |
-| **RAZEM** | | **324** | **2** | **137** | **3** | **466** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28) | 18 | 0 | 56 | 0 | 74 | — |
+| **RAZEM** | | **324** | **2** | **139** | **3** | **468** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -359,6 +359,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-460 | Uprawnienia pluginu do klienta i kontaktu nie są egzekwowane (Must Have) | ⬜ Do zrobienia |
 | BE-461 | Pluginy nie dostają części zdarzeń: koniec kontaktu e-mail i `CUSTOMER_SYNC` (Should Have; najpierw decyzja właściciela) | ⬜ Do zrobienia |
 | BE-462 | Zdarzenia dla pluginów wychodzą przed zatwierdzeniem transakcji (Should Have) | ⬜ Do zrobienia |
+| BE-463 | Usługa AI (`voicebot`, port 8001) jest dostępna z sieci bez uwierzytelnienia (Must Have) | ⬜ Do zrobienia |
+| BE-464 | Redis z `allkeys-lru` może usunąć unieważnione tokeny, limity MFA i sesje rozmów (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -19564,6 +19566,74 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Testy:** Integracyjne z prawdziwą transakcją: zatwierdzenie, wycofanie, awaria brokera.
 
 **Nie wchodzi w zakres:** gwarancja dostarczenia przy awarii brokera (outbox); pozostałe zdarzenia domenowe.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-463 – Usługa AI (`voicebot`, port 8001) jest dostępna z sieci bez uwierzytelnienia
+
+**Typ:** Bezpieczeństwo (konfiguracja)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy mapie systemu; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-014 ✅ (usługa), BE-091 ✅ (`/ai/summarize`)
+**Epic:** Bez epiku (infrastruktura)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `docker-compose.yml` publikuje port `8001:8001` na wszystkich adresach hosta. `docker-compose.local-demo.yml` usuwa publikację portów PostgreSQL, Redis, RabbitMQ, MinIO i ClickHouse (`ports: !reset`), ale nie usługi `voicebot`. Endpointy `/ai/transcribe`, `/ai/summarize`, `/voicebot/turn` i `DELETE /voicebot/session/{id}` nie sprawdzają tożsamości, choć opisy w `voicebot/app/main.py` nazywają je wewnętrznymi. Kto ma dostęp do portu, może obciążać serwer transkrypcją, kasować sesje bota i wywołać publikację zdarzenia eskalacji do RabbitMQ z dowolnym `tenant_id`. Sprawdzone 2026-12-28 na działającym demo: port nasłuchuje na `0.0.0.0`, a `/health` odpowiada bez uwierzytelnienia. Sprawdzenie wykonano tylko z tego samego komputera; pozostałe punkty to wnioski z kodu. Ngrok kieruje na port 80, więc tą drogą usługa nie jest wystawiona do internetu.
+
+**Kryteria akceptacji:**
+- [ ] W local-demo port 8001 nie jest publikowany na hoście (`ports: !reset` i `expose`), tak jak przy pozostałych usługach
+- [ ] W konfiguracji deweloperskiej port jest publikowany tylko na `127.0.0.1`
+- [ ] Backend w sieci dockera nadal łączy się z usługą; transkrypcja i podsumowanie sprawdzone po zmianie
+- [ ] Usługa wymaga wspólnego sekretu w nagłówku na wszystkich endpointach poza `/health`; porównanie odporne na pomiar czasu
+- [ ] Backend wysyła sekret we wszystkich wywołaniach (`VoicebotClientImpl`, `AiSummaryClient`); brak sekretu na profilu `prod` daje jasny błąd startu, gdy usługa jest włączona
+- [ ] Sekret, klucze API dostawców i treść rozmów nie trafiają do logów
+- [ ] Ograniczony rozmiar żądania do transkrypcji, dobrany do najdłuższych obsługiwanych nagrań
+- [ ] Sprawdzone, czy zdarzenie `voicebot.escalate` ma odbiorcę; w analizie nie znaleziono żadnego, więc usunąć publikację lub zapisać powód pozostawienia
+- [ ] `DEPLOYMENT.md` i `documentation/tech/08-infrastructure.md` opisują port i nowy sekret
+
+**Testy:** pytest: brak i zły sekret daje 401, dobry działa, `/health` bez sekretu; testy jednostkowe klientów Java; `docker compose config` potwierdza brak publikacji portu.
+
+**Nie wchodzi w zakres:** TLS między usługami; zmiana modelu Whisper; bot ElevenLabs.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-464 – Redis z `allkeys-lru` może usunąć unieważnione tokeny, limity MFA i sesje rozmów
+
+**Typ:** Bezpieczeństwo (konfiguracja)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z analizy kodu przy mapie systemu; zatwierdzony przez właściciela 2026-12-28)
+**Powiązane:** BE-291 ✅ (runbook z tą rekomendacją), BE-347 ✅ (limit prób MFA)
+**Epic:** Bez epiku (infrastruktura)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Oba pliki compose uruchamiają Redis z `maxmemory-policy allkeys-lru` (256 MB, w local-demo 512 MB). Po zapełnieniu pamięci Redis może usunąć dowolny klucz, także `jwt:blacklist:*`, `ws:revoked-since:*`, `rate:mfa:*`, sesje rozmów Twilio i liczniki rozmów bota. Usunięty wpis unieważnienia oznacza, że wylogowany token może znów działać do końca swojej ważności, a usunięty licznik zeruje limit prób MFA. Ryzyko jest opisane w `ARCHITECTURE.md` i `MIGRACJA-PROD-JAVA25.md`, które zalecają inną politykę, ale `DEPLOYMENT.md` (dwa miejsca) nadal podaje `allkeys-lru`. Wniosek z konfiguracji i kodu; nie sprawdzono pod obciążeniem.
+
+**Kryteria akceptacji:**
+- [ ] Spis rodzajów kluczy w notatce wykonania: przeznaczenie, TTL, skutek utraty
+- [ ] Klucze bezpieczeństwa i stan rozmów nie są usuwane z braku pamięci. Domyślnie jedna instancja z `noeviction`; `volatile-lru` nie wystarcza, bo te klucze mają TTL
+- [ ] Zachowanie aplikacji przy odmowie zapisu (błąd OOM) sprawdzone: wylogowanie, limit MFA, zapis sesji rozmowy, blokady i cache; błąd zapisu cache nie przerywa żądania
+- [ ] Nieudane unieważnienie tokenu nie jest zgłaszane użytkownikowi jako udane wylogowanie
+- [ ] Klucze bez TTL są znalezione i mają uzasadnienie lub TTL, aby pamięć nie rosła bez końca
+- [ ] Limit pamięci dobrany na podstawie pomiaru, z zapasem opisanym w dokumentacji
+- [ ] Alert na zużycie pamięci powyżej 80% i na `evicted_keys > 0` w `deploy/observability`, jeśli jeszcze go nie ma
+- [ ] `docker-compose.yml`, `docker-compose.local-demo.yml`, `DEPLOYMENT.md` i `ARCHITECTURE.md` podają tę samą politykę
+- [ ] Opisana zmiana polityki na działającej instancji bez utraty danych
+
+**Testy:** integracyjny z Redis (Testcontainers) z małym `maxmemory`: po zapełnieniu wpis unieważnienia nadal działa, a błąd zapisu cache nie przerywa żądania.
+
+**Nie wchodzi w zakres:** Redis Sentinel lub Cluster; druga instancja Redis tylko na cache (osobne zadanie, jeśli pomiar pokaże potrzebę).
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 

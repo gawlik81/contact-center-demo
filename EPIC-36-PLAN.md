@@ -184,7 +184,7 @@ W web przy kanale `MOBILE`: baner „Rozmowy trafiają na telefon”, bez dzwonk
 - Aplikacja odnawia `last_seen_at` przy każdym przejściu na pierwszy plan.
 - Jedno nieodebrane połączenie → `BREAK` (ADR-17) — to właściwy test osiągalności.
 - Routing nie przydziela agentowi `MOBILE` kontaktów asynchronicznych (EMAIL/SOCIAL).
-- Przejścia `BUSY`/`AFTER_CONTACT` wykonuje serwer; po dyspozycji aplikacja ustawia `AVAILABLE` jak web.
+- Przejścia `BUSY`/`AFTER_CONTACT` wykonuje serwer; po dyspozycji aplikacja ustawia `AVAILABLE` jak web. **Decyzja właściciela 2026-12-28 (BE-359 ✅):** po rozmowie na telefonie serwer ustawia `AFTER_CONTACT`, a po `tenant.mobile_after_contact_seconds` (per tenant, domyślnie 30 s, 0–600 s, 0 = od razu) sam przywraca `AVAILABLE`; ręczna zmiana statusu wcześniej anuluje powrót, dyspozycja zostaje zaległa w `active-contacts`. Dziś dotyczy ring-first z kolejki i dialera; połączenia ręczne i oddzwonienia po BE-360 / BE-433.
 
 **Odrzucone:** cichy push jako heartbeat (FCM o normalnym priorytecie i Doze nie gwarantują dostarczenia); wydłużenie karencji dla wszystkich (psuje BE-210 w web).
 
@@ -342,11 +342,13 @@ Nowe po spike'u W0 (2026-12-22): W2 BE-399 (po BE-356, BE-358) i BE-400 (po BE-3
     MOB-024 prywatność ekranu blokady (po MOB-004) ─► MOB-011; MOB-023 gotowość: DND/pełny ekran/bateria (po MOB-007, MOB-010) ─► MOB-027 wskazówka o głośności dzwonka (po MOB-023) ─► MOB-014;
     MOB-025 utrata sieci w rozmowie (po MOB-012, MOB-007, BE-399); MOB-023 i MOB-025 ─► MOB-014
 
+Nowe po BE-359 (2026-12-28): BE-359 ✅ + DB-135 ✅ (V176) ─► BE-360 (zależność spełniona); FE-219 rozszerzony o czas pracy po rozmowie; MOB-011 obsługuje ekran po rozmowie i zdarzenia statusu;
+
 Nowe po BE-358 (2026-12-28): BE-358 ✅ + DB-134 ✅ (V175) ─► MOB-029 (heartbeat z aplikacji, W4) ─► MOB-011; BE-365 i BE-399 po BE-358 ✅;
 
 Nowe po BE-414 (2026-12-25): BE-414 ✅ (własny limit `tenants-by-email`) ─► MOB-010; pozostałości bez epiku: FE-209 (obsługa 429 w logowaniu web, po BE-414 ✅) i BE-415 (HMAC w kluczach limiterów, po BE-414 ✅ i BE-354 ✅);
 
-Nowe po BE-354 (2026-12-24): twardy limit sesji mobilnej: DB-131 (W2, numer migracji w dniu realizacji, ≥ V176; V173 zajęła BE-406, V175 DB-134) ─► BE-405 (W7, po BE-354 ✅) ─► MOB-020; MOB-006 po BE-354 ✅;
+Nowe po BE-354 (2026-12-24): twardy limit sesji mobilnej: DB-131 (W2, numer migracji w dniu realizacji, ≥ V177; V173 zajęła BE-406, V175 DB-134, V176 DB-135) ─► BE-405 (W7, po BE-354 ✅) ─► MOB-020; MOB-006 po BE-354 ✅;
 
 W5: BE-364/367 (po DB-127) niezależnie od W4; BE-365/366 po BE-360 (W2) i BE-358;
     MOB-015/016 po MOB-013 (W4)
@@ -513,7 +515,7 @@ DB/BE/FE w `TASKS-*.md`, aplikacja w `TASKS-MOBILE.md`.
 | P0 | Pilne: egzekwowanie MFA (poza falami) — **zrobione 2026-12-16**; kontynuacja: BE-373, BE-375, FE-204, FE-205 ✅ | DB-124 ✅, BE-347 ✅, FE-200 ✅ |
 | W0 | Spike, bramka go/no-go | MOB-001 ✅, BE-348 ✅, BE-349 ✅, MOB-002 ✅ (S24, 2026-12-22), MOB-003 ✅ (zaliczona warunkowo 2026-12-23, w pełni 2026-12-24), MOB-026 ✅ (2026-12-24, test na drugim telefonie) |
 | W1 | Baza, urządzenia, sesja, kanał | DB-125 ✅, DB-126 ✅, BE-350 ✅, BE-351 ✅, BE-352 ✅, BE-353 ✅, BE-354 ✅ (fala zakończona 2026-12-24) |
-| W2 | Telefonia mobilna (backend + web) | DB-131 (numer migracji w dniu realizacji, ≥ V176; pod BE-405, 2026-12-24), BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
+| W2 | Telefonia mobilna (backend + web) | DB-131 (numer migracji w dniu realizacji, ≥ V177; pod BE-405, 2026-12-24), BE-355, BE-356, BE-357, BE-358, BE-359 ✅, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
 | W3 | Aplikacja: fundament | MOB-004, MOB-005, MOB-006, MOB-007, BE-363, MOB-008, MOB-009 |
 | W4 | Połączenia w aplikacji | BE-414 ✅ (limit `tenants-by-email`, przed MOB-010), MOB-010, MOB-029 (heartbeat, przed MOB-011), MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | Akcje wychodzące | DB-127, BE-364, BE-365, BE-366, BE-367, MOB-015, MOB-016 |
@@ -576,6 +578,7 @@ Spike jednorazowy (kod, wyniki i logi tylko lokalnie, poza repozytorium; w repoz
 - **2026-12-23 (bramka MOB-003 warunkowo):** patrz §19.6.
 - **2026-12-28 (BE-357, brak odbioru i odrzucenie):** (1) czas dzwonienia nogi agenta mobilnego ustawialny per tenant, 10–60 s, domyślnie 30 s (`tenant.mobile_ring_timeout_seconds`, V174 = DB-133 ✅); zmienia go ADMIN swojego tenanta lub SUPER_ADMIN (`PATCH /api/tenants/{id}/mobile-ring-timeout`), flaga `mobileAppEnabled` zostaje tylko dla SUPER_ADMIN; (2) powód `BREAK` (`NO_ANSWER` / `REJECTED` / `UNREACHABLE`) w kolumnie `app_user.status_reason`, czyszczony przy następnej prawdziwej zmianie statusu; (3) BE-416: przerwanie połączenia kampanii bez celu dzwonienia nie zużywa próby kontaktu. Nowe tickety FE-218, FE-219; BE-433 (ring-first dla dialera i oddzwonień) nadal przed włączeniem aplikacji dla tenantów produkcyjnych.
 - **2026-12-28 (BE-358, obecność i routing agenta mobilnego):** Q-12 i Q-13 zamknięte w §14 (limit ciszy per tenant, domyślnie 8 h, zakres 15 min – 24 h; agent `MOBILE` bez e-maili i czatów, polityka w `AgentChannelEligibility.canTake`). Nowe: DB-134 ✅ (V175), MOB-029 (heartbeat z aplikacji przed MOB-011); FE-219 rozszerzony o limit ciszy. Luka przekazana dalej: `onDirectAgentAssignment`, lista celów transferu i wybór agenta przez dialer nie stosują jeszcze kwalifikacji agenta (BE-433, BE-360, BE-362).
+- **2026-12-28 (BE-359, serwerowe `BUSY` / `AFTER_CONTACT`):** po rozmowie na telefonie agent `MOBILE` dostaje `AFTER_CONTACT` i po czasie per tenant (`tenant.mobile_after_contact_seconds`, domyślnie 30 s, 0–600 s, 0 = od razu `AVAILABLE`; V176 = DB-135 ✅) wraca na `AVAILABLE`; ręczna zmiana statusu anuluje powrót; dyspozycja zostaje zaległa w `active-contacts`; zmienia ADMIN własnego tenanta lub SUPER_ADMIN. FE-219 rozszerzony; MOB-011 obsługuje ekran po rozmowie. Ograniczenie: ręczne połączenia i oddzwonienia na telefonie bez serwerowego `BUSY`/`AFTER_CONTACT` do BE-360 / BE-433.
 - **2026-12-22 („Nie przeszkadzać”):** respektować DND, bez uprawnienia do jego omijania; w aplikacji ostrzeżenie dla „dostępnego” agenta przy włączonym DND; brak odpowiedzi → kontakt do kolejki i agent `BREAK` (już w ADR-17; BE-357 uzupełnione o DND, „Wymuś zatrzymanie” i utratę sieci).
 
 ### 19.3 Otwarte (stan 2026-12-23; punkt 1 zamknięty 2026-12-24 w MOB-026, §19.7)

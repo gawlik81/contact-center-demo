@@ -8917,14 +8917,14 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ---
 
-### FE-219 – Panel administratora: ustawienia aplikacji mobilnej (czas dzwonienia i limit ciszy)
+### FE-219 – Panel administratora: ustawienia aplikacji mobilnej (czas dzwonienia, limit ciszy i czas pracy po rozmowie)
 
 **Typ:** Feature
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-357 ✅, BE-358 ✅ (2026-12-28)
-**Status:** ⬜ Do zrobienia (założony 2026-12-28, z BE-357; 2026-12-28 rozszerzony o limit ciszy z BE-358)
-**Blokuje:** brak; powiązane: FE-202 (flaga aplikacji mobilnej w panelu platformy), BE-357 ✅, BE-358 ✅
+**Zależy od:** BE-357 ✅, BE-358 ✅, BE-359 ✅ (2026-12-28)
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z BE-357; 2026-12-28 rozszerzony o limit ciszy z BE-358 i czas pracy po rozmowie z BE-359)
+**Blokuje:** brak; powiązane: FE-202 (flaga aplikacji mobilnej w panelu platformy), BE-357 ✅, BE-358 ✅, BE-359 ✅, DB-135 ✅
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden` dla walidacji i błędów, `clarify` dla opisu ustawienia)
@@ -8932,6 +8932,8 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Opis:** Ustawienie czasu dzwonienia na telefon agenta (sekundy, 10–60, domyślnie 30), dostępne dla ADMIN (własny tenant) i SUPER_ADMIN (decyzja właściciela 2026-12-28). Aktualna wartość z `TenantResponse.mobileRingTimeoutSeconds`, zapis przez `PATCH /api/tenants/{id}/mobile-ring-timeout` (body `{"mobileRingTimeoutSeconds": n}`); błąd walidacji backendu to 422, obsłużyć go przy polu. Ustawienie widoczne tylko wtedy, gdy tenant ma włączoną aplikację mobilną (`mobileAppEnabled`); włączanie samej aplikacji zostaje wyłącznie dla SUPER_ADMIN (FE-202).
 
 **Rozszerzenie z BE-358 ✅ (2026-12-28):** obok czasu dzwonienia drugie ustawienie — limit ciszy aplikacji mobilnej (po ilu minutach bez sygnału z aplikacji, np. w tle albo telefon w kieszeni, agent mobilny przechodzi na `OFFLINE`; do tego czasu jest dostępny i dostaje połączenia na telefon). Zakres 15–1440 min (24 h), domyślnie 480 min (8 h). Aktualna wartość z `TenantResponse.mobilePresenceMaxSilenceMinutes`, zapis przez `PATCH /api/tenants/{id}/mobile-presence-max-silence` (body `{"mobilePresenceMaxSilenceMinutes": n}`); poza zakresem 422, pokazać przy polu. Uprawnienia jak dla czasu dzwonienia: ADMIN własnego tenanta i SUPER_ADMIN (decyzja właściciela 2026-12-28, §14 pyt. 13: ustawienie per tenant). Opis pola powinien zaznaczać, że po przekroczeniu limitu agent bez otwartego weba przechodzi na `OFFLINE` i przestaje dostawać połączenia.
+
+**Rozszerzenie z BE-359 ✅ (2026-12-28):** trzecie ustawienie — czas pracy po rozmowie agenta mobilnego (po ilu sekundach od zakończenia rozmowy na telefonie agent sam wraca z „Po rozmowie” na „Dostępny”; 0 = od razu „Dostępny”). Zakres 0–600 s, domyślnie 30 s. Aktualna wartość z `TenantResponse.mobileAfterContactSeconds`, zapis przez `PATCH /api/tenants/{id}/mobile-after-contact-seconds` (body `{"mobileAfterContactSeconds": n}`); poza zakresem 422, pokazać przy polu. Uprawnienia jak dla pozostałych pól: ADMIN własnego tenanta i SUPER_ADMIN (decyzja właściciela 2026-12-28). Opis pola powinien zaznaczać, że ręczna zmiana statusu przed upływem czasu anuluje automatyczny powrót, a dyspozycja po rozmowie zostaje otwarta.
 
 **Kryteria akceptacji:**
 - [ ] Pole z aktualną wartością i zapisem; zakres 10–60 s walidowany po stronie klienta, domyślnie 30
@@ -8941,13 +8943,16 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - [ ] Drugie pole: limit ciszy w minutach (15–1440, domyślnie 480) z walidacją po stronie klienta, zapisem przez `PATCH .../mobile-presence-max-silence` i odświeżeniem wartości z odpowiedzi
 - [ ] Odpowiedź 422 dla limitu ciszy pokazana przy tym polu (osobno od pola czasu dzwonienia), bez utraty wpisanej wartości
 - [ ] Widoczność i uprawnienia drugiego pola jak pierwszego (ADMIN własny tenant, SUPER_ADMIN; tylko przy włączonej aplikacji mobilnej)
+- [ ] Trzecie pole: czas pracy po rozmowie w sekundach (0–600, domyślnie 30; 0 = od razu „Dostępny”) z walidacją po stronie klienta, zapisem przez `PATCH .../mobile-after-contact-seconds` i odświeżeniem wartości z odpowiedzi
+- [ ] Odpowiedź 422 dla czasu pracy po rozmowie pokazana przy tym polu (osobno od pozostałych), bez utraty wpisanej wartości; wartość 0 przyjęta i opisana jako „od razu dostępny”
+- [ ] Widoczność i uprawnienia trzeciego pola jak pozostałych (ADMIN własny tenant, SUPER_ADMIN; tylko przy włączonej aplikacji mobilnej)
 - [ ] `pl`, `en`, `de`, `uk`; dostępność z klawiatury
 
-**Testy:** Vitest (serwis tenanta, komponent: walidacja zakresu obu pól, 422, widoczność wg roli i flagi); `npm run lint`, `npm run format:check`, `npm run build`.
+**Testy:** Vitest (serwis tenanta, komponent: walidacja zakresu wszystkich trzech pól, 422, widoczność wg roli i flagi); `npm run lint`, `npm run format:check`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` BE-357 ✅, BE-358 ✅; `Blokuje` brak; powiązane FE-202.
+**Zależności:** `Zależy od` BE-357 ✅, BE-358 ✅, BE-359 ✅; `Blokuje` brak; powiązane FE-202, DB-135 ✅.
 
 ---
 

@@ -1,15 +1,24 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { SKIP_ERROR_TOAST } from '../../core/interceptors/error-handler.interceptor';
 import {
   CreateTenantRequest,
+  MobileAppSettingField,
+  MobileAppSettings,
   NameAvailabilityResponse,
   PagedResponse,
   Tenant,
   TenantListParams,
   UpdateTenantRequest,
 } from './tenant.model';
+
+const MOBILE_SETTING_PATHS: Record<MobileAppSettingField, string> = {
+  mobileRingTimeoutSeconds: 'mobile-ring-timeout',
+  mobilePresenceMaxSilenceMinutes: 'mobile-presence-max-silence',
+  mobileAfterContactSeconds: 'mobile-after-contact-seconds',
+};
 
 @Injectable({ providedIn: 'root' })
 export class TenantService {
@@ -37,6 +46,30 @@ export class TenantService {
 
   updateTenant(id: string, request: UpdateTenantRequest): Observable<Tenant> {
     return this.http.patch<Tenant>(`${this.baseUrl}/${id}`, request);
+  }
+
+  /**
+   * Reads through `/{id}/config`, which (unlike `GET /{id}`) an ADMIN may call for the own tenant.
+   * Errors are presented by the caller.
+   */
+  getMobileAppSettings(id: string): Observable<MobileAppSettings> {
+    return this.http.get<MobileAppSettings>(`${this.baseUrl}/${id}/config`, {
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
+  }
+
+  /** Saves one mobile-app setting through its own endpoint. Errors are presented by the caller. */
+  updateMobileAppSetting(
+    id: string,
+    field: MobileAppSettingField,
+    value: number,
+  ): Observable<MobileAppSettings> {
+    const path = MOBILE_SETTING_PATHS[field];
+    return this.http.patch<MobileAppSettings>(
+      `${this.baseUrl}/${id}/${path}`,
+      { [field]: value },
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
   }
 
   deactivateTenant(id: string): Observable<void> {

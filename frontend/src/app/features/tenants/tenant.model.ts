@@ -69,3 +69,15 @@ export interface TenantListParams {
   page: number;
   size: number;
 }
+
+/** The three per-tenant mobile-app settings (EPIC-36); the value is the request/response field. */
+export type MobileAppSettingField =
+  | 'mobileRingTimeoutSeconds'
+  | 'mobilePresenceMaxSilenceMinutes'
+  | 'mobileAfterContactSeconds';
+
+/** Mobile-app part of `TenantResponse`. */
+export type MobileAppSettings = Record<MobileAppSettingField, number> & {
+  /** Platform entitlement; only SUPER_ADMIN can change it. */
+  mobileAppEnabled: boolean;
+};

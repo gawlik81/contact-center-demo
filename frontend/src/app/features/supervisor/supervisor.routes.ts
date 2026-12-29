@@ -187,6 +187,15 @@ export const SUPERVISOR_ROUTES: Routes = [
               ),
           },
           {
+            path: 'mobile-app',
+            data: { breadcrumb: 'nav.settingsMobileApp', roles: ['ADMIN'] },
+            canActivate: [roleGuard],
+            loadComponent: () =>
+              import('./pages/settings/mobile-app/mobile-app-page.component').then(
+                (m) => m.MobileAppPageComponent,
+              ),
+          },
+          {
             path: 'data-retention',
             data: { breadcrumb: 'nav.settingsDataRetention', roles: ['ADMIN'] },
             canActivate: [roleGuard],

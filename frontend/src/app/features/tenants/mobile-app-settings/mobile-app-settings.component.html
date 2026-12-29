@@ -1,0 +1,75 @@
+@if (showDisabledNotice() || state() === 'ready' || state() === 'error') {
+  <section class="mobile" [attr.aria-labelledby]="showTitle() ? 'mobile-app-title' : null">
+    @if (showTitle()) {
+      <h2 id="mobile-app-title" class="mobile__title">{{ 'mobileApp.title' | transloco }}</h2>
+    }
+
+    @switch (state()) {
+      @case ('loading') {
+        <p class="mobile__note" role="status">{{ 'common.loading_data' | transloco }}</p>
+      }
+      @case ('error') {
+        <div class="mobile__failure" role="alert">
+          <p class="mobile__error">{{ loadErrorKey() | transloco }}</p>
+          <button type="button" class="mobile__button" (click)="load()">
+            {{ 'mobileApp.retry' | transloco }}
+          </button>
+        </div>
+      }
+      @case ('disabled') {
+        <p class="mobile__note">{{ 'mobileApp.disabled' | transloco }}</p>
+      }
+      @case ('ready') {
+        <p class="mobile__note">{{ 'mobileApp.intro' | transloco }}</p>
+
+        @for (row of rows; track row.field) {
+          <form class="mobile__setting" [formGroup]="row.form" (ngSubmit)="save(row)" novalidate>
+            <label class="mobile__label" [for]="'mobile-' + row.key">
+              {{ 'mobileApp.' + row.key + '.label' | transloco }}
+            </label>
+
+            <div class="mobile__control">
+              <input
+                class="mobile__input"
+                type="number"
+                inputmode="numeric"
+                step="1"
+                formControlName="value"
+                [id]="'mobile-' + row.key"
+                [min]="row.min"
+                [max]="row.max"
+                [attr.aria-invalid]="isInvalid(row) || row.error() ? 'true' : null"
+                [attr.aria-describedby]="'mobile-' + row.key + '-hint mobile-' + row.key + '-message'"
+              />
+              <span class="mobile__unit" aria-hidden="true">{{ 'mobileApp.units.' + row.unit | transloco }}</span>
+              <button
+                type="submit"
+                class="mobile__button mobile__button--primary"
+                [attr.aria-disabled]="busy() || isUnchanged(row)"
+                [attr.aria-label]="row.saving() ? null : ('mobileApp.' + row.key + '.save' | transloco)"
+              >
+                {{ (row.saving() ? 'common.saving' : 'common.save') | transloco }}
+              </button>
+            </div>
+
+            <div [id]="'mobile-' + row.key + '-message'" aria-live="polite" class="mobile__message">
+              @if (isInvalid(row)) {
+                <p class="mobile__error">
+                  {{ 'mobileApp.errors.range' | transloco: { min: row.min, max: row.max } }}
+                </p>
+              } @else if (row.error(); as error) {
+                <p class="mobile__error">{{ error.text ?? (error.key! | transloco) }}</p>
+              } @else if (preview(row); as shown) {
+                <p class="mobile__preview">{{ shown.key | transloco: shown.params }}</p>
+              }
+            </div>
+
+            <p class="mobile__hint" [id]="'mobile-' + row.key + '-hint'">
+              {{ 'mobileApp.' + row.key + '.hint' | transloco }}
+            </p>
+          </form>
+        }
+      }
+    }
+  </section>
+}

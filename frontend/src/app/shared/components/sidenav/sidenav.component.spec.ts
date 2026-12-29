@@ -138,6 +138,7 @@ describe('SidenavComponent nested AI configuration group (FE-192)', () => {
     const links = Array.from(el.querySelectorAll('a')).map((a) => a.getAttribute('href'));
     expect(links).toContain('/supervisor/settings/ai-config');
     expect(links).toContain('/supervisor/settings/ai-config/voicebot');
+    expect(links).toContain('/supervisor/settings/mobile-app');
     fixture.destroy();
   });
 
@@ -166,6 +167,7 @@ describe('SidenavComponent nested AI configuration group (FE-192)', () => {
     const labels = (config?.children ?? []).map((c) => c.label);
     expect(labels.length).toBeGreaterThan(0);
     expect(labels).not.toContain('nav.settingsAiConfig');
+    expect(labels).not.toContain('nav.settingsMobileApp');
     expect(el.querySelector('a[href*="ai-config"]')).toBeNull();
     expect(button(el, 'Konfiguracja AI')).toBeUndefined();
   });

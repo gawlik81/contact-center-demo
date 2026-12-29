@@ -23,6 +23,7 @@ import {
 import { Observable, catchError, map, of, switchMap, timer, EMPTY, take } from 'rxjs';
 import { TenantAiAgentsToggleComponent } from '../tenant-ai-agents-toggle/tenant-ai-agents-toggle.component';
 import { TenantService } from '../tenant.service';
+import { MobileAppSettingsComponent } from '../mobile-app-settings/mobile-app-settings.component';
 import { NotificationService } from '../../../core/services/notification.service';
 import { Tenant, TenantStatus } from '../tenant.model';
 import { TranslocoModule } from '@jsverse/transloco';
@@ -54,6 +55,7 @@ function nameAvailabilityForUpdateValidator(
     TranslocoModule,
     ConfirmDialogComponent,
     TenantAiAgentsToggleComponent,
+    MobileAppSettingsComponent,
   ],
   templateUrl: './tenant-edit-modal.component.html',
   styleUrl: './tenant-edit-modal.component.scss',
@@ -78,6 +80,9 @@ export class TenantEditModalComponent implements OnInit, AfterViewInit {
   readonly submitting = signal(false);
   readonly perTenantCallbackUrlEnabled = signal(false);
   readonly confirmingAiDisable = signal(false);
+  readonly confirmingMobileDiscard = signal(false);
+
+  private readonly mobileSettings = viewChild(MobileAppSettingsComponent);
 
   readonly statusOptions: { value: TenantStatus; label: string }[] = [
     { value: 'ACTIVE', label: 'Aktywny' },
@@ -146,7 +151,7 @@ export class TenantEditModalComponent implements OnInit, AfterViewInit {
 
   onEscapeKey(event: Event): void {
     // Let Escape reach the confirmation's native `cancel`; preventDefault here would swallow it.
-    if (this.confirmingAiDisable()) return;
+    if (this.confirmingAiDisable() || this.confirmingMobileDiscard()) return;
     event.preventDefault();
     this.onCancel();
   }
@@ -207,6 +212,20 @@ export class TenantEditModalComponent implements OnInit, AfterViewInit {
     this.form.markAllAsTouched();
     if (this.form.invalid || this.form.pending || this.submitting()) return;
 
+    // Saving the tenant closes the modal, which would silently drop the mobile-app values.
+    if (this.mobileSettings()?.hasUnsavedChanges()) {
+      this.confirmingMobileDiscard.set(true);
+      return;
+    }
+    this.confirmAiDisableOrSave();
+  }
+
+  onMobileDiscardConfirmed(): void {
+    this.confirmingMobileDiscard.set(false);
+    this.confirmAiDisableOrSave();
+  }
+
+  private confirmAiDisableOrSave(): void {
     if (this.tenant().aiAgentsEnabled && this.form.controls.aiAgentsEnabled.value === false) {
       this.confirmingAiDisable.set(true);
       return;

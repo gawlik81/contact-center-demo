@@ -1,3 +1,4 @@
+import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -5,6 +6,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { Observable, Subject, of, throwError } from 'rxjs';
 
 import { EmailContactComponent } from './email-contact.component';
+import { EmailThreadMessageComponent } from './email-thread-message/email-thread-message.component';
 import { EmailService, EmailMessage } from '../../../services/email.service';
 import { WebSocketService } from '../../../../../core/services/websocket.service';
 
@@ -21,6 +23,16 @@ const message = (n: number): EmailMessage => ({
   createdAt: '2026-11-04T09:00:00Z',
 });
 
+/**
+ * Paging and pinning only need one host element per message. The real child renders an iframe each,
+ * and jsdom builds a whole window per iframe (20-40 per test), which timed out under a loaded run.
+ * Its rendering is covered by email-thread-message.component.spec.ts.
+ */
+@Component({ selector: 'cc-email-thread-message', template: '' })
+class ThreadMessageStubComponent {
+  readonly message = input.required<EmailMessage>();
+}
+
 interface Access {
   thread: () => EmailMessage[];
   hasMore: () => boolean;
@@ -33,6 +45,13 @@ describe('EmailContactComponent reverse thread paging (FE-150)', () => {
   let getThread: ReturnType<typeof vi.fn>;
   let events$: Subject<unknown>;
   let total = 0;
+
+  beforeEach(() => {
+    TestBed.overrideComponent(EmailContactComponent, {
+      remove: { imports: [EmailThreadMessageComponent] },
+      add: { imports: [ThreadMessageStubComponent] },
+    });
+  });
 
   /** Spring Page contract: an empty thread has totalPages 0. */
   const answer = (p: number, size: number) => {

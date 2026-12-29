@@ -19,6 +19,11 @@ public final class MutableClock extends Clock {
         now = now.plus(d);
     }
 
+    /** Re-anchors the clock, e.g. on a timestamp that the database stamped with its own (real) time. */
+    public void set(Instant instant) {
+        now = instant;
+    }
+
     @Override
     public ZoneId getZone() {
         return ZoneOffset.UTC;

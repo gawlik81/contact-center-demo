@@ -5535,3 +5535,47 @@ Pozostałe (nic nie blokuje):
 - S1, S2 i NIT zamknięte. `switchMap` poprawnie anuluje trwający poll przy reconnect; cleanup (`onConnect` off, `takeUntilDestroyed`) poprawny.
 - NIT `user-list.component.ts:295-309`: odpowiedź refetch nadpisuje całą listę, więc zdarzenie WS, które przyszło w trakcie requestu (po odczycie z bazy), może zostać cofnięte do następnego zdarzenia lub reconnect. Okno ok. jednego RTT. Opcjonalny fix: zbierać zdarzenia w trakcie requestu i nałożyć je na odpowiedź.
 - NIT (istniejące dla pollingu) `user-list.component.ts:295-309` vs `loadUsers` (`:345`): dwa niezależne strumienie; spóźniony cichy refetch ze starą stroną/filtrem może nadpisać nowszy wynik.
+
+
+## Review: FE-219 — ustawienia aplikacji mobilnej (mobile-app-settings) — 2026-12-29
+
+**Ocena: 4/5.** Brak MUST-FIX. Kontrakt z backendem zgodny (`GET /tenants/{id}/config` zwraca `TenantResponse` z `mobileAppEnabled` i trzema wartościami; nazwy pól PATCH i zakresy 10-60 / 15-1440 / 0-600 jak w DTO). Trasa ADMIN-only. Weryfikacja: 2 spec (29 testów) zielone, lint 0 błędów (ostrzeżenia poza nowym kodem), `format:check` czysty; `auth.interceptor.refresh-failure.spec.ts` 3x po 10/10.
+
+### Bugs / Critical Issues
+- **SHOULD-FIX** `tenant-edit-modal.component.html:282-290` — stopkowe „Zapisz” zamyka modal, porzuca niezapisaną wartość mobilną i pokazuje toast sukcesu tenanta; żądanie w locie jest też przerywane (`takeUntilDestroyed`). Fix: `hasUnsavedChanges()` w dziecku + `viewChild` w modalu, potwierdzenie (`ConfirmDialogComponent`) przed zapisem stopki. Odrzucenie przez „Anuluj” jest akceptowalne.
+- **SHOULD-FIX** `mobile-app-settings.component.ts:128` — trzy wiersze można zapisywać równocześnie, a `Tenant` nie ma `@Version` ani `@DynamicUpdate` (UPDATE całego wiersza), więc dwa nakładające się PATCH mogą cofnąć wartość (wniosek z kodu, nie odtworzony). Fix: blokować wszystkie przyciski, gdy którykolwiek wiersz się zapisuje; osobno `@DynamicUpdate`/`@Version` w backendzie.
+
+### Security Concerns
+_None identified._ Tenant z JWT, backend weryfikuje (`assertSameTenantUnlessSuperAdmin`).
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- **SHOULD-FIX** `mobile-app-settings.component.html:46` — `[disabled]` na przycisku z fokusem (w trakcie i po zapisie) gubi fokus klawiatury. Fix: `aria-disabled` (guard w `save()` już jest) albo przeniesienie fokusu na input.
+- **SHOULD-FIX** testy — brak speca `MobileAppPageComponent` (tenantId z JWT, komunikat o wyłączonej aplikacji), brak przypadków: wpisanie w trakcie zapisu, podwójny submit, sekcja w modalu (walidacja i submit głównego formularza bez zmian).
+- **NIT** `mobile-app-settings.component.ts:143` — 422 dla starej wartości przypina się do nowo wpisanej; ustawiać błąd tylko gdy `control.value === value`.
+- **NIT** `mobile-app-settings.component.html:3` — na stronie ADMIN brak `h1` (inne strony ustawień go mają).
+- **NIT** `mobile-app-settings.component.html:47` — stały `aria-label` ukrywa przed czytnikiem stan „Zapisywanie”.
+- **NIT** tekst 422 z serwera jest po polsku z nazwą pola (zgodny z AC, praktycznie nieosiągalny dzięki walidacji klienta).
+- **NIT** pozycja sidenav widoczna przy wyłączonej aplikacji (strona pokazuje komunikat) — potwierdzić z właścicielem.
+
+### Positive Observations
+- Osobne formularze i endpointy; po zapisie odświeżany tylko własny wiersz, niezapisane pola przeżywają.
+- `SKIP_ERROR_TOAST` + błąd przy polu; sekcja poza formularzem modala nie wpływa na jego walidację.
+- Komplet 27 kluczy w 4 językach z testem parytetu.
+
+### Summary
+4/5 — solidnie; przed merge warto domknąć porzucanie wartości przez stopkę modala i równoległe zapisy.
+
+### Re-review: FE-219 — poprawki S1–S4 i NIT — 2026-12-29
+
+**Werdykt: ZATWIERDZONE, bez must-fix i should-fix. Ocena: 4,5/5.** Weryfikacja: 4 pliki spec (tenants + mobile-app-page) — 43 zielone; lint 0 błędów (10 ostrzeżeń); `format:check` czysty. Pełnego zestawu nie uruchamiałem.
+
+- Potwierdzenie przed zapisem stopki działa i łączy się poprawnie z potwierdzeniem wyłączenia agentów AI.
+- Enter i podwójne kliknięcie przy `aria-disabled` zatrzymuje guard w `save()` (`busy()` ustawiane synchronicznie).
+- Escape: przy otwartym potwierdzeniu trafia do niego, potem działa jak dotąd.
+
+Pozostałe (nie blokują):
+- **NIT `tenant-edit-modal.component.ts:223`** — potwierdzenie przy zapisie mobilnym w locie: PATCH tenanta nakłada się z mobilnym, żądanie jest przerywane przy zamknięciu, a serwer mógł już zapisać wartość, choć komunikat mówi o odrzuceniu. Okno bardzo wąskie (backend: BE-465).
+- **NIT `tenant-edit-modal.mobile.spec.ts`** — brak testu Escape przy otwartym potwierdzeniu.

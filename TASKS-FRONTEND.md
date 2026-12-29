@@ -58,13 +58,13 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 13 | 0 | 4 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅ 2026-12-29) | 1 | 0 | 5 | 0 | 6 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29) | 2 | 0 | 4 | 0 | 6 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜) | 1 | 0 | 7 | 0 | 8 | 🔧 W toku |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29) | 1 | 0 | 3 | 0 | 4 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **186** | **1** | **38** | **1** | **226** |
+| **Razem** | | **187** | **1** | **37** | **1** | **226** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -163,7 +163,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 **EPIC-36 – Mobilna aplikacja agenta (nowe z BE-357)**
 
 - FE-218 – Powód przerwy po nieodebranym połączeniu na telefonie (agent i supervisor) (Should Have, S; zależy od BE-357 ✅) — ✅ (Zrobione 2026-12-29)
-- FE-219 – Panel administratora: ustawienia aplikacji mobilnej — czas dzwonienia i limit ciszy (Should Have, S; zależy od BE-357 ✅, BE-358 ✅) — ⬜ (założony 2026-12-28; rozszerzony 2026-12-28)
+- FE-219 – Panel administratora: ustawienia aplikacji mobilnej — czas dzwonienia i limit ciszy (Should Have, S; zależy od BE-357 ✅, BE-358 ✅, BE-359 ✅) — ✅ (Zrobione 2026-12-29)
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -8772,7 +8772,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety FE web)
 
-**Ukończone 1/6** (FE-218 ✅ 2026-12-29; nowy FE-208 ze spike'u W0, 2026-12-22; nowe FE-218, FE-219, 2026-12-28, z BE-357) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅; potem FE-204 ✅, FE-205 ✅) są w sekcji „Bez epiku”.
+**Ukończone 2/6** (FE-218 ✅, FE-219 ✅ 2026-12-29; nowy FE-208 ze spike'u W0, 2026-12-22; nowe FE-218, FE-219, 2026-12-28, z BE-357) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅; potem FE-204 ✅, FE-205 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Tickety FE web bez zmian zakresu (FE-202: status poświadczeń push dotyczy tylko FCM).
 
@@ -8938,8 +8938,8 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-357 ✅, BE-358 ✅, BE-359 ✅ (2026-12-28)
-**Status:** ⬜ Do zrobienia (założony 2026-12-28, z BE-357; 2026-12-28 rozszerzony o limit ciszy z BE-358 i czas pracy po rozmowie z BE-359)
-**Blokuje:** brak; powiązane: FE-202 (flaga aplikacji mobilnej w panelu platformy), BE-357 ✅, BE-358 ✅, BE-359 ✅, DB-135 ✅
+**Status:** ✅ Zrobione (2026-12-29; założony 2026-12-28, z BE-357; 2026-12-28 rozszerzony o limit ciszy z BE-358 i czas pracy po rozmowie z BE-359; gałąź `feature/epic36-admin-mobile-settings`)
+**Blokuje:** brak; powiązane: FE-202 (flaga aplikacji mobilnej w panelu platformy), BE-357 ✅, BE-358 ✅, BE-359 ✅, DB-135 ✅, BE-465 ⬜ (utracona aktualizacja przy równoczesnych zapisach)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden` dla walidacji i błędów, `clarify` dla opisu ustawienia)
@@ -8951,23 +8951,33 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Rozszerzenie z BE-359 ✅ (2026-12-28):** trzecie ustawienie — czas pracy po rozmowie agenta mobilnego (po ilu sekundach od zakończenia rozmowy na telefonie agent sam wraca z „Po rozmowie” na „Dostępny”; 0 = od razu „Dostępny”). Zakres 0–600 s, domyślnie 30 s. Aktualna wartość z `TenantResponse.mobileAfterContactSeconds`, zapis przez `PATCH /api/tenants/{id}/mobile-after-contact-seconds` (body `{"mobileAfterContactSeconds": n}`); poza zakresem 422, pokazać przy polu. Uprawnienia jak dla pozostałych pól: ADMIN własnego tenanta i SUPER_ADMIN (decyzja właściciela 2026-12-28). Opis pola powinien zaznaczać, że ręczna zmiana statusu przed upływem czasu anuluje automatyczny powrót, a dyspozycja po rozmowie zostaje otwarta.
 
 **Kryteria akceptacji:**
-- [ ] Pole z aktualną wartością i zapisem; zakres 10–60 s walidowany po stronie klienta, domyślnie 30
-- [ ] Odpowiedź 422 pokazana przy polu (komunikat serwera), bez utraty wpisanej wartości
-- [ ] Widoczne dla ADMIN (własny tenant) i SUPER_ADMIN; niewidoczne dla innych ról i gdy tenant nie ma włączonej aplikacji mobilnej
-- [ ] Po zapisie wartość odświeżona z odpowiedzi; stan ładowania i błędu sieci obsłużone
-- [ ] Drugie pole: limit ciszy w minutach (15–1440, domyślnie 480) z walidacją po stronie klienta, zapisem przez `PATCH .../mobile-presence-max-silence` i odświeżeniem wartości z odpowiedzi
-- [ ] Odpowiedź 422 dla limitu ciszy pokazana przy tym polu (osobno od pola czasu dzwonienia), bez utraty wpisanej wartości
-- [ ] Widoczność i uprawnienia drugiego pola jak pierwszego (ADMIN własny tenant, SUPER_ADMIN; tylko przy włączonej aplikacji mobilnej)
-- [ ] Trzecie pole: czas pracy po rozmowie w sekundach (0–600, domyślnie 30; 0 = od razu „Dostępny”) z walidacją po stronie klienta, zapisem przez `PATCH .../mobile-after-contact-seconds` i odświeżeniem wartości z odpowiedzi
-- [ ] Odpowiedź 422 dla czasu pracy po rozmowie pokazana przy tym polu (osobno od pozostałych), bez utraty wpisanej wartości; wartość 0 przyjęta i opisana jako „od razu dostępny”
-- [ ] Widoczność i uprawnienia trzeciego pola jak pozostałych (ADMIN własny tenant, SUPER_ADMIN; tylko przy włączonej aplikacji mobilnej)
-- [ ] `pl`, `en`, `de`, `uk`; dostępność z klawiatury
+- [x] Pole z aktualną wartością i zapisem; zakres 10–60 s walidowany po stronie klienta, domyślnie 30
+- [x] Odpowiedź 422 pokazana przy polu (komunikat serwera), bez utraty wpisanej wartości
+- [x] Widoczne dla ADMIN (własny tenant) i SUPER_ADMIN; niewidoczne dla innych ról i gdy tenant nie ma włączonej aplikacji mobilnej *(przy wyłączonej aplikacji: modal ukrywa sekcję, strona ADMIN pokazuje informację, a pozycja w menu zostaje)*
+- [x] Po zapisie wartość odświeżona z odpowiedzi; stan ładowania i błędu sieci obsłużone
+- [x] Drugie pole: limit ciszy w minutach (15–1440, domyślnie 480) z walidacją po stronie klienta, zapisem przez `PATCH .../mobile-presence-max-silence` i odświeżeniem wartości z odpowiedzi
+- [x] Odpowiedź 422 dla limitu ciszy pokazana przy tym polu (osobno od pola czasu dzwonienia), bez utraty wpisanej wartości
+- [x] Widoczność i uprawnienia drugiego pola jak pierwszego (ADMIN własny tenant, SUPER_ADMIN; tylko przy włączonej aplikacji mobilnej)
+- [x] Trzecie pole: czas pracy po rozmowie w sekundach (0–600, domyślnie 30; 0 = od razu „Dostępny”) z walidacją po stronie klienta, zapisem przez `PATCH .../mobile-after-contact-seconds` i odświeżeniem wartości z odpowiedzi
+- [x] Odpowiedź 422 dla czasu pracy po rozmowie pokazana przy tym polu (osobno od pozostałych), bez utraty wpisanej wartości; wartość 0 przyjęta i opisana jako „od razu dostępny”
+- [x] Widoczność i uprawnienia trzeciego pola jak pozostałych (ADMIN własny tenant, SUPER_ADMIN; tylko przy włączonej aplikacji mobilnej)
+- [x] `pl`, `en`, `de`, `uk`; dostępność z klawiatury
+
+**Wynik (2026-12-29, gałąź `feature/epic36-admin-mobile-settings`):**
+- **Komponent:** wspólny `app-mobile-app-settings` (`features/tenants/mobile-app-settings`) z trzema niezależnymi mini-formularzami: czas dzwonienia (10–60 s, domyślnie 30, `PATCH /api/tenants/{id}/mobile-ring-timeout`), limit ciszy (15–1440 min, domyślnie 480, z czytelnym podglądem typu „do 8 h”, `PATCH .../mobile-presence-max-silence`) i czas pracy po rozmowie (0–600 s, domyślnie 30, 0 = od razu, `PATCH .../mobile-after-contact-seconds`). Każdy ma własny zapis oraz walidację zakresu i liczby całkowitej po stronie klienta. Naraz trwa jeden zapis (`busy()`), a zapisy mobilne są zablokowane, gdy zapisuje się sam tenant. Wartości z `GET /api/tenants/{id}/config` (ADMIN i SUPERVISOR dla własnego tenanta, SUPER_ADMIN dla dowolnego).
+- **Błędy i dostępność:** 422 pokazany przy swoim polu z zachowaną wpisaną wartością, spóźniony 422 ignorowany; 403 i błędy sieci jako komunikat w miejscu, bez podwójnego toastu; nieudane wczytanie ma ponowienie; `aria-disabled` zachowuje fokus klawiatury.
+- **Miejsca użycia:** ADMIN — nowa trasa `/supervisor/settings/mobile-app` (tylko ADMIN), pozycja w menu pod „Konfiguracja”, ID tenanta z JWT, `h1`. SUPER_ADMIN — sekcja w modalu edycji tenanta poza głównym formularzem; przed „Zapisz” w stopce modal pyta o potwierdzenie przy niezapisanych lub trwających zapisach mobilnych, „Anuluj” je porzuca.
+- **i18n:** `mobileApp.*` i `nav.settingsMobileApp` w pl, en, de, uk.
+- **Testy i kontrole:** Vitest 2259 testów w 148 plikach; nowe `mobile-app-settings.component.spec.ts` (21), `tenant-edit-modal.mobile.spec.ts` (6), `mobile-app-page.component.spec.ts` (3); zaktualizowane spec-e `tenant-ai-agents`, `supervisor.routes` i sidenav; lint 0 błędów, `format:check` czysty, build OK. `impeccable`: `shape`, `layout`, `clarify`, `harden`.
+- **Code review:** 4/5 (4 SHOULD-FIX i NIT-y, wszystkie poprawione) → re-review 4,5/5.
+- **Poza zakresem:** frontend nie ma przełącznika `mobileAppEnabled` (należy do FE-202 ⬜); dopóki flaga nie zostanie ustawiona inną drogą, SUPER_ADMIN nie widzi sekcji. Tekst 422 z serwera jest po polsku i podaje surową nazwę pola; walidacja po stronie klienta sprawia, że praktycznie nie da się go zobaczyć.
+- **Przekazane dalej:** utracona aktualizacja po stronie backendu przy równoczesnych zapisach (FE-219 szereguje zapisy tylko w obrębie jednej strony) → BE-465 ⬜ (zatwierdzony przez właściciela 2026-12-29).
 
 **Testy:** Vitest (serwis tenanta, komponent: walidacja zakresu wszystkich trzech pól, 422, widoczność wg roli i flagi); `npm run lint`, `npm run format:check`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` BE-357 ✅, BE-358 ✅, BE-359 ✅; `Blokuje` brak; powiązane FE-202, DB-135 ✅.
+**Zależności:** `Zależy od` BE-357 ✅, BE-358 ✅, BE-359 ✅; `Blokuje` brak; powiązane FE-202, DB-135 ✅, BE-465 ⬜.
 
 ---
 

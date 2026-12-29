@@ -488,3 +488,7 @@ $shadow-dialog: var(--shadow-pop);
     transition-duration: 0.01ms !important;
   }
 }
+
+.tenant-edit-dialog__mobile {
+  padding: 0 1.5rem 1.25rem;
+}

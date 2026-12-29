@@ -3,6 +3,7 @@ import { ActivatedRouteSnapshot, provideRouter, Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { BreadcrumbService } from '../../core/services/breadcrumb.service';
 import { AiConfigComponent } from './pages/ai-config/ai-config.component';
+import { MobileAppPageComponent } from './pages/settings/mobile-app/mobile-app-page.component';
 import { VoicebotPageComponent } from './pages/settings/voicebot/voicebot-page.component';
 import { SUPERVISOR_ROUTES } from './supervisor.routes';
 
@@ -48,6 +49,16 @@ describe('SUPERVISOR_ROUTES ai-config group (FE-192)', () => {
     expect(router.url).toBe('/supervisor/settings/ai-config/voicebot');
     const component = await leaf().routeConfig?.loadComponent?.();
     expect(component).toBe(VoicebotPageComponent);
+  });
+
+  it('lets ADMIN, but not SUPERVISOR, reach the mobile app settings (FE-219)', async () => {
+    await router.navigateByUrl('/supervisor/settings/mobile-app');
+    expect(await leaf().routeConfig?.loadComponent?.()).toBe(MobileAppPageComponent);
+
+    role = 'SUPERVISOR';
+    await router.navigateByUrl('/forbidden');
+    await router.navigateByUrl('/supervisor/settings/mobile-app');
+    expect(router.url).toBe('/forbidden');
   });
 
   it('keeps the legacy ai-config URL resolving to the summaries page for ADMIN', async () => {

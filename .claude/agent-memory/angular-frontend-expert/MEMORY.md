@@ -101,3 +101,4 @@
 - [Checkbox revert on error + SKIP_ERROR_TOAST (2026-11-28)](./feedback_checkbox_revert_on_error.md) – native checkbox revert by hand, one toast per handled error
 - [pre-wrap: bind textContent](./feedback_prewrap_textcontent.md) – Prettier adds visible spaces around interpolation in pre-wrap elements
 - [Transloco eats literal braces](./feedback_transloco_braces.md) – keep {{x}} literals in TS constants, not in i18n JSON
+- [FE-219 mobile app settings](./project_fe219_mobile_app_settings.md) – ADMIN reads tenant via GET /tenants/{id}/config, not GET /tenants/{id}

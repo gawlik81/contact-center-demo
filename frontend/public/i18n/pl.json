@@ -227,6 +227,7 @@
     "settingsAiVoicebot": "Voicebot",
     "settingsDispositionSets": "Zestawy dyspozycji",
     "settingsPlugins": "Pluginy",
+    "settingsMobileApp": "Aplikacja mobilna",
     "settingsDataRetention": "Retencja danych",
     "retentionPendingBadge": "{{ count }} kategorii danych oczekuje na usunięcie",
     "toggleSidenav": "Przełącz nawigację boczną",
@@ -3630,5 +3631,51 @@
     "forbidden": "Brak uprawnień do zresetowania MFA tego użytkownika.",
     "notFound": "Nie znaleziono użytkownika. Odśwież listę.",
     "error": "Nie udało się zresetować MFA. Spróbuj ponownie."
+  },
+  "mobileApp": {
+    "title": "Aplikacja mobilna",
+    "intro": "Ustawienia rozmów na telefonach agentów. Każde ustawienie zapisuje się osobno.",
+    "disabled": "Aplikacja mobilna nie jest włączona dla tej organizacji. Może ją włączyć administrator platformy.",
+    "retry": "Spróbuj ponownie",
+    "unsaved": {
+      "message": "Ustawienia aplikacji mobilnej mają niezapisane zmiany. Zapisanie tenanta zamknie okno i je odrzuci.",
+      "confirm": "Zapisz tenanta i odrzuć",
+      "cancel": "Wróć do edycji"
+    },
+    "units": {
+      "s": "s",
+      "min": "min"
+    },
+    "duration": {
+      "minutes": "To {{ whole }} min",
+      "minutesRest": "To {{ whole }} min {{ rest }} s",
+      "hours": "To {{ whole }} h",
+      "hoursRest": "To {{ whole }} h {{ rest }} min"
+    },
+    "ring": {
+      "label": "Czas dzwonienia telefonu (sekundy)",
+      "hint": "Po tym czasie nieodebrane połączenie trafia do innego agenta. Od 10 do 60 s, domyślnie 30. Zmiana dotyczy nowych połączeń.",
+      "save": "Zapisz czas dzwonienia",
+      "saved": "Zapisano czas dzwonienia."
+    },
+    "silence": {
+      "label": "Limit ciszy aplikacji (minuty)",
+      "hint": "Aplikacja w tle albo telefon w kieszeni może nie wysyłać sygnału. Do upływu limitu agent pozostaje dostępny i dostaje połączenia na telefon. Potem agent bez otwartej aplikacji w przeglądarce przechodzi na „Offline” i przestaje dostawać połączenia. Od 15 do 1440 min (24 h), domyślnie 480 (8 h).",
+      "save": "Zapisz limit ciszy",
+      "saved": "Zapisano limit ciszy."
+    },
+    "afterContact": {
+      "label": "Czas pracy po rozmowie (sekundy)",
+      "hint": "Po tym czasie od końca rozmowy na telefonie agent sam wraca ze statusu „Po kontakcie” na „Dostępny”. Ręczna zmiana statusu anuluje automatyczny powrót, a dyspozycja rozmowy zostaje otwarta. Od 0 do 600 s, domyślnie 30. Wartość 0 oznacza powrót od razu.",
+      "save": "Zapisz czas pracy po rozmowie",
+      "saved": "Zapisano czas pracy po rozmowie.",
+      "immediately": "Agent jest od razu „Dostępny”"
+    },
+    "errors": {
+      "range": "Podaj liczbę całkowitą od {{ min }} do {{ max }}.",
+      "load": "Nie udało się wczytać ustawień aplikacji mobilnej.",
+      "save": "Nie udało się zapisać. Spróbuj ponownie.",
+      "rejected": "Serwer odrzucił tę wartość."
+    }
   }
 }

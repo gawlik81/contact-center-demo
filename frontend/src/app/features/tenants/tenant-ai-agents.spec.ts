@@ -76,6 +76,8 @@ describe('Tenant "AI agents" entitlement (FE-195)', () => {
       saved = vi.fn<() => void>();
       fixture.componentInstance.saved.subscribe(saved);
       fixture.detectChanges();
+      // The mobile-app section (FE-219) loads on its own; off here, so it renders nothing.
+      http.expectOne(`${url}/t1/config`).flush({ mobileAppEnabled: false });
       // The name has an async validator on a 500 ms timer; it is not under test here.
       fixture.componentInstance.nameCtrl.clearAsyncValidators();
       fixture.componentInstance.nameCtrl.updateValueAndValidity();

@@ -227,6 +227,7 @@
     "settingsAiVoicebot": "Voicebot",
     "settingsDispositionSets": "Dispositions-Sets",
     "settingsPlugins": "Plugins",
+    "settingsMobileApp": "Mobile App",
     "settingsDataRetention": "Datenaufbewahrung",
     "retentionPendingBadge": "{{ count }} Datenkategorien warten auf Löschung",
     "toggleSidenav": "Seitennavigation umschalten",
@@ -3630,5 +3631,51 @@
     "forbidden": "Keine Berechtigung, die MFA dieses Benutzers zurückzusetzen.",
     "notFound": "Benutzer nicht gefunden. Aktualisieren Sie die Liste.",
     "error": "MFA konnte nicht zurückgesetzt werden. Bitte versuchen Sie es erneut."
+  },
+  "mobileApp": {
+    "title": "Mobile App",
+    "intro": "Einstellungen für Anrufe auf den Telefonen der Agenten. Jede Einstellung wird einzeln gespeichert.",
+    "disabled": "Die mobile App ist für diese Organisation nicht aktiviert. Der Plattformadministrator kann sie aktivieren.",
+    "retry": "Erneut versuchen",
+    "unsaved": {
+      "message": "Die Einstellungen der mobilen App enthalten nicht gespeicherte Änderungen. Beim Speichern des Mandanten wird das Fenster geschlossen und sie werden verworfen.",
+      "confirm": "Mandant speichern und verwerfen",
+      "cancel": "Zurück zur Bearbeitung"
+    },
+    "units": {
+      "s": "s",
+      "min": "Min."
+    },
+    "duration": {
+      "minutes": "Das sind {{ whole }} Min.",
+      "minutesRest": "Das sind {{ whole }} Min. {{ rest }} s",
+      "hours": "Das sind {{ whole }} Std.",
+      "hoursRest": "Das sind {{ whole }} Std. {{ rest }} Min."
+    },
+    "ring": {
+      "label": "Klingeldauer am Telefon (Sekunden)",
+      "hint": "Danach geht ein nicht angenommener Anruf an einen anderen Agenten. 10 bis 60 s, Standard 30. Gilt für neue Anrufe.",
+      "save": "Klingeldauer speichern",
+      "saved": "Klingeldauer gespeichert."
+    },
+    "silence": {
+      "label": "Maximale Funkstille der App (Minuten)",
+      "hint": "Eine App im Hintergrund oder ein Telefon in der Tasche sendet unter Umständen keine Signale. Bis zum Ablauf der Grenze bleibt der Agent verfügbar und erhält Anrufe auf dem Telefon. Danach wechselt ein Agent ohne geöffnete Web-App auf „Offline“ und erhält keine Anrufe mehr. 15 bis 1440 Min. (24 Std.), Standard 480 (8 Std.).",
+      "save": "Funkstille-Grenze speichern",
+      "saved": "Funkstille-Grenze gespeichert."
+    },
+    "afterContact": {
+      "label": "Nachbearbeitungszeit (Sekunden)",
+      "hint": "So lange nach dem Ende eines Telefonats wechselt der Agent selbst von „Nachbearbeitungszeit“ zurück auf „Verfügbar“. Eine manuelle Statusänderung bricht die automatische Rückkehr ab, die Disposition des Anrufs bleibt offen. 0 bis 600 s, Standard 30. 0 bedeutet sofortige Rückkehr.",
+      "save": "Nachbearbeitungszeit speichern",
+      "saved": "Nachbearbeitungszeit gespeichert.",
+      "immediately": "Der Agent ist sofort „Verfügbar“"
+    },
+    "errors": {
+      "range": "Geben Sie eine ganze Zahl von {{ min }} bis {{ max }} ein.",
+      "load": "Die Einstellungen der mobilen App konnten nicht geladen werden.",
+      "save": "Speichern fehlgeschlagen. Versuchen Sie es erneut.",
+      "rejected": "Der Server hat diesen Wert abgelehnt."
+    }
   }
 }

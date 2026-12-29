@@ -277,6 +277,9 @@
           }
         </div>
       </form>
+
+      <!-- Outside the form above: each mobile setting is its own form with its own save -->
+      <app-mobile-app-settings class="tenant-edit-dialog__mobile" [tenantId]="tenant().id" [locked]="submitting()" />
     </div>
 
     <div class="tenant-edit-dialog__footer">
@@ -299,6 +302,17 @@
     </div>
   </div>
 </dialog>
+
+@if (confirmingMobileDiscard()) {
+  <app-confirm-dialog
+    [message]="'mobileApp.unsaved.message' | transloco"
+    [confirmLabel]="'mobileApp.unsaved.confirm' | transloco"
+    [cancelLabel]="'mobileApp.unsaved.cancel' | transloco"
+    [danger]="true"
+    (confirmed)="onMobileDiscardConfirmed()"
+    (cancelled)="confirmingMobileDiscard.set(false)"
+  />
+}
 
 @if (confirmingAiDisable()) {
   <app-confirm-dialog

@@ -58,13 +58,13 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 13 | 0 | 4 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28) | 0 | 0 | 6 | 0 | 6 | ⬜ Nie rozpoczęty |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅ 2026-12-29) | 1 | 0 | 5 | 0 | 6 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜) | 1 | 0 | 7 | 0 | 8 | 🔧 W toku |
-| Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27) | 1 | 0 | 2 | 0 | 3 | 🔧 W toku |
+| Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29) | 1 | 0 | 3 | 0 | 4 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **185** | **1** | **38** | **1** | **225** |
+| **Razem** | | **186** | **1** | **38** | **1** | **226** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -162,7 +162,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 **EPIC-36 – Mobilna aplikacja agenta (nowe z BE-357)**
 
-- FE-218 – Powód przerwy po nieodebranym połączeniu na telefonie (agent i supervisor) (Should Have, S; zależy od BE-357 ✅) — ⬜ (założony 2026-12-28)
+- FE-218 – Powód przerwy po nieodebranym połączeniu na telefonie (agent i supervisor) (Should Have, S; zależy od BE-357 ✅) — ✅ (Zrobione 2026-12-29)
 - FE-219 – Panel administratora: ustawienia aplikacji mobilnej — czas dzwonienia i limit ciszy (Should Have, S; zależy od BE-357 ✅, BE-358 ✅) — ⬜ (założony 2026-12-28; rozszerzony 2026-12-28)
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
@@ -187,6 +187,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-209 – Logowanie web: obsługa 429 z `tenants-by-email` przy wyborze organizacji (Should Have, S) — ✅ (Zrobione 2026-12-25; zależy od BE-414 ✅)
 - FE-212 – Logowanie web: czytelny komunikat po zbyt wielu próbach hasła (429) (Should Have, XS) — ⬜ (założony 2026-12-27)
 - FE-213 – Reset hasła: nieprawdziwy tekst o sesji i zły komunikat błędu (Should Have, XS) — ⬜ (założony 2026-12-27)
+- FE-222 – Twarde przeładowanie strony przenosi na /forbidden (wyścig roleGuard z cichym odświeżeniem sesji) (Must Have, S) — ⬜ (założony 2026-12-29)
 
 **Bez epiku – RODO w panelu supervisora**
 
@@ -8771,7 +8772,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety FE web)
 
-**Ukończone 0/6** (nowy FE-208 ze spike'u W0, 2026-12-22; nowe FE-218, FE-219, 2026-12-28, z BE-357) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅; potem FE-204 ✅, FE-205 ✅) są w sekcji „Bez epiku”.
+**Ukończone 1/6** (FE-218 ✅ 2026-12-29; nowy FE-208 ze spike'u W0, 2026-12-22; nowe FE-218, FE-219, 2026-12-28, z BE-357) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅; potem FE-204 ✅, FE-205 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Tickety FE web bez zmian zakresu (FE-202: status poświadczeń push dotyczy tylko FCM).
 
@@ -8895,8 +8896,8 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-357 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-28, z BE-357)
-**Blokuje:** brak; powiązane: MOB-011 (aplikacja mobilna pokazuje powód osobno), FE-208 ⬜ (powód `UNREACHABLE` z BE-400), BE-357 ✅
+**Status:** ✅ Zrobione (2026-12-29; założony 2026-12-28, z BE-357; gałąź `feature/epic36-break-reason-ui`)
+**Blokuje:** brak; powiązane: MOB-011 (aplikacja mobilna pokazuje powód osobno), FE-208 ⬜ (powód `UNREACHABLE` z BE-400), BE-357 ✅, FE-222 ⬜ (znalezione w review)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `clarify` dla tekstów, `harden` dla brzegowych stanów)
@@ -8904,11 +8905,24 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Opis:** Po nieodebranym albo odrzuconym połączeniu na telefonie agent przechodzi na `BREAK` z powodem `NO_ANSWER` (dzwoniło, nikt nie odebrał; także przy „Nie przeszkadzać”), `REJECTED` (odrzucił na telefonie) lub `UNREACHABLE` (brak odpowiedzi bez dzwonienia: wymuszone zatrzymanie, brak sieci, brak zarejestrowanego urządzenia). Pokazać powód czytelnym polskim tekstem we wskaźniku statusu agenta i na liście agentów supervisora. Źródła: `UserResponse.statusReason` (REST) i pole `payload.statusReason` zdarzenia WS `AGENT_STATUS_CHANGED` (pole jest pomijane, gdy powodu nie ma). Powód znika przy następnej zmianie statusu. Backend ujawnia go tylko samemu agentowi, ADMIN i SUPERVISOR.
 
 **Kryteria akceptacji:**
-- [ ] Agent na `BREAK` z powodem widzi we wskaźniku statusu czytelny komunikat dla `NO_ANSWER`, `REJECTED` i `UNREACHABLE` (po polsku; `pl`, `en`, `de`, `uk`)
-- [ ] Supervisor widzi ten sam powód przy agencie na liście agentów, na żywo (zdarzenie WS), bez przeładowania
-- [ ] Powód znika po zmianie statusu (zdarzenie bez `statusReason`) i po przeładowaniu strony nie wraca, jeśli backend go nie zwraca
-- [ ] Brak powodu (pole pominięte) i nieznana wartość powodu: bez błędu, bez pustej etykiety; bez zmian dla ręcznego `BREAK` i agentów `WEB`
-- [ ] Dostępność: tekst powodu dostępny dla czytników ekranu, nie tylko kolorem
+- [x] Agent na `BREAK` z powodem widzi we wskaźniku statusu czytelny komunikat dla `NO_ANSWER`, `REJECTED` i `UNREACHABLE` (po polsku; `pl`, `en`, `de`, `uk`)
+- [x] Supervisor widzi ten sam powód przy agencie na liście agentów, na żywo (zdarzenie WS), bez przeładowania
+- [x] Powód znika po zmianie statusu (zdarzenie bez `statusReason`) i po przeładowaniu strony nie wraca, jeśli backend go nie zwraca
+- [x] Brak powodu (pole pominięte) i nieznana wartość powodu: bez błędu, bez pustej etykiety; bez zmian dla ręcznego `BREAK` i agentów `WEB`
+- [x] Dostępność: tekst powodu dostępny dla czytników ekranu, nie tylko kolorem
+
+**Wynik (2026-12-29, gałąź `feature/epic36-break-reason-ui`):**
+- **Model:** nowy `core/models/agent-status-reason.ts` z `toStatusReason` i `statusReasonLabelKey`. Etykieta pojawia się tylko dla `BREAK` ze znaną wartością `NO_ANSWER`, `REJECTED` lub `UNREACHABLE`.
+- **Serwis:** `AgentStatusService` ma sygnał `statusReason`, wypełniany z `/users/me` i z WS. Czyszczą go: dane bez powodu, własna zmiana statusu przez agenta i `stopStatus`. Starsza odpowiedź `/users/me` nie nadpisuje nowszej wartości.
+- **Przełącznik statusu:** tekst obok pigułki (maks. 11rem, poniżej `bp.down(lg)` maks. 7rem, 2 linie, zawijanie zamiast ucinania); `role="status"` pozostaje w DOM, z `aria-describedby`.
+- **Lista użytkowników supervisora** (`/supervisor/users`): powód pod plakietką statusu, na żywo z WS.
+- **Poprawka dodatkowa:** lista użytkowników nie otwierała WebSocketu i żyła tylko z odpytywania co 30 s. Teraz sama się łączy, rozłącza przy niszczeniu komponentu i po każdym (ponownym) połączeniu dociąga dane po cichu przez `onConnect` (`initSilentRefresh`).
+- **i18n:** `agent.status.reason.*` w pl, en, de i uk. Teksty polskie: „Nieodebrane połączenie na telefonie”, „Odrzucone połączenie na telefonie”, „Telefon nieosiągalny podczas połączenia”.
+- **Układ:** zmierzony w headless Chrome przy 1366, 1024, 900 i 768 px w de i uk; bez przepełnień.
+- **Testy i kontrole:** Vitest 2252 testy w 147 plikach; nowe `agent-status.service.reason.spec.ts` (dane z golden fixtures backendu) i `user-list.status-reason.spec.ts`, rozszerzony spec przełącznika; lint 0 błędów, `format:check` czysty, build OK. `impeccable`: `clarify` + `harden`.
+- **Code review:** 4/5 (2 SHOULD-FIX i NIT-y, wszystkie poprawione) → re-review 4,5/5.
+- **Znalezione w review:** twarde przeładowanie strony przenosi na `/forbidden` (błąd starszy niż ten ticket) → FE-222 ⬜ (zatwierdzony przez właściciela 2026-12-29).
+- **Poza zakresem:** tabela na dashboardzie supervisora nie pokazuje powodu, bo `SUPERVISOR_METRICS` nie ma takiego pola; właściciel zdecydował 2026-12-29, że na razie nie zakładamy ticketu. Jeśli BE-443 zacznie ustawiać `REJECTED` agentom webowym, sformułowanie „na telefonie” trzeba zrewidować.
 
 **Testy:** Vitest (serwis statusu, golden fixture zdarzenia z `statusReason` i bez, komponenty wskaźnika i listy); `npm run lint`, `npm run format:check`, `npm run build`.
 
@@ -9802,6 +9816,36 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` FE-210 ✅; `Blokuje` brak (powiązane MOB-011).
+
+---
+
+### FE-222 – Twarde przeładowanie strony przenosi na /forbidden (wyścig roleGuard z cichym odświeżeniem sesji)
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-29, z review FE-218; zatwierdzony przez właściciela 2026-12-29)
+**Blokuje:** brak; powiązane: testy demo w przeglądarce, FE-218 ✅
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
+
+**Opis:** `app.routes.ts` używa `canActivate: [authGuard, roleGuard]`, a Angular uruchamia te strażniki równolegle. Przy twardym przeładowaniu (F5 lub wpisany adres) `currentRole()` jest jeszcze `null`, gdy trwa ciche odświeżenie tokenu. `roleGuard` zwraca więc `/forbidden`, a ten wynik zostaje zastosowany, gdy `authGuard` zwróci `true`. Potwierdzone na podstawie kodu strażników i źródeł routera Angular podczas review FE-218; `/forbidden` przy twardej nawigacji odnotowują też notatki z testów demo w przeglądarce.
+
+**Kierunek naprawy:** jeden sekwencyjny strażnik (najpierw odświeżenie, potem sprawdzenie roli) albo `roleGuard` czekający na zakończenie odświeżenia.
+
+**Kryteria akceptacji:**
+- [ ] Twarde przeładowanie na trasach agenta, supervisora i administratora zostawia użytkownika na tej trasie
+- [ ] Użytkownik bez wymaganej roli nadal trafia na `/forbidden`
+- [ ] Wygasła sesja nadal prowadzi do logowania
+- [ ] Test Vitest obejmuje opóźnione odświeżenie tokenu
+- [ ] Brak regresji przy zwykłej nawigacji
+
+**Testy:** Vitest (strażniki tras); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
 
 ---
 

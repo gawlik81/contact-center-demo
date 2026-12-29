@@ -342,7 +342,7 @@ Nowe po spike'u W0 (2026-12-22): W2 BE-399 (po BE-356, BE-358) i BE-400 (po BE-3
     MOB-024 prywatność ekranu blokady (po MOB-004) ─► MOB-011; MOB-023 gotowość: DND/pełny ekran/bateria (po MOB-007, MOB-010) ─► MOB-027 wskazówka o głośności dzwonka (po MOB-023) ─► MOB-014;
     MOB-025 utrata sieci w rozmowie (po MOB-012, MOB-007, BE-399); MOB-023 i MOB-025 ─► MOB-014
 
-Nowe po BE-359 (2026-12-28): BE-359 ✅ + DB-135 ✅ (V176) ─► BE-360 (zależność spełniona); FE-219 rozszerzony o czas pracy po rozmowie; MOB-011 obsługuje ekran po rozmowie i zdarzenia statusu;
+Nowe po BE-359 (2026-12-28): BE-359 ✅ + DB-135 ✅ (V176) ─► BE-360 (zależność spełniona); FE-219 ✅ 2026-12-29 (rozszerzony o czas pracy po rozmowie); MOB-011 obsługuje ekran po rozmowie i zdarzenia statusu;
 
 Nowe po BE-358 (2026-12-28): BE-358 ✅ + DB-134 ✅ (V175) ─► MOB-029 ✅ (heartbeat z aplikacji, W4, 2026-12-28) ─► MOB-011; BE-365 i BE-399 po BE-358 ✅;
 

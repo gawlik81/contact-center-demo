@@ -5192,7 +5192,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
-**Zależności po realizacji:** `Zależy od` DB-125 ✅; `Blokuje` BE-358 (jego zależność DB-134 ✅ spełniona); powiązane FE-219 ⬜ (ustawienie w panelu).
+**Zależności po realizacji:** `Zależy od` DB-125 ✅; `Blokuje` BE-358 (jego zależność DB-134 ✅ spełniona); powiązane FE-219 ✅ (ustawienie w panelu).
 
 ---
 
@@ -5219,7 +5219,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
-**Zależności po realizacji:** `Zależy od` brak; `Blokuje` BE-359 (jego zależność DB-135 ✅ spełniona); powiązane FE-219 ⬜ (ustawienie w panelu).
+**Zależności po realizacji:** `Zależy od` brak; `Blokuje` BE-359 (jego zależność DB-135 ✅ spełniona); powiązane FE-219 ✅ (ustawienie w panelu).
 
 ---
 

@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406, BE-414 ✅; BE-355 ✅ 2026-12-27; BE-356 ✅ 2026-12-27; BE-357 ✅ i BE-416 ✅ 2026-12-28; BE-358 ✅ 2026-12-28; BE-359 ✅ 2026-12-28; nowe ⬜ BE-405, BE-408…BE-413, BE-433) | 21 | 0 | 19 | 0 | 40 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406, BE-414 ✅; BE-355 ✅ 2026-12-27; BE-356 ✅ 2026-12-27; BE-357 ✅ i BE-416 ✅ 2026-12-28; BE-358 ✅ 2026-12-28; BE-359 ✅ 2026-12-28; nowe ⬜ BE-405, BE-408…BE-413, BE-433; nowy ⬜ BE-465 2026-12-29) | 21 | 0 | 20 | 0 | 41 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28) | 18 | 0 | 56 | 0 | 74 | — |
-| **RAZEM** | | **325** | **2** | **138** | **3** | **468** | |
+| **RAZEM** | | **325** | **2** | **139** | **3** | **469** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14446,7 +14446,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 21/40** (BE-359 ✅ 2026-12-28 (serwerowe `BUSY`/`AFTER_CONTACT` dla agenta mobilnego po rozmowie na telefonie i automatyczny powrót na `AVAILABLE` po czasie per tenant, domyślnie 30 s, zakres 0–600 s; `PATCH /api/tenants/{id}/mobile-after-contact-seconds`; nowy DB-135 ✅ V176); BE-358 ✅ 2026-12-28 (obecność agenta mobilnego bez WebSocketu: limit milczenia per tenant, domyślnie 8 h, zakres 15 min – 24 h; heartbeat `POST /api/agent/me/mobile-devices/{installationId}/heartbeat`; sweeper z limitem i ponownym odczytem; `AgentChannelEligibility` w routingu: głos tylko do osiągalnego urządzenia, EMAIL/SOCIAL nie dla `MOBILE`; `PATCH /api/tenants/{id}/mobile-presence-max-silence`; migracja V175 = DB-134 ✅; CR 4/5 → re-review 4,5/5; nowy ⬜ MOB-029; FE-219 rozszerzone); BE-357 ✅ 2026-12-28 (ring-first: brak odpowiedzi i odrzucenie — kontakt wraca do `QUEUED`, agent `BREAK` z powodem w `app_user.status_reason`, wykluczenie agenta, czas dzwonienia per tenant 10–60 s, rekoncyliacja nogi; migracja V174 = DB-133 ✅; CR 3,5/5 → re-review 4/5; nowe ⬜ FE-218, FE-219; BE-433 nadal osobno); BE-416 ✅ 2026-12-28 (przerwanie połączenia kampanii bez celu dzwonienia nie zużywa próby kontaktu); BE-356 ✅ 2026-12-27 (ring-first: noga agenta mobilnego przy przydziale, etykieta wg Q-4, 409 `ANSWER_ON_MOBILE` i `TRANSFER_TO_MOBILE_UNSUPPORTED`; CR 3,5/5 → re-review 4/5; nowy BE-433 ⬜ — ring-first dla dialera i oddzwonień; przed włączeniem aplikacji mobilnej dla tenantów produkcyjnych wymagane jest BE-433; BE-357 ✅ zdjął pętlę dzwonienia); BE-355 ✅ 2026-12-27 (`AgentVoiceAddressResolver`: jedno miejsce budowania i parsowania identity głosowej; MOBILE bez żywego urządzenia = „brak celu dzwonienia”, 409 `NO_DIAL_TARGET`; CR 3,5/5 → re-review 4/5; nowy BE-416 ⬜ — rekord kampanii po przerwaniu połączenia bez celu; powiązane FE-210 ⬜); BE-414 ✅ 2026-12-25 (własny limit żądań publicznego `tenants-by-email`: nginx 5 r/s burst 10 z 429 tylko tam oraz limiter backendowy `TenantLookupRateLimiter` 200/IP i 10/e-mail na 15 min; pozostałości FE-209, BE-415); BE-406 ✅ 2026-12-25 (okno tolerancji 60 s przy rotacji refresh tokenu po zgubionej odpowiedzi, migracja V173, metryka `auth.refresh.grace.hit`); BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010, ✅ 2026-12-25); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 21/41** (nowy ⬜ BE-465 2026-12-29, z review FE-219; BE-359 ✅ 2026-12-28 (serwerowe `BUSY`/`AFTER_CONTACT` dla agenta mobilnego po rozmowie na telefonie i automatyczny powrót na `AVAILABLE` po czasie per tenant, domyślnie 30 s, zakres 0–600 s; `PATCH /api/tenants/{id}/mobile-after-contact-seconds`; nowy DB-135 ✅ V176); BE-358 ✅ 2026-12-28 (obecność agenta mobilnego bez WebSocketu: limit milczenia per tenant, domyślnie 8 h, zakres 15 min – 24 h; heartbeat `POST /api/agent/me/mobile-devices/{installationId}/heartbeat`; sweeper z limitem i ponownym odczytem; `AgentChannelEligibility` w routingu: głos tylko do osiągalnego urządzenia, EMAIL/SOCIAL nie dla `MOBILE`; `PATCH /api/tenants/{id}/mobile-presence-max-silence`; migracja V175 = DB-134 ✅; CR 4/5 → re-review 4,5/5; nowy ⬜ MOB-029; FE-219 rozszerzone); BE-357 ✅ 2026-12-28 (ring-first: brak odpowiedzi i odrzucenie — kontakt wraca do `QUEUED`, agent `BREAK` z powodem w `app_user.status_reason`, wykluczenie agenta, czas dzwonienia per tenant 10–60 s, rekoncyliacja nogi; migracja V174 = DB-133 ✅; CR 3,5/5 → re-review 4/5; nowe ⬜ FE-218, FE-219; BE-433 nadal osobno); BE-416 ✅ 2026-12-28 (przerwanie połączenia kampanii bez celu dzwonienia nie zużywa próby kontaktu); BE-356 ✅ 2026-12-27 (ring-first: noga agenta mobilnego przy przydziale, etykieta wg Q-4, 409 `ANSWER_ON_MOBILE` i `TRANSFER_TO_MOBILE_UNSUPPORTED`; CR 3,5/5 → re-review 4/5; nowy BE-433 ⬜ — ring-first dla dialera i oddzwonień; przed włączeniem aplikacji mobilnej dla tenantów produkcyjnych wymagane jest BE-433; BE-357 ✅ zdjął pętlę dzwonienia); BE-355 ✅ 2026-12-27 (`AgentVoiceAddressResolver`: jedno miejsce budowania i parsowania identity głosowej; MOBILE bez żywego urządzenia = „brak celu dzwonienia”, 409 `NO_DIAL_TARGET`; CR 3,5/5 → re-review 4/5; nowy BE-416 ⬜ — rekord kampanii po przerwaniu połączenia bez celu; powiązane FE-210 ⬜); BE-414 ✅ 2026-12-25 (własny limit żądań publicznego `tenants-by-email`: nginx 5 r/s burst 10 z 429 tylko tam oraz limiter backendowy `TenantLookupRateLimiter` 200/IP i 10/e-mail na 15 min; pozostałości FE-209, BE-415); BE-406 ✅ 2026-12-25 (okno tolerancji 60 s przy rotacji refresh tokenu po zgubionej odpowiedzi, migracja V173, metryka `auth.refresh.grace.hit`); BE-407 ✅ 2026-12-25 (kody 403 rejestracji urządzenia i `mobileAppEnabled` w `tenants-by-email`; nowy BE-414 — własny limit żądań publicznego `tenants-by-email`, przed MOB-010, ✅ 2026-12-25); nowe ⬜ BE-408…BE-413 z MOB-008 ✅ 2026-12-25, wszystkie przed MOB-013: BE-408 zredukowany DTO listy klientów dla AGENT, BE-409 escapowanie `%`/`_` w `search_customers`, BE-410 stabilne sortowanie historii kontaktów, BE-411 i BE-412 [DECYZJA PRODUKTOWA], BE-413 e-maile klientów bez rozróżniania wielkości liter; nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -14834,7 +14834,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-356 ✅
 **Status:** ✅ Zrobione (2026-12-28; założony 2026-12-12; gałąź `feature/epic36-ring-no-answer`, razem z BE-416 i DB-133; CR 3,5/5 → poprawki → re-review 4/5 bez must-fix, ostatnie uwagi „should” (S1, S2, N1, N2, test routingu na Redisie) poprawione, `CR-BACKEND.md`)
-**Blokuje:** BE-362, BE-433, MOB-011, BE-372, BE-400; powiązane: BE-416 ✅ (ta sama logika braku odbioru i odrzucenia po stronie kampanii; zrealizowane razem), DB-133 ✅, FE-218 ✅, FE-219 ⬜
+**Blokuje:** BE-362, BE-433, MOB-011, BE-372, BE-400; powiązane: BE-416 ✅ (ta sama logika braku odbioru i odrzucenia po stronie kampanii; zrealizowane razem), DB-133 ✅, FE-218 ✅, FE-219 ✅
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14878,9 +14878,9 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - **Metryki bez danych osobowych:** `ringfirst.time_to_ringing`, `ringfirst.legs.unanswered` (tagi: wynik, czy dzwoniło), `ringfirst.reconcile`, `ringfirst.callback.failed`, `routing.exclusion.write_failed`. Callback z błędem 5xx: log [ALARM] + licznik, odpowiedź nadal 500.
 - **Znane, zaakceptowane kompromisy:** (1) gdy jedyny dostępny agent jest wykluczony, kontakt czeka; po 5 min, jeśli agent wróci z `BREAK`, może znów trafić na ten telefon; (2) po wyczerpaniu prób rekoncyliacji (dostawca nieosiągalny) monitor resetuje kontakt ogólnie, czego routing PHONE nie respektuje, więc kontakt może wrócić do tego samego agenta; (3) brak cache dla odczytu czasu dzwonienia tenanta; (4) opcjonalny CHECK (`status_reason` tylko przy `BREAK`) nie dodany; (5) zapis tego samego statusu (np. `BREAK`→`BREAK` z aktywatora planowanej przerwy) zachowuje stary powód.
 - **Testy:** celowane 39 klas / 784 testy zielone; migracja: `Be357RingNoAnswerMigrationTest`. Pełny `mvn verify`: BUILD SUCCESS (7069 testów, 0 błędów, 2 pominięte; 2026-12-28; pierwszy przebieg wykrył 2 natywne zapytania listy tenantów bez nowej kolumny — naprawione, test `nativeListQueriesHydrateMobileRingTimeout`)
-- **Przekazane dalej:** MOB-011 (test na telefonie: brak odbioru → `BREAK` z powodem; DND, wymuszone zatrzymanie, brak sieci; odrzucenie), FE-218 ⬜ (powód przerwy w UI agenta i supervisora), FE-219 ⬜ (ustawienie czasu dzwonienia w panelu), BE-433 ⬜ (dialer i oddzwonienia, nadal osobno).
+- **Przekazane dalej:** MOB-011 (test na telefonie: brak odbioru → `BREAK` z powodem; DND, wymuszone zatrzymanie, brak sieci; odrzucenie), FE-218 ⬜ (powód przerwy w UI agenta i supervisora), FE-219 ✅ (ustawienie czasu dzwonienia w panelu), BE-433 ⬜ (dialer i oddzwonienia, nadal osobno).
 
-**Zależności po realizacji:** `Zależy od` BE-356 ✅; `Blokuje` BE-362, BE-433, MOB-011, BE-372, BE-400 (ich zależność BE-357 ✅ spełniona); powiązane BE-416 ✅, DB-133 ✅, FE-218 ✅, FE-219 ⬜.
+**Zależności po realizacji:** `Zależy od` BE-356 ✅; `Blokuje` BE-362, BE-433, MOB-011, BE-372, BE-400 (ich zależność BE-357 ✅ spełniona); powiązane BE-416 ✅, DB-133 ✅, FE-218 ✅, FE-219 ✅.
 
 
 ---
@@ -14892,7 +14892,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23), BE-352 ✅ (2026-12-24; wymaganie O1)
 **Status:** ✅ Zrobione (2026-12-28; założony 2026-12-12; gałąź `feature/epic36-mobile-presence`, razem z DB-134; CR 4/5 → poprawki → re-review 4,5/5 bez must-fix, wszystkie uwagi „should” poprawione, `CR-BACKEND.md`; pełny `mvn verify`: BUILD SUCCESS (7156 testów, 0 błędów, 2 pominięte; 2026-12-28))
-**Blokuje:** MOB-007, BE-365, BE-399, MOB-011, MOB-029 ✅; powiązane: BE-359 ✅ (`BUSY`/`AFTER_CONTACT` dla telefonu), DB-134 ✅, FE-219 ⬜
+**Blokuje:** MOB-007, BE-365, BE-399, MOB-011, MOB-029 ✅; powiązane: BE-359 ✅ (`BUSY`/`AFTER_CONTACT` dla telefonu), DB-134 ✅, FE-219 ✅
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14943,7 +14943,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - **Znana luka, przekazana dalej:** `onDirectAgentAssignment`, lista celów transferu i wybór agenta przez dialer nie stosują jeszcze `AgentChannelEligibility` ani kryterium „osiągalny” (javadoc w kodzie odsyła do BE-433 / BE-360). Przekazane do BE-433, BE-360 i BE-362 (zob. ich dopiski).
 - **Przekazane dalej:** MOB-029 ✅ 2026-12-28 (heartbeat z aplikacji przy powrocie na pierwszy plan; bez tego aplikacja w tle odpada po limicie), MOB-011 (test na telefonie: brak `OFFLINE` przed limitem, `OFFLINE` po limicie), FE-219 (ustawienie limitu), BE-359 (`BUSY`/`AFTER_CONTACT` dla telefonu), BE-433 / BE-360 / BE-362 (kwalifikacja agenta poza routingiem kolejki).
 
-**Zależności po realizacji:** `Zależy od` BE-350 ✅, BE-353 ✅, BE-352 ✅; `Blokuje` MOB-007 (zależność ✅ spełniona), BE-365, BE-399, MOB-011, MOB-029; powiązane BE-359 ✅, DB-134 ✅, FE-219 ⬜.
+**Zależności po realizacji:** `Zależy od` BE-350 ✅, BE-353 ✅, BE-352 ✅; `Blokuje` MOB-007 (zależność ✅ spełniona), BE-365, BE-399, MOB-011, MOB-029; powiązane BE-359 ✅, DB-134 ✅, FE-219 ✅.
 
 ---
 
@@ -14954,7 +14954,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** S
 **Zależy od:** BE-356 ✅, DB-135 ✅ (2026-12-28)
 **Status:** ✅ Zrobione (2026-12-28; założony 2026-12-12; gałąź `feature/epic36-mobile-acw`, razem z DB-135; CR 4/5 → poprawki → re-review 4/5, wszystkie uwagi „should” i drobne poprawione, `CR-BACKEND.md`; pełny `mvn verify`: BUILD SUCCESS (7246 testów; 2026-12-28))
-**Blokuje:** BE-360; powiązane: DB-135 ✅, FE-219 ⬜ (ustawienie czasu pracy po rozmowie), MOB-011 ⬜, BE-433 ⬜
+**Blokuje:** BE-360; powiązane: DB-135 ✅, FE-219 ✅ (ustawienie czasu pracy po rozmowie), MOB-011 ⬜, BE-433 ⬜
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14990,7 +14990,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - **Znane ograniczenia:** (1) gdy wpis w Redis zaginie, agent zostaje w `AFTER_CONTACT` do ręcznej zmiany statusu (jak dotychczas); (2) gdy zaginie callback `completed`, agent zostaje `BUSY` (reguła sieroty BE-210 i BE-358); (3) połączenia ręczne i oddzwonienia `MOBILE` nie dostają serwerowego `BUSY`/`AFTER_CONTACT` do czasu BE-360 / BE-433 (ring-first dla nich).
 - **Przekazane dalej:** BE-360 i BE-433 (po objęciu ring-first połączeń ręcznych, oddzwonień i dialera ich `AgentLegEndedEvent` trafia do listenera z BE-359, a znacznik nogi telefonu w dialerze można usunąć), FE-219 (ustawienie czasu pracy po rozmowie), MOB-011 (ekran „Po rozmowie” i zdarzenia statusu).
 
-**Zależności po realizacji:** `Zależy od` BE-356 ✅, DB-135 ✅; `Blokuje` BE-360 (zależność BE-359 ✅ spełniona); powiązane DB-135 ✅, FE-219 ⬜, MOB-011 ⬜, BE-433 ⬜.
+**Zależności po realizacji:** `Zależy od` BE-356 ✅, DB-135 ✅; `Blokuje` BE-360 (zależność BE-359 ✅ spełniona); powiązane DB-135 ✅, FE-219 ✅, MOB-011 ⬜, BE-433 ⬜.
 
 ---
 
@@ -19687,3 +19687,32 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-465 – Tenant: utracona aktualizacja przy równoczesnych zapisach ustawień (brak `@Version`/`@DynamicUpdate`)
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-29, z review FE-219; zatwierdzony przez właściciela 2026-12-29)
+**Blokuje:** brak; powiązane: FE-219 ✅, BE-357 ✅, BE-358 ✅, BE-359 ✅
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Agent:** `backend-dev-expert`
+
+**Opis:** Encja `Tenant` nie ma ani `@Version`, ani `@DynamicUpdate`. Każdy PATCH ustawień w `TenantServiceImpl` (`updateMobileRingTimeout`, `updateMobilePresenceMaxSilence`, `updateMobileAfterContactSeconds`, ogólna aktualizacja tenanta, flagi takie jak `mobileAppEnabled` i `aiAgentsEnabled`) wczytuje encję, ustawia jedno pole i zapisuje ją, a Hibernate zapisuje cały wiersz. Dwa równoczesne zapisy (dwóch administratorów, dwie karty albo aktualizacja tenanta z modalu nakładająca się na ustawienie mobilne) mogą więc cofnąć sobie nawzajem wartość. FE-219 szereguje zapisy tylko w obrębie jednej strony.
+
+**Do zrobienia:** wybrać jedno rozwiązanie i uzasadnić wybór: `@DynamicUpdate` na `Tenant` (zapisywane tylko zmienione kolumny), `@Version` z 409 przy konflikcie albo zapytania UPDATE na poziomie pól. Uwzględnić natywne zapytania listy tenantów w `TenantRepository` oraz `TenantAiAgentsEnabledIntegrationTest`.
+
+**Kryteria akceptacji:**
+- [ ] Test współbieżny: dwa PATCH-e różnych ustawień tego samego tenanta są oba utrwalone
+- [ ] Brak regresji w testach tenanta
+- [ ] Przy wyborze `@Version`: migracja oraz obsługa 409 we frontendzie (powiązany ticket FE)
+- [ ] Wybrane rozwiązanie uzasadnione w notatce wykonania
+
+**Testy:** integracyjny współbieżny na prawdziwej bazie; istniejące testy tenanta.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane FE-219 ✅, BE-357 ✅, BE-358 ✅, BE-359 ✅.

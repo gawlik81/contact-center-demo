@@ -10,11 +10,15 @@ import {
   switchMap,
   Subscription,
   firstValueFrom,
-  EMPTY,
 } from 'rxjs';
 import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
 import { Device, Call as TwilioCall } from '@twilio/voice-sdk';
-import { CallSession, TransferAgentItem, TransferQueueItem } from '../models/call-session.model';
+import {
+  CallSession,
+  TransferAgentItem,
+  TransferQueueItem,
+  TransferTargetType,
+} from '../models/call-session.model';
 import { CallIncomingPayload, ContactAssignedPayload } from '../models/ws-event.model';
 import { environment } from '../../../../environments/environment';
 
@@ -22,6 +26,16 @@ import { environment } from '../../../../environments/environment';
 export type TwilioDeviceErrorKey =
   | 'agent.softphone.errors.tokenFetch'
   | 'agent.softphone.errors.device';
+
+export interface TransferFailure {
+  targetType: TransferTargetType;
+  error: HttpErrorResponse;
+}
+
+type TransferTarget =
+  | { targetType: 'PHONE'; phoneNumber: string }
+  | { targetType: 'AGENT'; agentId: string }
+  | { targetType: 'QUEUE'; queueId: string };
 
 interface VoiceTokenResponse {
   token: string;
@@ -55,6 +69,13 @@ export class SoftphoneService implements OnDestroy {
   markConsultAnswered(): void {
     this.consultAnswered$.next();
   }
+
+  private readonly transferFailedSubject = new Subject<TransferFailure>();
+  /**
+   * A transfer request failed. The call is already back to ACTIVE (unless it ended meanwhile);
+   * CallLifecycleService tells the agent why, so these requests skip the global error toast.
+   */
+  readonly transferFailed$ = this.transferFailedSubject.asObservable();
 
   // ── Twilio Voice SDK state ─────────────────────────────────────────────────
   private twilioDevice: Device | null = null;
@@ -93,6 +114,9 @@ export class SoftphoneService implements OnDestroy {
    * is initiated. Required to call the bridge endpoint when the agent completes the transfer.
    */
   private secondLegCallId: string | null = null;
+
+  /** Sequence number of the latest transfer request; older responses are stale. */
+  private transferAttempt = 0;
 
   // ── Twilio Device lifecycle ────────────────────────────────────────────────
 
@@ -676,28 +700,13 @@ export class SoftphoneService implements OnDestroy {
       onSettled?.();
       return;
     }
-    this.stopDurationTimer();
-    this.session.set({ ...s, state: 'TRANSFERRING', transferTarget: target });
-    this.http
-      .post(`${environment.apiUrl}/telephony/calls/${encodeURIComponent(s.contactId)}/transfer`, {
-        transferType: 'BLIND',
-        targetType: 'PHONE',
-        phoneNumber: target,
-      })
-      .pipe(catchError(() => of(null)))
-      .subscribe(() => {
-        onSettled?.();
-        this.transferTimeout = setTimeout(() => {
-          const current = this.session();
-          if (current) {
-            this.session.set({ ...current, state: 'ENDED' });
-          }
-          this.cleanupTimeout = setTimeout(() => {
-            this.session.set(null);
-            this.activeCall = null;
-          }, 2000);
-        }, 1500);
-      });
+    this.blindTransfer(
+      s,
+      s.contactId,
+      { targetType: 'PHONE', phoneNumber: target },
+      target,
+      onSettled,
+    );
   }
 
   initiateAttendedTransfer(target: string, onSettled?: () => void): void {
@@ -706,35 +715,13 @@ export class SoftphoneService implements OnDestroy {
       onSettled?.();
       return;
     }
-    this.stopDurationTimer();
-    this.session.set({ ...s, state: 'TRANSFERRING', transferTarget: target });
-    this.http
-      .post<{ secondLegCallId?: string }>(
-        `${environment.apiUrl}/telephony/calls/${encodeURIComponent(s.contactId)}/transfer`,
-        {
-          transferType: 'ATTENDED',
-          targetType: 'PHONE',
-          phoneNumber: target,
-        },
-      )
-      .pipe(
-        catchError(() => {
-          const current = this.session();
-          if (current) {
-            this.session.set({ ...current, state: 'ACTIVE', transferTarget: null });
-          }
-          this.secondLegCallId = null;
-          this.startDurationTimer();
-          onSettled?.();
-          return EMPTY;
-        }),
-      )
-      .subscribe((resp) => {
-        if (resp?.secondLegCallId) {
-          this.secondLegCallId = resp.secondLegCallId;
-        }
-        onSettled?.();
-      });
+    this.attendedTransfer(
+      s,
+      s.contactId,
+      { targetType: 'PHONE', phoneNumber: target },
+      target,
+      onSettled,
+    );
   }
 
   completeAttendedTransfer(onSettled?: () => void): void {
@@ -792,28 +779,7 @@ export class SoftphoneService implements OnDestroy {
       onSettled?.();
       return;
     }
-    this.stopDurationTimer();
-    this.session.set({ ...s, state: 'TRANSFERRING', transferTarget: displayName });
-    this.http
-      .post(`${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/transfer`, {
-        transferType: 'BLIND',
-        targetType: 'AGENT',
-        agentId,
-      })
-      .pipe(catchError(() => of(null)))
-      .subscribe(() => {
-        onSettled?.();
-        this.transferTimeout = setTimeout(() => {
-          const current = this.session();
-          if (current) {
-            this.session.set({ ...current, state: 'ENDED' });
-          }
-          this.cleanupTimeout = setTimeout(() => {
-            this.session.set(null);
-            this.activeCall = null;
-          }, 2000);
-        }, 1500);
-      });
+    this.blindTransfer(s, callId, { targetType: 'AGENT', agentId }, displayName, onSettled);
   }
 
   initiateAttendedTransferToAgent(
@@ -827,35 +793,7 @@ export class SoftphoneService implements OnDestroy {
       onSettled?.();
       return;
     }
-    this.stopDurationTimer();
-    this.session.set({ ...s, state: 'TRANSFERRING', transferTarget: displayName });
-    this.http
-      .post<{ secondLegCallId?: string }>(
-        `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/transfer`,
-        {
-          transferType: 'ATTENDED',
-          targetType: 'AGENT',
-          agentId,
-        },
-      )
-      .pipe(
-        catchError(() => {
-          const current = this.session();
-          if (current) {
-            this.session.set({ ...current, state: 'ACTIVE', transferTarget: null });
-          }
-          this.secondLegCallId = null;
-          this.startDurationTimer();
-          onSettled?.();
-          return EMPTY;
-        }),
-      )
-      .subscribe((resp) => {
-        if (resp?.secondLegCallId) {
-          this.secondLegCallId = resp.secondLegCallId;
-        }
-        onSettled?.();
-      });
+    this.attendedTransfer(s, callId, { targetType: 'AGENT', agentId }, displayName, onSettled);
   }
 
   // ── Transfer to QUEUE ──────────────────────────────────────────────────────
@@ -871,28 +809,105 @@ export class SoftphoneService implements OnDestroy {
       onSettled?.();
       return;
     }
+    this.blindTransfer(s, callId, { targetType: 'QUEUE', queueId }, displayName, onSettled);
+  }
+
+  // ── Transfer requests ──────────────────────────────────────────────────────
+
+  private blindTransfer(
+    s: CallSession,
+    callId: string,
+    target: TransferTarget,
+    label: string,
+    onSettled?: () => void,
+  ): void {
+    const attempt = ++this.transferAttempt;
     this.stopDurationTimer();
-    this.session.set({ ...s, state: 'TRANSFERRING', transferTarget: displayName });
-    this.http
-      .post(`${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/transfer`, {
-        transferType: 'BLIND',
-        targetType: 'QUEUE',
-        queueId,
-      })
-      .pipe(catchError(() => of(null)))
-      .subscribe(() => {
-        onSettled?.();
+    this.session.set({ ...s, state: 'TRANSFERRING', transferTarget: label });
+    this.transferHttp(callId, 'BLIND', target).subscribe({
+      next: () => {
+        this.settleTransfer(attempt, onSettled);
+        if (!this.isCurrentTransfer(attempt, s.contactId)) return;
         this.transferTimeout = setTimeout(() => {
-          const current = this.session();
-          if (current) {
-            this.session.set({ ...current, state: 'ENDED' });
-          }
+          if (!this.isCurrentTransfer(attempt, s.contactId)) return;
+          this.session.set({ ...this.session()!, state: 'ENDED' });
           this.cleanupTimeout = setTimeout(() => {
             this.session.set(null);
             this.activeCall = null;
           }, 2000);
         }, 1500);
-      });
+      },
+      error: (error: HttpErrorResponse) => {
+        this.failTransfer(attempt, s.contactId, target.targetType, error);
+        this.settleTransfer(attempt, onSettled);
+      },
+    });
+  }
+
+  private attendedTransfer(
+    s: CallSession,
+    callId: string,
+    target: TransferTarget,
+    label: string,
+    onSettled?: () => void,
+  ): void {
+    const attempt = ++this.transferAttempt;
+    this.stopDurationTimer();
+    this.session.set({ ...s, state: 'TRANSFERRING', transferTarget: label });
+    this.transferHttp(callId, 'ATTENDED', target).subscribe({
+      next: (resp) => {
+        if (resp?.secondLegCallId && this.isCurrentTransfer(attempt, s.contactId)) {
+          this.secondLegCallId = resp.secondLegCallId;
+        }
+        this.settleTransfer(attempt, onSettled);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.failTransfer(attempt, s.contactId, target.targetType, error);
+        this.settleTransfer(attempt, onSettled);
+      },
+    });
+  }
+
+  /** False once a newer transfer was started or the session moved to another contact. */
+  private isCurrentTransfer(attempt: number, contactId: string): boolean {
+    return attempt === this.transferAttempt && this.session()?.contactId === contactId;
+  }
+
+  /** A superseded request must not release the buttons while the newer one is in flight. */
+  private settleTransfer(attempt: number, onSettled?: () => void): void {
+    if (attempt === this.transferAttempt) onSettled?.();
+  }
+
+  private transferHttp(
+    callId: string,
+    transferType: 'BLIND' | 'ATTENDED',
+    target: TransferTarget,
+  ): Observable<{ secondLegCallId?: string } | null> {
+    return this.http.post<{ secondLegCallId?: string } | null>(
+      `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/transfer`,
+      { transferType, ...target },
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
+  }
+
+  /**
+   * Puts the call back to ACTIVE, but only if it is still being transferred: a customer hangup or
+   * a cancel while the request was in flight must not be undone. Stale errors are ignored.
+   */
+  private failTransfer(
+    attempt: number,
+    contactId: string,
+    targetType: TransferTargetType,
+    error: HttpErrorResponse,
+  ): void {
+    if (!this.isCurrentTransfer(attempt, contactId)) return;
+    this.secondLegCallId = null;
+    const current = this.session();
+    if (current?.state === 'TRANSFERRING') {
+      this.session.set({ ...current, state: 'ACTIVE', transferTarget: null });
+      this.startDurationTimer();
+    }
+    this.transferFailedSubject.next({ targetType, error });
   }
 
   // ── Transfer list endpoints ────────────────────────────────────────────────

@@ -70,12 +70,26 @@ export function notifyHttpError(
 
   // 400/409/422 and other 4xx — surface the server message if available
   if (error.status >= 400) {
+    const codeKey = SERVER_CODE_KEYS[(error.error as { code?: string } | null)?.code ?? ''];
+    if (codeKey) {
+      notifications.warning(transloco.translate(codeKey));
+      return;
+    }
     const serverMessage = extractServerMessage(error);
     notifications.warning(
       serverMessage !== null ? serverMessage : transloco.translate('common.errorBadRequest'),
     );
   }
 }
+
+/**
+ * ProblemDetail `code`s with translated copy; the backend `detail` is Polish only. Transfers
+ * skip this interceptor and word the same codes about the target agent.
+ */
+const SERVER_CODE_KEYS: Record<string, string> = {
+  NO_DIAL_TARGET: 'agent.softphone.errors.answer.noDialTarget',
+  ANSWER_ON_MOBILE: 'agent.softphone.errors.answer.answerOnMobile',
+};
 
 function isApiRequest(url: string | null): boolean {
   if (!url) return false;

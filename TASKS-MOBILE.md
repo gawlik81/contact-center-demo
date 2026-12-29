@@ -449,6 +449,8 @@
 - [ ] Aplikacja obsługuje zdarzenia `BUSY→AFTER_CONTACT` i `AFTER_CONTACT→AVAILABLE`; to drugie może przyjść, gdy dyspozycja jest jeszcze otwarta (formularz nie znika, dyspozycja nadal do zapisania)
 - [ ] Test na telefonie: czas 0 s (od razu „Dostępny”), 30 s (powrót po czasie) oraz ręczna zmiana statusu anulująca powrót (czas ustawiany przez `PATCH /api/tenants/{id}/mobile-after-contact-seconds`)
 
+**Powiązane (2026-12-28):** FE-221 ⬜ (web: połknięte błędy akcji rozmowy, m.in. zakończenie transferu i rozłączenie) — transfer i rozłączenie z weba, gdy agent rozmawia na telefonie. FE-210 ✅ (komunikaty błędów transferu, w tym `NO_DIAL_TARGET` i `TRANSFER_TO_MOBILE_UNSUPPORTED`).
+
 **Uwaga z MOB-026 (2026-12-24):** na HyperOS aplikacja zainstalowana z ADB ma domyślnie Autostart wyłączony i „Oszczędzanie baterii (zalecane)”, a mimo to push i zimny start działają (także w trybie „Ogranicz aplikacje w tle”); uprawnienie pełnoekranowe było domyślnie przyznane. „Wymuś zatrzymanie” nadal nie dzwoni (zgodnie z Androidem; MOB-023, BE-400).
 
 **Testy:** Jest: maszyna stanów połączenia; ręcznie na urządzeniach.

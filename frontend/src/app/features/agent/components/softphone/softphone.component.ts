@@ -29,6 +29,9 @@ import { ContactDraftStore } from '../../services/contact-draft.store';
 import { TransferAgentListComponent } from '../transfer-agent-list/transfer-agent-list.component';
 import { TransferQueueListComponent } from '../transfer-queue-list/transfer-queue-list.component';
 
+/** Mirrors `@Pattern` on the backend `TransferCallRequest.phoneNumber`, which does no trimming. */
+const E164 = /^\+[1-9]\d{6,14}$/;
+
 @Component({
   selector: 'app-softphone',
   standalone: true,
@@ -92,9 +95,7 @@ export class SoftphoneComponent implements OnInit, OnDestroy {
     return hasQueue ? ['PHONE', 'AGENT', 'QUEUE'] : ['PHONE', 'AGENT'];
   });
 
-  protected readonly transferTargetValid = computed(
-    () => this.transferTarget().replace(/[\s+]/g, '').length >= 3,
-  );
+  protected readonly transferTargetValid = computed(() => E164.test(this.transferTarget()));
 
   protected readonly formattedDuration = computed(() => {
     const s = this.session();

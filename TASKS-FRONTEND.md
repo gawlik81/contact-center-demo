@@ -60,11 +60,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28) | 0 | 0 | 6 | 0 | 6 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28) | 0 | 0 | 7 | 0 | 7 | — |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜) | 1 | 0 | 7 | 0 | 8 | 🔧 W toku |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27) | 1 | 0 | 2 | 0 | 3 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **184** | **1** | **38** | **1** | **224** |
+| **Razem** | | **185** | **1** | **38** | **1** | **225** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -174,12 +174,13 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 **Bez epiku – Błędy z przeglądów: telefonia i social (softphone, karta social)**
 
 - FE-206 – Softphone: obsługa odpowiedzi 502 przy rozłączaniu i inicjowaniu połączenia (`TELEPHONY_UNAVAILABLE`, `CALL_OUTCOME_UNKNOWN`, `TWILIO_NO_RESPONSE`) (Should Have, S) — ⬜ (Do zrobienia; zależy od BE-311 ✅, FE-199)
-- FE-210 – Softphone: błąd transferu bez konsultacji (agent, kolejka, numer) traktowany jako sukces (Should Have, S; przed testami MOB-011; zależy od BE-355 ✅) — ⬜ (założony 2026-12-27)
+- FE-210 – Softphone: błąd transferu bez konsultacji (agent, kolejka, numer) traktowany jako sukces (Should Have, S; przed testami MOB-011; zależy od BE-355 ✅) — ✅ (Zrobione 2026-12-28)
 - FE-211 – Social: akcja „Zakończ” w karcie kontaktu (Must Have, jeśli kanał social ma być używany; S; zależy od BE-419) — ⬜ (założony 2026-12-27)
 - FE-214 – „Wyloguj” w trakcie rozmowy rozłącza klienta bez ostrzeżenia (Should Have, S) — ⬜ (założony 2026-12-27)
 - FE-216 – Panel: podsumowanie AI dostępne tylko, gdy jest treść do streszczenia (Should Have, S; po BE-440) — ⬜ (założony 2026-12-28)
 - FE-217 – Panel: „Odrzuć” zwraca telefon do kolejki, z komunikatem o wyniku (Must Have, S; po BE-443) — ⬜ (założony 2026-12-28)
 - FE-220 – Dane pluginu przy połączeniu: panel nie pokazuje `pluginDisplayData` i `pluginWarning` (Should Have, M) — ⬜ (założony 2026-12-28)
+- FE-221 – Softphone: pozostałe połknięte błędy akcji rozmowy (zakończenie i anulowanie transferu, rozłączenie, odrzucenie, token, wstrzymanie, wyciszenie) (Should Have, M; zależy od FE-210 ✅) — ⬜ (założony 2026-12-28)
 
 **Bez epiku – Logowanie web i reset hasła**
 
@@ -9476,8 +9477,8 @@ Zakres:
 **Priorytet:** Should Have (przed testami MOB-011)
 **Złożoność:** S
 **Zależy od:** BE-355 ✅, BE-356 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-27, z review BE-355; zatwierdzony przez właściciela 2026-12-27; 2026-12-27 rozszerzony o transfer do kolejki i na numer telefonu)
-**Blokuje:** brak; powiązane: MOB-011, BE-355 ✅
+**Status:** ✅ Zrobione (2026-12-28; założony 2026-12-27, z review BE-355; zatwierdzony przez właściciela 2026-12-27; 2026-12-27 rozszerzony o transfer do kolejki i na numer telefonu; gałąź `fix/softphone-transfer-errors`)
+**Blokuje:** brak; powiązane: MOB-011, BE-355 ✅, FE-221 ⬜ (pozostałe połknięte błędy akcji rozmowy)
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify` dla komunikatu)
 
@@ -9486,15 +9487,26 @@ Zakres:
 Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (numer telefonu) w tym samym serwisie. Przy kolejce backend odmawia m.in. kodem 409 (kontakt nie jest `ACTIVE`, agent nie jest właścicielem, połączenie wychodzące) i 404 (kolejka nie istnieje lub jest nieaktywna).
 
 **Kryteria akceptacji:**
-- [ ] Błąd transferu do agenta, do kolejki i na numer telefonu pokazuje komunikat z pola `detail` odpowiedzi serwera (`ProblemDetail`), a rozmowa zostaje aktywna u agenta
-- [ ] 409 `NO_DIAL_TARGET` ma czytelny komunikat (w czterech językach `pl`, `en`, `de`, `uk`)
-- [ ] 409 `ANSWER_ON_MOBILE` (odebranie z weba, gdy agent jest na telefonie) i 409 `TRANSFER_TO_MOBILE_UNSUPPORTED` (transfer do agenta na telefonie) mają czytelne komunikaty w czterech językach; rozmowa zostaje aktywna
-- [ ] Sukces bez zmian (zakończenie rozmowy po transferze jak dotąd)
-- [ ] Odmowa transferu do kolejki (np. nieaktywna kolejka, 404) ma czytelny komunikat; dziś serwer zwraca przy niej ogólny tytuł „Sesja połączenia nie istnieje”
-- [ ] Testy Vitest dla trzech celów (agent, kolejka, numer telefonu): sukces, odmowa 4xx i błąd sieci
-- [ ] Przegląd innych `catchError(() => of(null))` w tym serwisie przy akcjach rozmowy: zgłosić w wyniku, nie poprawiać poza zakresem
+- [x] Błąd transferu do agenta, do kolejki i na numer telefonu pokazuje komunikat z pola `detail` odpowiedzi serwera (`ProblemDetail`), a rozmowa zostaje aktywna u agenta *(odstępstwo: `detail` nie jest pokazywany dla 404 i 5xx, bo to tekst wewnętrzny; zob. „Wynik”)*
+- [x] 409 `NO_DIAL_TARGET` ma czytelny komunikat (w czterech językach `pl`, `en`, `de`, `uk`)
+- [x] 409 `ANSWER_ON_MOBILE` (odebranie z weba, gdy agent jest na telefonie) i 409 `TRANSFER_TO_MOBILE_UNSUPPORTED` (transfer do agenta na telefonie) mają czytelne komunikaty w czterech językach; rozmowa zostaje aktywna *(`ANSWER_ON_MOBILE`: tylko nowy tekst, web nadal cofa stan jak w FE-186)*
+- [x] Sukces bez zmian (zakończenie rozmowy po transferze jak dotąd)
+- [x] Odmowa transferu do kolejki (np. nieaktywna kolejka, 404) ma czytelny komunikat; dziś serwer zwraca przy niej ogólny tytuł „Sesja połączenia nie istnieje”
+- [x] Testy Vitest dla trzech celów (agent, kolejka, numer telefonu): sukces, odmowa 4xx i błąd sieci
+- [x] Przegląd innych `catchError(() => of(null))` w tym serwisie przy akcjach rozmowy: zgłosić w wyniku, nie poprawiać poza zakresem *(wykonane przez przekazanie ustaleń do FE-221)*
 
 **Przekazane z BE-356 ✅ (2026-12-27):** nowe kody 409 `ANSWER_ON_MOBILE` i `TRANSFER_TO_MOBILE_UNSUPPORTED` (obok `NO_DIAL_TARGET` z BE-355) wymagają komunikatów w UI; `TRANSFER_TO_MOBILE_UNSUPPORTED` zniknie po BE-362.
+
+**Wynik (2026-12-28, gałąź `fix/softphone-transfer-errors`):**
+- **Serwis:** w `SoftphoneService` trzy metody transferu bez konsultacji i dwie z konsultacją korzystają ze wspólnych prywatnych helperów, które wysyłają żądanie z `SKIP_ERROR_TOAST`. Po błędzie rozmowa wraca do `ACTIVE` i licznik czasu rusza dalej. Licznik `transferAttempt` ze strażnikiem `isCurrentTransfer` ignoruje spóźniony błąd lub sukces wcześniejszej próby; spóźniony sukces transferu bez konsultacji jest sprawdzany ponownie po upływie timera 1,5 s.
+- **Komunikat:** `transferFailed$` → toast w `CallLifecycleService` przez `NotificationService` (ten sam wzorzec co `answerRefused$`). Mapowanie w nowym `transfer-error-message.ts`: `ProblemDetail.code` `NO_DIAL_TARGET` i `TRANSFER_TO_MOBILE_UNSUPPORTED` → osobne komunikaty; 404 → komunikat zależny od celu (kolejka / agent / numer) z dopiskiem, że rozmowa mogła się już zakończyć; 422 + `PHONE` + `errors.phoneNumber` → `invalidPhone`; brak sieci i 5xx → prośba o sprawdzenie, czy klient nadal jest na linii; pozostałe 4xx → `detail` serwera bez końcowego UUID.
+- **Odbieranie:** kody `NO_DIAL_TARGET` i `ANSWER_ON_MOBILE` tłumaczone w `error-handler.interceptor.ts`.
+- **Pole numeru:** walidacja E.164 zgodna z backendem (`^\+[1-9]\d{6,14}$`, `TransferCallRequest`), nowa podpowiedź i placeholder `+48XXXXXXXXX`.
+- **i18n:** pl, en, de, uk.
+- **Świadome odstępstwa od kryteriów:** `detail` serwera nie jest pokazywany dla 404 i 5xx (tekst wewnętrzny); `ANSWER_ON_MOBILE` dostał tylko nowy tekst, web nadal cofa stan jak w FE-186.
+- **Testy i kontrole:** Vitest 2228 testów w 145 plikach (2210 przed poprawkami z review); nowe `transfer-error-message.spec.ts` i `softphone.transfer-phone.spec.ts`, rozszerzone testy `softphone.service`, `call-lifecycle` i `error-handler`; lint 0 błędów, `format:check` czysty, build OK. `impeccable`: `harden` + `clarify`.
+- **Code review:** 4/5 (3 SHOULD-FIX i NIT-y, wszystkie poprawione) → re-review 4,5/5.
+- **Przekazane dalej:** przegląd pozostałych `catchError` wykazał połknięte błędy w innych akcjach rozmowy → FE-221 ⬜ (zatwierdzony przez właściciela 2026-12-28).
 
 **Testy:** Vitest (`SoftphoneService`, komponent softphone); `npm run lint`, `npm run format:check`, `npm run build`.
 
@@ -9756,6 +9768,40 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### FE-221 – Softphone: pozostałe połknięte błędy akcji rozmowy (zakończenie i anulowanie transferu, rozłączenie, odrzucenie, token, wstrzymanie, wyciszenie)
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** FE-210 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-28, z przeglądu `catchError` przy FE-210; zatwierdzony przez właściciela 2026-12-28: jeden ticket, priorytety w opisie)
+**Blokuje:** brak; powiązane: MOB-011, FE-210 ✅
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
+
+**Opis:** `SoftphoneService` (`frontend/src/app/features/agent/services/softphone.service.ts`) w kilku akcjach rozmowy nadal gubi błąd po cichu albo zostawia UI w stanie niezgodnym z serwerem. Kolejność według wagi:
+
+1. **Wysoki:** `completeAttendedTransfer` oznacza rozmowę jako `ENDED` także wtedy, gdy zestawienie (bridge) się nie powiodło, więc klient zostaje na linii bez agenta w UI. Dziś pojawia się tylko globalny toast.
+2. **Średni:** `cancelTransfer` ukrywa nieudane rozłączenie drugiej nogi. Anulowanie przed nadejściem odpowiedzi na transfer zostawia tę nogę dzwoniącą. Spóźniony sukces transferu z konsultacją po anulowaniu zapisuje `secondLegCallId` na sesji `ACTIVE`. Spóźniony sukces transferu bez konsultacji po sekwencji transfer → anulowanie → drugi transfer jest odrzucany przez strażnika próby, choć serwer już przeniósł klienta; rozważyć sprawdzanie przy sukcesie tego transferu tylko `contactId` (`blindTransfer`, ok. l. 829–831).
+3. **Średni:** `hangupCall` tylko loguje błąd w konsoli, więc UI pokazuje `ENDED`, choć klient może nadal być na linii.
+4. **Niski:** `rejectCall` nie zgłasza błędu (kontakt może zostać przypisany lub nadal dzwonić); nieudane odświeżenie tokenu daje tylko ostrzeżenie w konsoli; `toggleHold` i `toggleMute` cofają stan bez komunikatu.
+
+**Kryteria akceptacji:**
+- [ ] `completeAttendedTransfer`: po odmowie lub błędzie sieci rozmowa nie przechodzi na `ENDED`, stan UI zgadza się z serwerem, agent widzi jeden czytelny komunikat i może ponowić albo anulować
+- [ ] `cancelTransfer`: nieudane rozłączenie drugiej nogi jest widoczne; anulowanie przed odpowiedzią na transfer nie zostawia dzwoniącej nogi; spóźniony sukces z konsultacją nie zmienia sesji `ACTIVE`; spóźniony sukces bez konsultacji odzwierciedla przeniesienie klienta przez serwer
+- [ ] `hangupCall`: po błędzie UI nie pokazuje fałszywego `ENDED`; agent widzi komunikat i może ponowić rozłączenie
+- [ ] `rejectCall`, odświeżenie tokenu, `toggleHold`, `toggleMute`: stan UI zgadza się z serwerem, a błąd daje jeden czytelny komunikat
+- [ ] Każda akcja: jeden komunikat (bez dodatkowego globalnego toastu), w czterech językach (`pl`, `en`, `de`, `uk`)
+- [ ] Testy Vitest dla każdej akcji: sukces, odmowa i błąd sieci
+
+**Testy:** Vitest (`SoftphoneService`, `CallLifecycleService`, komponent softphone); `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` FE-210 ✅; `Blokuje` brak (powiązane MOB-011).
 
 ---
 

@@ -320,7 +320,7 @@
               id="transfer-target"
               type="tel"
               class="softphone__transfer-input"
-              placeholder="+48 123 456 789"
+              placeholder="+48XXXXXXXXX"
               [value]="transferTarget()"
               (input)="onTransferTargetChange($any($event.target).value)"
               [attr.aria-invalid]="transferTarget().length > 0 && !transferTargetValid()"

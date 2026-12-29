@@ -14736,7 +14736,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23), BE-352 ✅ (2026-12-24; wymaganie O1)
 **Status:** ✅ Zrobione (2026-12-27; założony 2026-12-12; gałąź `feature/epic36-voice-address-resolver`; CR 3,5/5 → poprawki M1–M3 → re-review 4/5 bez must-fix, S1 i S3 poprawione, `CR-BACKEND.md`)
-**Blokuje:** BE-356, BE-362, MOB-011; powiązane: BE-416 ✅, BE-358, FE-210 ⬜
+**Blokuje:** BE-356, BE-362, MOB-011; powiązane: BE-416 ✅, BE-358, FE-210 ✅
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -17939,7 +17939,7 @@ Znany przypadek poza zakresem blokady: jeśli anonimizacja skończy się przed `
 **Złożoność:** S (weryfikacja) + M (poprawka)
 **Zależy od:** brak
 **Status:** ⬜ Do zrobienia (założony 2026-12-27, z analizy kodu transferu; na prośbę właściciela)
-**Blokuje:** brak; powiązane: BE-377 ⬜ (błąd sieciowy w tych samych ścieżkach), FE-210 ⬜ (błąd transferu bez konsultacji w panelu), MOB-011
+**Blokuje:** brak; powiązane: BE-377 ⬜ (błąd sieciowy w tych samych ścieżkach), FE-210 ✅ (błąd transferu bez konsultacji w panelu), MOB-011
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 

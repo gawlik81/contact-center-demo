@@ -5454,3 +5454,53 @@ Pozostałe (nic nie blokuje):
 
 ### Summary
 ⭐⭐⭐⭐½ (4,5/5) — stop N1 dla odmów heartbeatu jest osiągalny, odwracalny przez „try again” i odporny na wyścig z trwającą próbą; zostaje drobna uwaga z niecancelowanym `renewTimer` po stopie.
+
+---
+
+## Review: FE-210 — błędy transferu w softphone (`softphone.service.ts`, `transfer-error-message.ts`, `call-lifecycle.service.ts`, `error-handler.interceptor.ts`, i18n; branch fix/softphone-transfer-errors, niezacommitowane, baza develop a40e8bb0) — 2026-12-28
+
+Weryfikacja: `ng test` dla 4 specow zmienionego kodu — 105 zielonych; `npm run lint` 0 błędów (10 istniejących ostrzeżeń); `format:check` czysty. (`npx vitest run` nie działa w tym projekcie — testy idą przez `ng test`.)
+
+**Werdykt: ZATWIERDZONE z poprawkami, bez must-fix. Ocena: 4/5.**
+
+### 🐛 Bugs / Critical Issues
+- **S1 (SHOULD-FIX) `transfer-error-message.ts:36-45`** — najczęstsza odmowa dla numeru to 422: `TransferCallRequest.phoneNumber` ma `@Pattern` E.164, a UI przepuszcza każdy ciąg od 3 znaków (`softphone.component.ts:95-97`), np. `XXXXXXXXX` albo `+48 XXX XXX XXX`. `GlobalExceptionHandler` zwraca wtedy `detail` = „Żądanie zawiera nieprawidłowe lub brakujące pola” i `errors.phoneNumber`. Agent nie dowiaduje się, że chodzi o format, a w en/de/uk widzi polski tekst. Fix: `if (error.status === 422 && targetType === 'PHONE' && body.errors?.phoneNumber) return { severity: 'warning', key: KEY + 'invalidPhone' }` (4 języki) + test.
+- **S2 (SHOULD-FIX) `transfer-error-message.ts:20-24`** — 404 to nie tylko „cel niedostępny”: `TelephonyException` (brak sesji, zły stan, błąd Twilio) i `EntityNotFoundException` (brak kontaktu) też dają 404. Po rozłączeniu klienta agent usłyszy „Sprawdź numer” albo „Wybierz innego agenta”. Kopia dla kolejki to uwzględnia; dodać „albo połączenie już się zakończyło” do `agentUnavailable` i `phoneFailed`.
+
+### ⚠️ Security Concerns
+_Brak._ UUID usuwane z `detail`, 404/5xx nie pokazują tekstu serwera.
+
+### 🏗️ Architecture / Pattern Violations
+_Brak._ Wzorzec `Subject` + `takeUntilDestroyed` jak `answerRefused$`; `SKIP_ERROR_TOAST` + jeden toast lokalny. Tłumaczenie kodów w interceptorze dotyka dziś tylko odbioru (jeden toast: `answerRefused$` pokazuje własny tylko przy 404).
+
+### 🔧 Improvements & Suggestions
+- **S3 (SHOULD-FIX) `softphone.service.spec.ts`** — refaktor obu metod ATTENDED nie ma żadnego testu (w repo brak speców na `AttendedTransfer`/`secondLegCallId`/`cancelTransfer`). Dodać: sukces zapamiętuje `secondLegCallId` i zostaje w `TRANSFERRING`; odmowa wraca do `ACTIVE`; body dla AGENT i PHONE. Dla strażnika: odpowiedź błędu po zmianie `contactId` nie rusza nowej sesji.
+- **N1 (NIT) `softphone.service.ts:860-861`** — `secondLegCallId = null` wykonuje się przed strażnikiem, więc spóźniony błąd może skasować nogę nowszej konsultacji. Przenieść do gałęzi strażnika. Strażnik po `contactId` + `TRANSFERRING` nie odróżnia też: transfer → Anuluj → drugi transfer → błąd pierwszego (przywraca `ACTIVE` w trakcie drugiego); licznik prób zamknąłby oba przypadki.
+- **N2 (NIT, istniejące) `softphone.service.ts:824-835`** — ścieżka sukcesu blind nie sprawdza `contactId`; spóźnione 200 po rozłączeniu i nowym dzwonku ustawi nowej sesji `ENDED`. Ten sam strażnik co w `failTransfer`.
+- **N3 (NIT) `transfer-error-message.ts:44-47`** — `detail` 409 jest po polsku także w en/de/uk i bywa techniczny („aktualny status: WRAPPING”). Zgodne z kryterium ticketu; docelowo kody w backendzie.
+
+### Follow-upy (połykane błędy poza zakresem)
+1. **Wysoki:** `completeAttendedTransfer` (L735-749) — po błędzie bridge sesja i tak przechodzi w `ENDED`; globalny toast jest, ale klient zostaje bez obsługi w UI.
+2. **Średni:** `cancelTransfer` (L752-764) — błąd hangupu drugiej nogi niewidoczny; dodatkowo Anuluj przed odpowiedzią transferu (`secondLegCallId` jeszcze null) zostawia dzwoniącą nogę, a spóźniony sukces zapisuje jej id do sesji `ACTIVE`.
+3. **Średni:** `hangupCall` (L494-501) — tylko `console.error` (`SKIP_ERROR_TOAST`), klient może zostać na linii.
+4. **Niski:** `rejectCall`, odświeżanie tokenu (tu globalny toast istnieje, więc nie jest w pełni ciche), `toggleHold`/`toggleMute` (cofają stan bez komunikatu).
+
+### ✅ Positive Observations
+- Pięć kopii żądania zastąpione dwoma helperami; ścieżka sukcesu bez zmian.
+- Strażnik nie wskrzesza rozłączonej rozmowy (z testem); kopia dla sieci/5xx każe sprawdzić, czy klient jest na linii.
+- Komplet kluczy w 4 językach z testem parytetu; polska kopia jasna i mówi, co zrobić.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — właściwa i oszczędna naprawa; przed merge warto domknąć komunikat 422 dla numeru, kopię 404 i testy ATTENDED.
+
+### Re-review: FE-210 — poprawki S1–S3 i NIT — 2026-12-28
+
+**Werdykt: ZATWIERDZONE, bez must-fix i should-fix. Ocena: 4,5/5.** Weryfikacja: `ng test` dla 7 plików spec — 133 zielone; lint 0 błędów (10 istniejących ostrzeżeń); `format:check` czysty. Pełnego zestawu nie uruchamiałem.
+
+- **S1 zamknięte:** `E164` w `softphone.component.ts` jest identyczny z `@Pattern` w `TransferCallRequest`; 422 + PHONE + `errors.phoneNumber` → `invalidPhone` w 4 językach; spec przycisku i `aria-invalid`.
+- **S2 i S3 zamknięte:** kopia 404 mówi o zakończonym połączeniu; testy ATTENDED dla AGENT i PHONE.
+- **NIT-y zamknięte:** licznik `transferAttempt`, `secondLegCallId = null` po strażniku, strażnik sukcesu blind przy odpowiedzi i w timerze 1,5 s. Ścieżka sukcesu bez regresji.
+
+Pozostałe (nic nie blokuje):
+- **NIT `softphone.service.ts` `blindTransfer` (ok. L829-831):** strażnik po numerze próby pomija też spóźniony *sukces* blind po sekwencji „Anuluj → drugi transfer”, choć serwer już przełączył klienta; UI może wrócić do `ACTIVE` po odmowie drugiej próby. Dla sukcesu blind wystarczyłby strażnik po `contactId`. Okno bardzo wąskie.
+- **Follow-up (poza zakresem, bez zmian):** Anuluj, potem spóźniony sukces ATTENDED zapisuje `secondLegCallId` do sesji `ACTIVE` (Anuluj nie podbija licznika); noga konsultacyjna zostaje.

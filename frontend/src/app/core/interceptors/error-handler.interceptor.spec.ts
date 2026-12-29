@@ -31,6 +31,14 @@ describe('errorHandlerInterceptor', () => {
     ctrl.expectOne('/api/x').flush(body, { status, statusText: 'err' });
   }
 
+  it.each([
+    ['NO_DIAL_TARGET', 'noDialTarget'],
+    ['ANSWER_ON_MOBILE', 'answerOnMobile'],
+  ])('translates the code %s instead of showing the Polish detail', (code, name) => {
+    fail({ code, detail: 'D' }, 409);
+    expect(notifications.warning).toHaveBeenCalledWith(`t:agent.softphone.errors.answer.${name}`);
+  });
+
   it('uses body.message first', () => {
     fail({ message: 'M', error: 'E', detail: 'D' });
     expect(notifications.warning).toHaveBeenCalledWith('M');

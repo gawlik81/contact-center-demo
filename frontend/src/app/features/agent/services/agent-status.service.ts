@@ -12,6 +12,7 @@ import {
 } from 'rxjs';
 import { TranslocoService } from '@jsverse/transloco';
 import { environment } from '../../../../environments/environment';
+import { AgentStatusReason, toStatusReason } from '../../../core/models/agent-status-reason';
 import { ServerInstant, parseServerInstant } from '../../../core/utils/server-instant';
 import { AgentStatus } from '../models/agent-status.model';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -28,6 +29,8 @@ interface UserResponse {
   status: string;
   /** ISO-8601 UTC start of the current status; null/absent = unknown (old backend). */
   statusSince?: ServerInstant | null;
+  /** Reason of a system BREAK (BE-357); null/absent for every other status. */
+  statusReason?: string | null;
 }
 
 const ACTIVE_STATUSES: ReadonlySet<AgentStatus> = new Set<AgentStatus>([
@@ -67,6 +70,13 @@ export class AgentStatusService {
    * change was applied is used instead.
    */
   readonly statusSince = signal<number | null>(null);
+
+  /**
+   * Why the server put the agent on BREAK (missed / declined / undeliverable call on the phone,
+   * BE-357); null otherwise. Every applied server answer or event replaces it, so an event without
+   * `statusReason` clears it.
+   */
+  readonly statusReason = signal<AgentStatusReason | null>(null);
 
   /**
    * Counter that moves exactly when a NEW status episode starts: a different status, or the same
@@ -140,7 +150,7 @@ export class AgentStatusService {
           const payload = e.payload as AgentStatusChangedPayload;
           if (payload.agentId === this.currentUserId) {
             this.statusSeq++;
-            this.applyStatus(payload.status, payload.statusSince);
+            this.applyStatus(payload.status, payload.statusSince, payload.statusReason);
             if (
               payload.status === 'OFFLINE' &&
               payload.reason === 'PRESENCE_TIMEOUT' &&
@@ -177,6 +187,7 @@ export class AgentStatusService {
     // Root singleton: the next login in this tab must not inherit the previous agent's status.
     this.currentStatus.set('OFFLINE');
     this.statusSince.set(null);
+    this.statusReason.set(null);
     this.statusEpisode.set(0);
     this.autoOffline.set(false);
     this.autoOfflineCause.set('PRESENCE_TIMEOUT');
@@ -195,12 +206,17 @@ export class AgentStatusService {
    * current origin was a client fallback it is refined silently (same episode, e.g. the WS echo of
    * our own change); if it was already a server value, the server says a new episode began.
    */
-  private applyStatus(status: AgentStatus, serverSince?: ServerInstant | null): void {
+  private applyStatus(
+    status: AgentStatus,
+    serverSince?: ServerInstant | null,
+    reason?: string | null,
+  ): void {
     const parsed = parseServerInstant(serverSince);
     const current = this.statusSince();
     // A late answer (e.g. /users/me sent before a newer WS event) must not roll the status or the
     // clock back: with two server timestamps the older one is simply stale.
     if (this.sinceFromServer && parsed !== null && current !== null && parsed < current) return;
+    this.statusReason.set(toStatusReason(reason));
     if (status !== this.currentStatus() || current === null) {
       this.currentStatus.set(status);
       this.statusSince.set(parsed ?? Date.now());
@@ -247,12 +263,12 @@ export class AgentStatusService {
                 this.autoOffline.set(true);
               }
             } else if (status && ACTIVE_STATUSES.has(status)) {
-              this.applyStatus(status, user.statusSince);
+              this.applyStatus(status, user.statusSince, user.statusReason);
             }
             return EMPTY;
           }
           if (status && ACTIVE_STATUSES.has(status)) {
-            this.applyStatus(status, user.statusSince);
+            this.applyStatus(status, user.statusSince, user.statusReason);
             return EMPTY;
           }
           return this.changeStatus('AVAILABLE');

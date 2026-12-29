@@ -60,6 +60,7 @@ describe('TopNavbarComponent agent status switcher (FE-134)', () => {
             currentStatus,
             statusSince: signal<number | null>(Date.now()),
             isChanging: signal(false),
+            statusReason: signal(null),
             changeStatus,
           },
         },

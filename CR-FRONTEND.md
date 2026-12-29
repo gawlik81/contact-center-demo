@@ -5504,3 +5504,34 @@ _Brak._ Wzorzec `Subject` + `takeUntilDestroyed` jak `answerRefused$`; `SKIP_ERR
 Pozostałe (nic nie blokuje):
 - **NIT `softphone.service.ts` `blindTransfer` (ok. L829-831):** strażnik po numerze próby pomija też spóźniony *sukces* blind po sekwencji „Anuluj → drugi transfer”, choć serwer już przełączył klienta; UI może wrócić do `ACTIVE` po odmowie drugiej próby. Dla sukcesu blind wystarczyłby strażnik po `contactId`. Okno bardzo wąskie.
 - **Follow-up (poza zakresem, bez zmian):** Anuluj, potem spóźniony sukces ATTENDED zapisuje `secondLegCallId` do sesji `ACTIVE` (Anuluj nie podbija licznika); noga konsultacyjna zostaje.
+
+## Review: FE-218 powód przerwy po nieodebranym połączeniu (switcher, user-list, AgentStatusService) — 2026-12-29
+
+**Ocena: 4/5. Bez must-fix.** Zweryfikowane: 3 pliki spec (37 testów) zielone, lint 0 błędów (10 istniejących ostrzeżeń), `format:check` czysty. Pełnego zestawu i przeglądarki nie uruchamiałem.
+
+### SHOULD-FIX
+- **S1 `user-list.component.ts:234-266`** — brak refetch po (re)connect. Zdarzenia z okna łączenia i z przerw krótszych niż polling giną, a po tej zmianie polling staje przy działającym WS (wcześniej lista sama odświeżała się co 30 s). Fix: `const off = this.ws.onConnect(() => <cichy getUsers bez skeletonu, jak w pollingu>)`, `destroyRef.onDestroy(off)`; `onConnect` pokrywa też pierwsze połączenie. Dodać `onConnect` do mocków w spec.
+- **S2 `agent-status-switcher.component.scss:31-37`** — powód dokłada do 11rem + gap do navbara w elemencie `flex-shrink: 0` (FE-134 miał już overflow ok. 945px). Niezmierzone w przeglądarce. Sprawdzić 1366/1024/900/768px w de i uk; poniżej progu `bp.down(lg)` ograniczyć do ok. 7rem albo przenieść pod pigułkę/do menu (tekst musi zostać dostępny dla czytnika).
+
+### NIT
+- `public/i18n/en.json` `UNREACHABLE`: "Phone unreachable for a call" -> "Phone was unreachable for the call".
+- `user-list.status-reason.spec.ts`: brak przypadku `connectionState !== 'DISCONNECTED'` (nie wołać `connect`).
+- `agent-status.service.reason.spec.ts`: brak testu, że spóźniona (starsza `statusSince`) odpowiedź `/users/me` nie nadpisuje powodu.
+- Switcher: przy serwerowym BREAK czytnik słyszy sam powód, bez informacji o zmianie statusu (akceptowalne).
+
+### Zweryfikowane jako poprawne
+- Czyszczenie powodu: zdarzenie bez pola, własna zmiana, `stopStatus`, strażnik starej odpowiedzi stoi przed ustawieniem powodu. `reason` (presence) i `statusReason` nie są mieszane.
+- Connect/disconnect w user-list: router niszczy stary komponent przed aktywacją nowego, więc dashboard -> users -> dashboard nie dubluje klienta ani nie kasuje tematu nowego widoku. WS nie ma ref countingu, ale widoki są rozłączne.
+
+### Follow-upy
+1. **Wysoki, błąd istniejący, potwierdzony w kodzie:** `app.routes.ts` `canActivate: [authGuard, roleGuard]` — Angular uruchamia oba równolegle; `roleGuard` czyta `currentRole() === null` przed końcem silent refresh i po `authGuard === true` zwraca `/forbidden`. Fix: jeden guard sekwencyjny (refresh, potem rola) + test z opóźnionym refresh.
+2. Średni: powód w tabeli dashboardu supervisora (pole w `SUPERVISOR_METRICS`, BE + FE).
+3. BE-443: jeśli ustawi `REJECTED` dla agenta web, tekst "na telefonie" będzie mylący; rozstrzygnąć w tym tickecie.
+
+### Re-review: FE-218 (poprawki S1, S2 i NIT) — 2026-12-29
+
+**4,5/5. Bez must-fix i should-fix.** 4 pliki spec (51 testów) zielone, lint 0 błędów (10 ostrzeżeń), `format:check` czysty. Pomiarów szerokości nie powtarzałem.
+
+- S1, S2 i NIT zamknięte. `switchMap` poprawnie anuluje trwający poll przy reconnect; cleanup (`onConnect` off, `takeUntilDestroyed`) poprawny.
+- NIT `user-list.component.ts:295-309`: odpowiedź refetch nadpisuje całą listę, więc zdarzenie WS, które przyszło w trakcie requestu (po odczycie z bazy), może zostać cofnięte do następnego zdarzenia lub reconnect. Okno ok. jednego RTT. Opcjonalny fix: zbierać zdarzenia w trakcie requestu i nałożyć je na odpowiedź.
+- NIT (istniejące dla pollingu) `user-list.component.ts:295-309` vs `loadUsers` (`:345`): dwa niezależne strumienie; spóźniony cichy refetch ze starą stroną/filtrem może nadpisać nowszy wynik.

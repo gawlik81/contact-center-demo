@@ -12,6 +12,7 @@ describe('AgentStatusSwitcherComponent (FE-134)', () => {
   let root: HTMLElement;
   const currentStatus = signal<string>('AVAILABLE');
   const isChanging = signal(false);
+  const statusReason = signal<string | null>(null);
   const changeStatus = vi.fn((_s: string) => of(undefined));
 
   const trigger = () => root.querySelector<HTMLButtonElement>('.status-btn') as HTMLButtonElement;
@@ -23,6 +24,7 @@ describe('AgentStatusSwitcherComponent (FE-134)', () => {
     vi.clearAllMocks();
     currentStatus.set('AVAILABLE');
     isChanging.set(false);
+    statusReason.set(null);
     TestBed.configureTestingModule({
       imports: [
         AgentStatusSwitcherComponent,
@@ -38,6 +40,7 @@ describe('AgentStatusSwitcherComponent (FE-134)', () => {
             currentStatus,
             statusSince: signal<number | null>(Date.now()),
             isChanging,
+            statusReason,
             changeStatus,
           },
         },
@@ -60,6 +63,36 @@ describe('AgentStatusSwitcherComponent (FE-134)', () => {
     expect(trigger().getAttribute('aria-haspopup')).toBe('menu');
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
     expect(trigger().getAttribute('data-status-tone')).toBe(AGENT_STATUS_CONFIG.AVAILABLE.tone);
+  });
+
+  it.each([
+    ['NO_ANSWER', 'Nieodebrane połączenie na telefonie'],
+    ['REJECTED', 'Odrzucone połączenie na telefonie'],
+    ['UNREACHABLE', 'Telefon nieosiągalny podczas połączenia'],
+  ])('shows the %s reason on BREAK as announced, referenced text (FE-218)', (reason, text) => {
+    const region = root.querySelector('.status-switcher__reason') as HTMLElement;
+    expect(region.getAttribute('role')).toBe('status');
+
+    currentStatus.set('BREAK');
+    statusReason.set(reason);
+    fixture.detectChanges();
+    expect(region.textContent?.trim()).toBe(text);
+    expect(trigger().getAttribute('aria-describedby')).toBe(region.id);
+
+    currentStatus.set('AVAILABLE');
+    statusReason.set(null);
+    fixture.detectChanges();
+    expect(region.textContent?.trim()).toBe('');
+    expect(trigger().hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('shows no reason for a manual BREAK (FE-218)', () => {
+    currentStatus.set('BREAK');
+    fixture.detectChanges();
+    const region = root.querySelector('.status-switcher__reason') as HTMLElement;
+    expect(region.textContent?.trim()).toBe('');
+    expect(region.classList).toContain('status-switcher__reason--empty');
+    expect(trigger().hasAttribute('aria-describedby')).toBe(false);
   });
 
   it('lists every status with its tone and marks the current one as checked', () => {

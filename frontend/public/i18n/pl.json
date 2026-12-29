@@ -256,7 +256,12 @@
       "breakDuration": "Czas trwania przerwy",
       "errorLoad": "Nie udało się pobrać statusu agenta.",
       "errorChange": "Nie udało się zmienić statusu. Spróbuj ponownie.",
-      "changedAnnouncement": "Status zmieniony na: {{status}}"
+      "changedAnnouncement": "Status zmieniony na: {{status}}",
+      "reason": {
+        "NO_ANSWER": "Nieodebrane połączenie na telefonie",
+        "REJECTED": "Odrzucone połączenie na telefonie",
+        "UNREACHABLE": "Telefon nieosiągalny podczas połączenia"
+      }
     },
     "desktop": {
       "title": "Panel agenta",

@@ -26,7 +26,23 @@ $ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
     }
   }
 
-  // Visually hidden live region.
+  // Why the server put the agent on BREAK (FE-218). Wraps to two lines instead of truncating:
+  // the sentence is the whole information, and the bar is 48px even in compact mode.
+  &__reason {
+    max-width: 11rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--text-2);
+
+    // Tablet-width bar: the pill never shrinks, so a wide sentence would push into the user chip
+    // and Logout (FE-218). Three short lines (48px) still fit the compact bar.
+    @include bp.down(lg) {
+      max-width: 7rem;
+    }
+  }
+
+  // Visually hidden live regions (an empty reason must not add a flex gap).
+  &__reason--empty,
   &__live {
     position: absolute;
     width: 1px;

@@ -256,7 +256,12 @@
       "breakDuration": "Break duration",
       "errorLoad": "Failed to load agent status.",
       "errorChange": "Failed to change status. Please try again.",
-      "changedAnnouncement": "Status changed to: {{status}}"
+      "changedAnnouncement": "Status changed to: {{status}}",
+      "reason": {
+        "NO_ANSWER": "Missed call on phone",
+        "REJECTED": "Call declined on phone",
+        "UNREACHABLE": "Phone was unreachable for the call"
+      }
     },
     "desktop": {
       "title": "Agent Desktop",

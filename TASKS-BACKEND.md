@@ -14834,7 +14834,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-356 ✅
 **Status:** ✅ Zrobione (2026-12-28; założony 2026-12-12; gałąź `feature/epic36-ring-no-answer`, razem z BE-416 i DB-133; CR 3,5/5 → poprawki → re-review 4/5 bez must-fix, ostatnie uwagi „should” (S1, S2, N1, N2, test routingu na Redisie) poprawione, `CR-BACKEND.md`)
-**Blokuje:** BE-362, BE-433, MOB-011, BE-372, BE-400; powiązane: BE-416 ✅ (ta sama logika braku odbioru i odrzucenia po stronie kampanii; zrealizowane razem), DB-133 ✅, FE-218 ⬜, FE-219 ⬜
+**Blokuje:** BE-362, BE-433, MOB-011, BE-372, BE-400; powiązane: BE-416 ✅ (ta sama logika braku odbioru i odrzucenia po stronie kampanii; zrealizowane razem), DB-133 ✅, FE-218 ✅, FE-219 ⬜
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
@@ -14880,7 +14880,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - **Testy:** celowane 39 klas / 784 testy zielone; migracja: `Be357RingNoAnswerMigrationTest`. Pełny `mvn verify`: BUILD SUCCESS (7069 testów, 0 błędów, 2 pominięte; 2026-12-28; pierwszy przebieg wykrył 2 natywne zapytania listy tenantów bez nowej kolumny — naprawione, test `nativeListQueriesHydrateMobileRingTimeout`)
 - **Przekazane dalej:** MOB-011 (test na telefonie: brak odbioru → `BREAK` z powodem; DND, wymuszone zatrzymanie, brak sieci; odrzucenie), FE-218 ⬜ (powód przerwy w UI agenta i supervisora), FE-219 ⬜ (ustawienie czasu dzwonienia w panelu), BE-433 ⬜ (dialer i oddzwonienia, nadal osobno).
 
-**Zależności po realizacji:** `Zależy od` BE-356 ✅; `Blokuje` BE-362, BE-433, MOB-011, BE-372, BE-400 (ich zależność BE-357 ✅ spełniona); powiązane BE-416 ✅, DB-133 ✅, FE-218 ⬜, FE-219 ⬜.
+**Zależności po realizacji:** `Zależy od` BE-356 ✅; `Blokuje` BE-362, BE-433, MOB-011, BE-372, BE-400 (ich zależność BE-357 ✅ spełniona); powiązane BE-416 ✅, DB-133 ✅, FE-218 ✅, FE-219 ⬜.
 
 
 ---
@@ -18957,6 +18957,8 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 - [ ] Odrzucenie konsultacji kończy tylko nogę konsultacyjną, jak dotąd; połączenie wychodzące bez zmian
 - [ ] `hangup` dla przychodzącego kontaktu `ASSIGNED` nie rozłącza klienta także przy starszej wersji panelu w przeglądarce
 - [ ] Odrzucenie jest widoczne w historii kontaktu; działa też w `MockTelephonyAdapter`
+
+**Uwaga z FE-218 ✅ (2026-12-29):** teksty powodu przerwy w UI mówią „na telefonie” (np. „Odrzucone połączenie na telefonie”). Jeśli ten ticket zacznie ustawiać `REJECTED` agentom webowym, trzeba zmienić sformułowanie.
 
 **Testy:** Jednostkowe i integracyjne wyścigów na prawdziwej bazie; MockMvc uprawnień; test ręczny na local-demo z prawdziwym połączeniem.
 

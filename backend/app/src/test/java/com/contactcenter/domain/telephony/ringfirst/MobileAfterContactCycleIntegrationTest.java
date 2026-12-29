@@ -362,7 +362,8 @@ class MobileAfterContactCycleIntegrationTest {
         afterContact.onAfterContactStarted(tenantId, agentId, "CA-campaign", since);
 
         assertThat(queue.all()).singleElement().satisfies(e -> assertThat(e.since()).isEqualTo(since));
-        clock.advance(Duration.ofDays(1)); // past due on the test clock
+        // `since` is the database's real time, not the test clock's: anchor the clock on it, past the 30 s ACW
+        clock.set(since.plusSeconds(31));
         assertThat(afterContact.returnDue(100)).isEqualTo(1);
 
         assertThat(dbStatus()).isEqualTo("AVAILABLE");

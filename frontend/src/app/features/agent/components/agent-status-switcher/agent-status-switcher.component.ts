@@ -14,6 +14,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { statusReasonLabelKey } from '../../../../core/models/agent-status-reason';
 import { AgentStatusService } from '../../services/agent-status.service';
 import {
   AGENT_STATUS_CONFIG,
@@ -65,6 +66,12 @@ export class AgentStatusSwitcherComponent {
 
   protected readonly current = computed(
     () => this.statusConfig[this.statusService.currentStatus()],
+  );
+
+  /** Id of the reason text, referenced by the trigger's `aria-describedby` while it is shown. */
+  protected readonly reasonId = `${this.menuId}-reason`;
+  protected readonly reasonKey = computed(() =>
+    statusReasonLabelKey(this.statusService.currentStatus(), this.statusService.statusReason()),
   );
 
   /** Index the menu should focus once rendered; nudged by repeated arrow presses. */

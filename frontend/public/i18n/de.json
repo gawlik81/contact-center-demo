@@ -256,7 +256,12 @@
       "breakDuration": "Dauer der Pause",
       "errorLoad": "Agentenstatus konnte nicht geladen werden.",
       "errorChange": "Status konnte nicht geändert werden. Bitte erneut versuchen.",
-      "changedAnnouncement": "Status geändert auf: {{status}}"
+      "changedAnnouncement": "Status geändert auf: {{status}}",
+      "reason": {
+        "NO_ANSWER": "Anruf am Telefon verpasst",
+        "REJECTED": "Anruf am Telefon abgelehnt",
+        "UNREACHABLE": "Telefon für Anruf nicht erreichbar"
+      }
     },
     "desktop": {
       "title": "Agenten-Desktop",

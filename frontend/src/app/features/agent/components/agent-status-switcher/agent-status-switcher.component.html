@@ -14,6 +14,7 @@
       aria-haspopup="menu"
       [attr.aria-controls]="menuOpen() ? menuId : null"
       [attr.aria-label]="'agent.desktop.statusTriggerLabel' | transloco: { status: current().labelKey | transloco }"
+      [attr.aria-describedby]="reasonKey() ? reasonId : null"
       (click)="toggle()"
       (keydown)="onTriggerKeydown($event)"
     >
@@ -66,4 +67,17 @@
 
   <!-- Polite announcement of a successful change (the spinner and aria-busy are silent). -->
   <span class="status-switcher__live" role="status" aria-live="polite">{{ announcement() }}</span>
+
+  <!-- Always in the DOM: a live region announces only content added to an existing one, and this
+       reason arrives from the server without any action of the agent (FE-218). -->
+  <span
+    [id]="reasonId"
+    class="status-switcher__reason"
+    [class.status-switcher__reason--empty]="!reasonKey()"
+    role="status"
+  >
+    @if (reasonKey(); as key) {
+      {{ key | transloco }}
+    }
+  </span>
 </div>

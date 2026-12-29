@@ -17,6 +17,8 @@ export interface UserResponse {
   lastName: string;
   role: UserRole;
   status: UserStatus;
+  /** Reason of a system BREAK after a call on the phone (BE-357); null/absent otherwise. */
+  statusReason?: string | null;
   active: boolean;
   skills: string[];
   passwordResetRequired: boolean;

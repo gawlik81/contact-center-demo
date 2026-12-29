@@ -169,6 +169,9 @@
                       }
                     }
                   </span>
+                  @if (reasonKey(user); as key) {
+                    <span class="status-reason">{{ key | transloco }}</span>
+                  }
                 </td>
                 <td>
                   <div class="skills-list" role="list" [attr.aria-label]="'supervisor.users.tableSkills' | transloco">

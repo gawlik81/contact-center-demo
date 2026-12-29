@@ -77,6 +77,7 @@ describe('UserListComponent: reset MFA (FE-205)', () => {
             unregisterTopic: vi.fn(),
             events$: new Subject(),
             isDown: () => false,
+            onConnect: () => () => undefined,
           },
         },
       ],

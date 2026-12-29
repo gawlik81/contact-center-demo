@@ -244,6 +244,17 @@
   }
 }
 
+// Why the server put the agent on BREAK (FE-218): plain text under the badge, so it is read
+// with the status cell and never depends on colour.
+.status-reason {
+  display: block;
+  max-width: 16rem;
+  margin-top: var(--space-1);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: var(--text-2);
+}
+
 // ── Skills ────────────────────────────────────────────────────────────────────
 .skills-list {
   display: flex;

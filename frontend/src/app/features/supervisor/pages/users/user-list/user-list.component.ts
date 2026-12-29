@@ -23,6 +23,8 @@ import {
   filter,
   timer,
   switchMap,
+  merge,
+  Subject,
 } from 'rxjs';
 import { UserService } from '../../../services/user.service';
 import { NotificationService } from '../../../../../core/services/notification.service';
@@ -32,6 +34,10 @@ import {
   canResetMfa,
   classifyMfaResetFailure,
 } from '../../../../../core/services/mfa.service';
+import {
+  statusReasonLabelKey,
+  toStatusReason,
+} from '../../../../../core/models/agent-status-reason';
 import { ConfirmDialogComponent } from '../../../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { WebSocketService } from '../../../../../core/services/websocket.service';
 import { PagedResponse, UserResponse, UserRole, UserStatus } from '../../../models/user.model';
@@ -71,6 +77,9 @@ export class UserListComponent implements OnInit {
   private readonly injector = inject(Injector);
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+
+  /** A (re)connected WS link asks for a silent refetch: events sent meanwhile are not replayed. */
+  private readonly resync$ = new Subject<void>();
 
   readonly loading = signal(false);
   readonly users = signal<UserResponse[]>([]);
@@ -202,6 +211,10 @@ export class UserListComponent implements OnInit {
     { value: 'ADMIN', label: 'role.admin' },
   ];
 
+  reasonKey(user: UserResponse): string | null {
+    return statusReasonLabelKey(user.status, user.statusReason);
+  }
+
   ngOnInit(): void {
     this.filterForm.valueChanges
       .pipe(
@@ -215,8 +228,9 @@ export class UserListComponent implements OnInit {
       });
 
     this.loadUsers();
+    // Before initWebSocket(): the refresh stream must listen when the first connect fires.
+    this.initSilentRefresh();
     this.initWebSocket();
-    this.initPollingFallback();
   }
 
   /**
@@ -234,7 +248,17 @@ export class UserListComponent implements OnInit {
     // navigation do not resubscribe to a topic no longer needed.
     this.destroyRef.onDestroy(() => {
       this.ws.unregisterTopic(supervisorTopic);
+      this.ws.disconnect();
     });
+
+    // Fires on the first connect and on every reconnect.
+    this.destroyRef.onDestroy(this.ws.onConnect(() => this.resync$.next()));
+
+    // Same lifecycle as the supervisor dashboard: the page that shows live data owns the link
+    // (the supervisor shell opens none, so without this the list only had 30 s polling).
+    if (this.ws.connectionState() === 'DISCONNECTED') {
+      this.ws.connect();
+    }
 
     this.ws.events$
       .pipe(
@@ -243,18 +267,25 @@ export class UserListComponent implements OnInit {
       )
       .subscribe((e: WsEvent) => {
         const payload = e.payload as AgentStatusChangedPayload;
-        this.applyStatusUpdate(payload.agentId, payload.status as UserStatus);
+        this.applyStatusUpdate(
+          payload.agentId,
+          payload.status as UserStatus,
+          toStatusReason(payload.statusReason),
+        );
       });
   }
 
   /**
-   * Falls back to polling every 30 s while the WebSocket is disconnected, in error
-   * state or terminally rejected (FORBIDDEN / SESSION_EXPIRED). Switches off automatically once WS reconnects.
+   * Refetches the current page without the skeleton: after every WS (re)connect, and every 30 s
+   * while the WebSocket is disconnected, in error state or terminally rejected (FORBIDDEN /
+   * SESSION_EXPIRED). The polling switches off automatically once WS reconnects.
    */
-  private initPollingFallback(): void {
-    timer(POLLING_INTERVAL_MS, POLLING_INTERVAL_MS)
+  private initSilentRefresh(): void {
+    const polling$ = timer(POLLING_INTERVAL_MS, POLLING_INTERVAL_MS).pipe(
+      filter(() => this.ws.isDown()),
+    );
+    merge(polling$, this.resync$)
       .pipe(
-        filter(() => this.ws.isDown()),
         switchMap(() =>
           this.userService.getUsers(this.buildFilterParams()).pipe(catchError(() => of(null))),
         ),
@@ -273,9 +304,13 @@ export class UserListComponent implements OnInit {
    * Applies a status change to a single agent in the local signal state.
    * Triggers a brief CSS flash animation on the affected row's status badge.
    */
-  private applyStatusUpdate(agentId: string, newStatus: UserStatus): void {
+  private applyStatusUpdate(
+    agentId: string,
+    newStatus: UserStatus,
+    statusReason: string | null,
+  ): void {
     this.users.update((list) =>
-      list.map((u) => (u.id === agentId ? { ...u, status: newStatus } : u)),
+      list.map((u) => (u.id === agentId ? { ...u, status: newStatus, statusReason } : u)),
     );
 
     // Trigger flash animation.

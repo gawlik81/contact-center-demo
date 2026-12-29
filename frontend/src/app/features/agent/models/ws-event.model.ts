@@ -167,6 +167,11 @@ export interface AgentStatusChangedPayload {
    * and from an old backend.
    */
   reason?: AgentStatusChangeReason | null;
+  /**
+   * Why the server put the agent on BREAK after a call on the phone (BE-357). Omitted when there
+   * is none. Typed as string: unknown values are ignored (`toStatusReason`).
+   */
+  statusReason?: string | null;
 }
 
 export type AgentStatusChangeReason = 'PRESENCE_TIMEOUT';

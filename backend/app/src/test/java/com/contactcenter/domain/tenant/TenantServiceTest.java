@@ -51,6 +51,9 @@ class TenantServiceTest {
     private TenantRepository tenantRepository;
 
     @Mock
+    private TenantRowLock tenantRowLock;
+
+    @Mock
     private UserService userService;
 
     @Mock
@@ -1179,7 +1182,7 @@ class TenantServiceTest {
         void internalConfigUpdateDoesNotTouchPermission() {
             activeTenant.setAiAgentsEnabled(true);
 
-            tenantService.updateTenantConfig(TENANT_ID, new HashMap<>(Map.of("ai_agents_enabled", false)));
+            tenantService.updateTenantConfig(TENANT_ID, Map.of("ai_agents_enabled", false), Set.of());
 
             assertThat(activeTenant.isAiAgentsEnabled()).isTrue();
         }

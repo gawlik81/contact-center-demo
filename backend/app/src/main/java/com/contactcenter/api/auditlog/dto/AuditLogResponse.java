@@ -1,6 +1,10 @@
 package com.contactcenter.api.auditlog.dto;
 
 import com.contactcenter.domain.audit.AuditLog;
+import com.contactcenter.domain.tenant.TenantConfigSanitizer;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -35,6 +39,8 @@ public record AuditLogResponse(
         String ipAddress,
         Instant createdAt
 ) {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
     /**
      * Tworzy DTO z encji {@link AuditLog}.
      *
@@ -49,10 +55,36 @@ public record AuditLogResponse(
                 entity.getAction(),
                 entity.getEntityType(),
                 entity.getEntityId(),
-                entity.getOldValue(),
-                entity.getNewValue(),
+                visibleValue(entity, entity.getOldValue()),
+                visibleValue(entity, entity.getNewValue()),
                 entity.getIpAddress(),
                 entity.getCreatedAt()
         );
+    }
+
+    /**
+     * BE-465: TENANT rows written before the fix still hold the full tenant {@code config}, secrets included, so it is
+     * filtered again on the way out. An unreadable value is withheld rather than returned unfiltered.
+     */
+    private static String visibleValue(AuditLog entity, String value) {
+        if (value == null || !"TENANT".equals(entity.getEntityType())) {
+            return value;
+        }
+        try {
+            if (!(JSON.readTree(value) instanceof ObjectNode node)
+                    || !(node.get("config") instanceof ObjectNode config)) {
+                return value;
+            }
+            var hidden = config.propertyNames().stream()
+                    .filter(key -> !TenantConfigSanitizer.isPublicKey(key))
+                    .toList();
+            if (hidden.isEmpty()) {
+                return value;
+            }
+            hidden.forEach(config::remove);
+            return JSON.writeValueAsString(node);
+        } catch (JacksonException e) {
+            return null;
+        }
     }
 }

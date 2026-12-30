@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406, BE-414 ✅; BE-355 ✅ 2026-12-27; BE-356 ✅ 2026-12-27; BE-357 ✅ i BE-416 ✅ 2026-12-28; BE-358 ✅ 2026-12-28; BE-359 ✅ 2026-12-28; nowe ⬜ BE-405, BE-408…BE-413, BE-433; nowy ⬜ BE-465 2026-12-29) | 21 | 0 | 20 | 0 | 41 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354, BE-407, BE-406, BE-414 ✅; BE-355 ✅ 2026-12-27; BE-356 ✅ 2026-12-27; BE-357 ✅ i BE-416 ✅ 2026-12-28; BE-358 ✅ 2026-12-28; BE-359 ✅ 2026-12-28; nowe ⬜ BE-405, BE-408…BE-413, BE-433; BE-465 ✅ 2026-12-30) | 22 | 0 | 19 | 0 | 41 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28) | 18 | 0 | 56 | 0 | 74 | — |
-| **RAZEM** | | **325** | **2** | **139** | **3** | **469** | |
+| **RAZEM** | | **327** | **2** | **137** | **3** | **469** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -19696,7 +19696,7 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-29, z review FE-219; zatwierdzony przez właściciela 2026-12-29)
+**Status:** ✅ Zrobione (2026-12-30; założony 2026-12-29 z review FE-219, zatwierdzony przez właściciela 2026-12-29; gałąź `fix/be465-tenant-lost-update`; CR 4,5/5 → re-review 4,5/5, `CR-BACKEND.md`; pełny `mvn verify`: 7276 testów, 0 failures, 0 errors, 2 skipped)
 **Blokuje:** brak; powiązane: FE-219 ✅, BE-357 ✅, BE-358 ✅, BE-359 ✅
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Agent:** `backend-dev-expert`
@@ -19706,13 +19706,23 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Do zrobienia:** wybrać jedno rozwiązanie i uzasadnić wybór: `@DynamicUpdate` na `Tenant` (zapisywane tylko zmienione kolumny), `@Version` z 409 przy konflikcie albo zapytania UPDATE na poziomie pól. Uwzględnić natywne zapytania listy tenantów w `TenantRepository` oraz `TenantAiAgentsEnabledIntegrationTest`.
 
 **Kryteria akceptacji:**
-- [ ] Test współbieżny: dwa PATCH-e różnych ustawień tego samego tenanta są oba utrwalone
-- [ ] Brak regresji w testach tenanta
-- [ ] Przy wyborze `@Version`: migracja oraz obsługa 409 we frontendzie (powiązany ticket FE)
-- [ ] Wybrane rozwiązanie uzasadnione w notatce wykonania
+- [x] Test współbieżny: dwa PATCH-e różnych ustawień tego samego tenanta są oba utrwalone
+- [x] Brak regresji w testach tenanta
+- [x] Przy wyborze `@Version`: migracja oraz obsługa 409 we frontendzie (powiązany ticket FE) — nie dotyczy: `@Version` nie został wybrany
+- [x] Wybrane rozwiązanie uzasadnione w notatce wykonania
 
 **Testy:** integracyjny współbieżny na prawdziwej bazie; istniejące testy tenanta.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane FE-219 ✅, BE-357 ✅, BE-358 ✅, BE-359 ✅.
+**Wynik (2026-12-30):**
+- **Decyzja:** `@DynamicUpdate` na `Tenant` oraz pesymistyczna blokada wiersza tylko tam, gdzie scalany jest wspólny JSONB `config`. Bez `@Version`, bez migracji, bez ticketu FE. Ustawienia to osobne kolumny, więc `@DynamicUpdate` zapisuje tylko zmienione; `@Version` dawałby 409 przy niezależnych zmianach i wymagałby migracji oraz pracy we frontendzie.
+- **Blokada:** `TenantRowLock.refreshForUpdate` (flush, potem refresh z `PESSIMISTIC_WRITE`, czyli `FOR NO KEY UPDATE`, więc wstawienia z FK do `tenant` nie są blokowane). Używana przy limitach w ogólnym PATCH-u, w Twilio `PATCH /{id}/config` i w konfiguracji e-mail.
+- **Błąd konfiguracji e-mail naprawiony przy okazji:** `EmailController` czytał całą mapę `config` poza transakcją i zapisywał ją z powrotem; teraz woła `updateTenantConfig(UUID, Map changes, Set removedKeys)`, a scalanie odbywa się pod blokadą. Puste lub `null` hasło nie nadpisuje zapisanego.
+- **Zakres rozszerzony decyzją właściciela 2026-12-30 (bezpieczeństwo):** `TenantResponse` zwracał cały `config`, łącznie z zaszyfrowanym `email_password`, do ADMIN, SUPERVISOR i SUPER_ADMIN. Nowy `TenantConfigSanitizer` z listą dozwolonych kluczy publicznych, używany przez `TenantResponse.from`; `AuditAspect` filtruje przy zapisie, a `AuditLogResponse` przy odczycie (audyt serializował encję `Tenant` z pełnym `config`). `email_password` to jedyny sekret w `tenant.config` (sekrety Twilio, AI, voicebota i push są gdzie indziej). `Tenant.config` ma `@ToString.Exclude`; test-strażnik sprawdza, że zapisywane klucze `config` są sklasyfikowane.
+- **Stare wiersze `audit_log` (decyzja właściciela):** szyfrogram zostaje w bazie; bez migracji czyszczącej i bez ticketu — API już go nie zwraca, a partycje wygasają po 24 miesiącach.
+- **Testy:** `TenantConcurrentUpdateIntegrationTest` (5, wymuszony przeplot, czerwone bez poprawki), `EmailConfigControllerTest` (6), `TenantConfigSecretsMvcTest` (15), `TenantConfigAuditSecretsTest` (2), test-strażnik `TenantConfigKeyClassificationTest`. Pełny `mvn verify`: 7276 testów, 0 failures, 0 errors, 2 skipped.
+- **Code review:** 4,5/5 → re-review 4,5/5; wszystkie uwagi „should” i drobne poprawione, poza istniejącym wcześniej brakiem `assertSameTenantUnlessSuperAdmin` w `updateTenantConfig` (jedyny wywołujący bierze id z `TenantContext`).
+- **Znane ograniczenie:** dwa zapisy tego samego pola to nadal „ostatni wygrywa”.
+
+**Zależności po realizacji:** `Zależy od` brak; `Blokuje` brak; powiązane FE-219 ✅, BE-357 ✅, BE-358 ✅, BE-359 ✅.

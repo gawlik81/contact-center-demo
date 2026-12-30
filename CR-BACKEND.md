@@ -10931,3 +10931,85 @@ Czytane bez uruchamiania Mavena. Zakres: `MobileAfterContactService`, `RedisAfte
 
 ### Summary
 4/5 — wszystkie zgloszone punkty zamkniete poprawnie, ale nowe `retryLater` unieważnia 1-godzinny drop (zatruty wpis zyje wiecznie), a fallback powrotu w `afterCommit` nie commituje; oba male, lokalne poprawki.
+
+---
+
+## Review: BE-465 (utracona aktualizacja ustawien tenanta: @DynamicUpdate + blokada wiersza dla `config`, branch fix/be465-tenant-lost-update, uncommitted na f65ecca3) — 2026-12-30
+
+Zakres: `Tenant`, `TenantRepository`, `TenantRowLock(Impl)`, `TenantService(Impl)`, `EmailController`, `TenantServiceTest`, `TenantConcurrentUpdateIntegrationTest`.
+
+**Ocena: 4,5/5.** Brak blockerow. Rozwiazanie poprawne i zweryfikowane wykonaniem.
+
+### MUST-FIX
+_None identified._
+
+### SHOULD-FIX
+- **S1. TenantServiceImpl.java:311-314 — blokada w sciezce limitow ogolnego PATCH-a nie ma testu.** Po usunieciu tylko tego `refreshForUpdate` wszystkie 4 testy `TenantConcurrentUpdateIntegrationTest` przechodza (`generalUpdateKeepsOtherSettings` wysyla `limits = null`). Dodaj (sprawdzone: czerwony bez blokady, zielony z nia):
+  ```java
+  @Test
+  void limitsPathMergesCurrentRow() {
+      interleaved(
+              () -> service.updateTenant(tenantId, new UpdateTenantRequest(null, null,
+                      new TenantResourceLimitsDto(7, 8, 9, null))),
+              () -> service.updateTenantConfig(tenantId, Map.of("email_enabled", true), Set.of()));
+      assertThat(column("config->>'email_enabled'")).isEqualTo("true");
+      assertThat(column("config->>'max_agents'")).isEqualTo("7");
+  }
+  ```
+- **S2. EmailController.java:345-362 — zmieniona semantyka `PUT /api/email/config` bez zadnego testu** (`EmailControllerTest` obejmuje tylko wysylke). Dodaj test kontrolera z przechwyceniem argumentow `updateTenantConfig`: (a) puste/`null` haslo: brak klucza `email_password` w `changes`, odpowiedz `hasPassword=true` przy istniejacym hasle; (b) nowe haslo: klucz = wynik `encrypt`; (c) `defaultQueueId=null`: `email_default_queue_id` w `removedKeys`, nie w `changes`; (d) `defaultQueueId` ustawione: w `changes`, `removedKeys` puste.
+
+### NIT
+- **TenantRepository.java:31** Javadoc wskazuje stara sygnature `updateTenantConfig(UUID, java.util.Map)`.
+- **EmailController.java:34-37** `Set` zaimportowany przed `List`.
+- **EmailController.java:361-362** `config.putAll/removeAll` mutuje mape odlaczonej encji tylko po to, by `EmailConfigResponse.from` odczytal `email_default_queue_id`; wystarczy przekazac `changes`.
+- **TenantServiceImpl.java:670** `updateTenantConfig` nie ma `assertSameTenantUnlessSuperAdmin` (stan sprzed zmiany; jedyny wywolujacy bierze id z `TenantContext`). Warto dodac przy okazji zmiany sygnatury.
+- **Tenant.java (`@DynamicUpdate`)** Jawne ustawienie wartosci rownej wczytanej (np. `status=ACTIVE`) nie jest teraz zapisywane, wiec rownolegla zmiana zostaje. To poprawna serializacja "ten PATCH byl wczesniej"; bez akcji.
+- **TASKS-BACKEND.md BE-465** Przed commitem: status i uzasadnienie wyboru (kryterium akceptacji).
+
+### Zweryfikowane
+- `@DynamicUpdate` wystarcza dla zapisow nie dotykajacych `config`: proba z 12 ksztaltami JSONB (BigInteger, 1e400, liczby o duzej precyzji, `null`, zagniezdzenia, polskie znaki) i rownoleglym UPDATE `config` przez JDBC: SQL to zawsze `update tenant set mobile_ring_timeout_seconds=?,updated_at=?`, zmiana rownolegla zachowana. Hibernate 7 porownuje mape po wartosci.
+- `refreshForUpdate`: flush przed refresh, wiec zmiany z tej transakcji nie gina; we wszystkich 3 sciezkach wywolany przed modyfikacja encji, wszystkie `@Transactional` (bez transakcji `flush` rzuci wyjatek).
+- Blokada `FOR NO KEY UPDATE` (test z `FOR KEY SHARE NOWAIT`): 42 FK do `tenant` nie sa blokowane. W kodzie i migracjach brak innych blokad/UPDATE wiersza `tenant` poza `TenantServiceImpl`, `enableAiAgentsIfDisabled` (tylko kolumna `ai_agents_enabled`) i triggerem `updated_at`; cyklu blokad nie znaleziono.
+- Wszystkie sciezki zapisu `config`: create (nowy wiersz), limity (`updateTenant`), Twilio, `updateTenantConfig` (e-mail). Kazda modyfikacja istniejacego `config` idzie pod blokada.
+- Haslo e-mail: FE wysyla `password: null` dla pustego pola; zapisane haslo zostaje, jak przed zmiana. Autoryzacja i kontrakt wyjatkow bez zmian.
+- Testy: bez obu mechanizmow czerwone 4/4; bez `@DynamicUpdate` 2/4; bez blokady Twilio 2/4; bez blokady w `updateTenantConfig` 1/4. Przeplot wymuszony (transakcja zewnetrzna + REQUIRES_NEW, detekcja czekajacego przez `pg_stat_activity`), bez sleepow.
+
+### Poza zakresem (stan sprzed zmiany)
+- `TenantResponse.from` zwraca caly `config`, wiec `GET/PATCH /api/tenants/{id}/config` oddaje ADMIN/SUPERVISOR takze zaszyfrowane `email_password` (SUPERVISOR nie ma dostepu do konfiguracji e-mail). Warto zalozyc ticket.
+
+### Testy uruchomione
+`mvn -q test -pl app -am -Dtest='TenantConcurrentUpdateIntegrationTest,TenantServiceTest,EmailControllerTest,Tenant*Test,FullApplicationContextStartupTest,IllegalArgumentContractTest'`: 40 klas, 513 testow, 0 failures. Pelny `mvn verify` celowo nie uruchamiany.
+
+### Re-review — 2026-12-30
+
+**Ocena: 4,5/5.** Brak blockerow i MUST-FIX. Naprawa wycieku `email_password` jest kompletna dla API i audytu; zostaja drobiazgi.
+
+#### Status poprzednich pozycji
+- **S1** (test sciezki limitow): zamkniete, `limitsPathMergesCurrentRow` (klasa ma 5 testow, zielone).
+- **S2** (test `PUT /api/email/config`): zamkniete, `EmailConfigControllerTest` 6 przypadkow.
+- **NIT** Javadoc, kolejnosc importow, `EmailConfigResponse.from(changes)`: zamkniete. `assertSameTenant` w `updateTenantConfig`: bez zmian (stan sprzed zmiany, nieblokujace).
+- **Poza zakresem** (ekspozycja `config`): naprawione w tej galezi (decyzja wlasciciela).
+- **TASKS-BACKEND.md BE-465**: nadal niezaktualizowane; przed commitem dodac status, uzasadnienie i rozszerzony zakres (sanityzacja sekretow).
+
+#### SHOULD-FIX
+_None identified._
+
+#### NIT
+- **TenantConfigSanitizer.java:19-24** brak `social_default_queue_id` (`SocialDefaultQueueResolver.java:35`). To nie sekret (UUID kolejki), a teraz jest ukryty w API i audycie. Nie ma writera w API ani odczytu we froncie, wiec nic sie nie psuje; dopisac do `PUBLIC_KEYS`.
+- **Tenant.java:~44 (`@ToString`)** obejmuje `config` z zaszyfrowanym haslem. Nie znaleziono logowania encji, ale dodac `@ToString.Exclude` na polu `config` (jedna linia, obrona w glab).
+- **Straznik klasyfikacji**: tylko klucze e-mail maja test. Allowlista jest fail-closed (nowy klucz = ukryty, nie wyciek), wiec to opcjonalne: test, ze klucze zapisywane przez `createTenant`/`updateTenant`/`updateTwilioConfig` naleza do `PUBLIC_KEYS`.
+- **TenantConfigSecretsMvcTest `patchingTheFilteredResponseBackKeepsSecrets`** przechodzi takze bez sanitizera (DTO PATCH nie wiaze `config`). Jest to test charakteryzujacy, nie dowod dzialania sanitizera; bez akcji.
+- **AuditAspect.java:3, TenantResponse.java:4** import `TenantConfigSanitizer` poza kolejnoscia; **AuditLogResponse.java** pole statyczne `JSON` w srodku klasy, miedzy metodami.
+
+#### Stare wiersze `audit_log` (osobny ticket, nie blokuje)
+Wiersze sprzed zmiany nadal maja szyfrogram AES-GCM w bazie. API juz go nie oddaje, klucz jest poza baza, partycje wygasaja po `retention.platform.audit-log-months` (24). Rekomendacja: ticket o niskim priorytecie, `V177` z `old_value #- '{config,email_password}'` (to samo dla `new_value`, `entity_type='TENANT'`). Uwaga: `audit_log` ma FORCE RLS z politykami SELECT/INSERT, wiec zwykly UPDATE moze po cichu zmienic 0 wierszy; wzorowac sie na obsludze RLS w `V162`. Nie edytowac zastosowanych migracji.
+
+#### Zweryfikowane
+- Inwentarz writerow `config`: `createTenant`, limity w `updateTenant`, Twilio, `updateTenantConfig` (e-mail) oraz defaulty V002/V999 (`recording_retention_days`). Innych writerow nie ma; jedyny sekret to `email_password`. Sekrety Twilio, AI, voicebot i push sa w osobnych tabelach.
+- Inne wyjscia: `TenantResponse.from` (wszystkie endpointy tenanta), `AuditLogResponse`, `GET /api/email/config` (tylko `hasPassword`), publiczna lista tenantow (tylko id i name). Nie znaleziono zrzutu `config` w eksportach, ETL (`dw/`), WS ani AMQP poza audytem (filtrowanym przy zapisie).
+- Front czyta `max_*`, `timezone`, `twilio_*`: wszystkie na allowliscie. `mobile/` nie czyta `config` tenanta.
+- Audyt: `Tenant` i `TenantResponse` maja `config` na najwyzszym poziomie; zadna inna audytowana encja nie osadza `Tenant`. Filtr odczytu dziala tylko dla `TENANT`; wartosci bez `config` lub bez ukrytych kluczy wracaja bajt w bajt.
+- Mutacje (na kopii `backend/`): sanitizer przepuszczajacy wszystko = 16/17 czerwonych; bez filtra w `AuditAspect` = 1/17; bez filtra w `AuditLogResponse` = 1/17.
+
+#### Testy uruchomione
+`-Dtest='Tenant*Test,*Tenant*MvcTest,Email*ControllerTest,AuditAspectTest,AuditLog*Test,TenantConcurrentUpdateIntegrationTest,FullApplicationContextStartupTest'`: 42 klasy, 529 testow, 0 failures, 0 errors, 0 skipped. Pelny `mvn verify` celowo nie uruchamiany (do wykonania raz przed commitem).

@@ -2,6 +2,7 @@ package com.contactcenter.domain.tenant;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
@@ -21,8 +22,13 @@ import java.util.UUID;
  * <p>Pole {@code config} jest przechowywane jako JSONB w PostgreSQL i mapowane
  * przez {@link JsonMapConverter}. Zawiera limity zasobów:
  * {@code max_agents}, {@code max_queues}, {@code max_campaigns}.
+ *
+ * <p><strong>BE-465:</strong> {@link DynamicUpdate} makes an UPDATE write only the changed columns, so concurrent
+ * changes of different settings do not revert each other. It does not protect a read-merge-write of one column:
+ * every path that merges into {@link #config} must first call {@code TenantRowLock#refreshForUpdate}.
  */
 @Entity
+@DynamicUpdate
 @Table(name = "tenant")
 @Getter
 @Setter
@@ -58,6 +64,7 @@ public class Tenant {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "config", nullable = false, columnDefinition = "jsonb")
     @Builder.Default
+    @ToString.Exclude // BE-465: holds encrypted secrets (email_password)
     private Map<String, Object> config = defaultConfig();
 
     /**

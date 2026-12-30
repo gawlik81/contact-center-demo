@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -220,17 +221,17 @@ public interface TenantService {
     Optional<Tenant> findTenantEntity(UUID tenantId);
 
     /**
-     * Aktualizuje konfigurację (JSONB) tenanta i zapisuje encję.
+     * Scala zmiany z konfiguracją (JSONB) tenanta i zapisuje encję.
      *
-     * <p>Nadpisuje całą mapę {@code config} – wywołujący odpowiada za scalenie
-     * z istniejącą konfiguracją (np. poprzez {@link #findTenantEntity(UUID)}
-     * i modyfikację {@code tenant.getConfig()}).
+     * <p>BE-465: scalanie odbywa się na aktualnym wierszu pod blokadą, więc wywołujący przekazuje tylko klucze,
+     * które zmienia, a nie całą mapę odczytaną wcześniej. Pozostałe klucze zostają bez zmian.
      *
-     * @param tenantId UUID tenanta do aktualizacji
-     * @param config   nowa konfiguracja JSONB
+     * @param tenantId    UUID tenanta do aktualizacji
+     * @param changes     klucze do ustawienia
+     * @param removedKeys klucze do usunięcia
      * @throws com.contactcenter.domain.exception.ResourceNotFoundException gdy tenant nie istnieje
      */
-    void updateTenantConfig(UUID tenantId, Map<String, Object> config);
+    void updateTenantConfig(UUID tenantId, Map<String, Object> changes, Set<String> removedKeys);
 
     /**
      * Uprawnienie platformy "agenci AI" tenanta ({@code tenant.ai_agents_enabled}, BE-320).
@@ -267,5 +268,5 @@ public interface TenantService {
      * Ids of every tenant (one query). For callers that must decide "does this tenant exist" for an UNAUTHENTICATED
      * request without a query per request (voicebot webhooks, BE-325/BE-326). Callers must cache the result.
      */
-    java.util.Set<UUID> findAllTenantIds();
+    Set<UUID> findAllTenantIds();
 }

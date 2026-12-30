@@ -161,7 +161,7 @@ public class IdempotencyService {
     private static IdempotencyConflictException unknown() {
         return new IdempotencyConflictException(IdempotencyConflictException.Code.OUTCOME_UNKNOWN,
                 "Pierwsze żądanie z tym kluczem mogło zostać zrealizowane, ale jego wynik jest nieznany. "
-                        + "Nie powtarzamy go automatycznie: sprawdź, czy wiadomość została wysłana, i dopiero wtedy użyj nowego klucza.");
+                        + "Nie powtarzamy go automatycznie: sprawdź, czy operacja została wykonana, i dopiero wtedy użyj nowego klucza.");
     }
 
     private void sleep() {

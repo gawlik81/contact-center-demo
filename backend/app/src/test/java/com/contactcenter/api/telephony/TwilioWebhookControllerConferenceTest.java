@@ -104,6 +104,19 @@ class TwilioWebhookControllerConferenceTest {
         TenantContext.clear();
     }
 
+    @Test
+    @DisplayName("BE-360: contactId z URL callbacku trafia na kontakt rezerwacji przed obsluga statusu")
+    void statusCallback_linksTheReservedContact() {
+        when(httpRequest.getParameter("contactId")).thenReturn(CONTACT_ID.toString());
+
+        controller.handleStatusCallback(httpRequest, "CA0123456789abcdef0123456789abcdef", "+48555010001",
+                "+48555010123", "initiated", "outbound-api", null, TENANT_ID.toString());
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(twilioAdapter);
+        order.verify(twilioAdapter).linkReservedContact("CA0123456789abcdef0123456789abcdef", TENANT_ID, CONTACT_ID);
+        order.verify(twilioAdapter).handleWebhookStatusUpdate(any(), any(), any(), any(), any(), any());
+    }
+
     // =========================================================================
     // Scenariusze: kontakt QUEUED / ASSIGNED → powinien otrzymać ABANDONED
     // =========================================================================

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.telephony;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.customer.CustomerCliResult;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import lombok.RequiredArgsConstructor;
@@ -37,7 +38,7 @@ class TelephonyEventPublisherImpl implements TelephonyEventPublisher {
 
             log.info("[Telephony] Event opublikowany: type={}, callId={}, tenant={}, from={}, to={}",
                     event.getEventType(), event.getCallId(),
-                    event.getTenantId(), event.getFrom(), event.getTo());
+                    event.getTenantId(), PhoneMasking.mask(event.getFrom()), PhoneMasking.mask(event.getTo()));
 
         } catch (AmqpException e) {
             log.error("[Telephony] Błąd publikacji eventu: type={}, callId={}, error={}",

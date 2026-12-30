@@ -238,7 +238,37 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
         // Tworzy rekord contact w DB – UUID z rekordu jest wysyłany do frontendu jako contactId.
         // Dla połączenia wychodzącego klientem jest strona docelowa (to), stąd direction=OUTBOUND.
         UUID contactId = persistMockContact(tenantId, agentId, to, now, callId, "OUTBOUND");
+        return placeOutbound(tenantId, from, to, agentId, contactId, callId, now);
+    }
 
+    @Override
+    public CallSession initiateCallForContact(UUID tenantId, String from, String to, UUID agentId, UUID contactId) {
+        String callId = generateCallId();
+        contactService.backfillCallSidInMetadata(contactId, callId, tenantId);
+        return placeOutbound(tenantId, from, to, agentId, contactId, callId, Instant.now());
+    }
+
+    @Override
+    public void abortOutboundCall(UUID tenantId, UUID contactId, boolean agentFailed) {
+        String callId = contactIdToCallId.get(contactId);
+        CallSession session = callId == null ? null : sessions.get(callId);
+        if (session == null || session.getStatus() == CallSession.CallStatus.ENDED
+                || !tenantId.equals(session.getTenantId()) || !"OUTBOUND".equals(session.getDirection())
+                || (!agentFailed && session.getClientAnsweredAt() != null)) {
+            return;
+        }
+        Instant now = Instant.now();
+        sessions.put(callId, session.withStatus(CallSession.CallStatus.ENDED).withEndedAt(now));
+        contactIdToCallId.remove(contactId);
+        contactService.updateContactStatusIfNotTerminal(contactId, tenantId, agentFailed ? "ERROR" : "NOT_REACHED", now);
+        if (agentFailed) {
+            eventPublisher.publishHangup(callId, contactId, tenantId, session.getAgentId(), session.getFrom(),
+                    session.getTo(), OUTCOME_AGENT_LEG_FAILED);
+        }
+    }
+
+    private CallSession placeOutbound(UUID tenantId, String from, String to, UUID agentId, UUID contactId,
+                                      String callId, Instant now) {
         CallSession session = CallSession.builder()
                 .callId(callId)
                 .tenantId(tenantId)
@@ -248,6 +278,7 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
                 .status(CallSession.CallStatus.RINGING)
                 .startedAt(now)
                 .contactId(contactId)
+                .direction("OUTBOUND")
                 .build();
 
         sessions.put(callId, session);
@@ -367,7 +398,9 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
         // Jeśli agent nigdy nie odebrał (answeredAt == null), status to ABANDONED – klient rozłączył się
         // zanim agent odpowiedział (softfon dzwonił, agent nie kliknął "Odbierz").
         if (session.getContactId() != null && !"CONSULTATION".equals(session.getDirection())) {
-            String endStatus = session.getAnsweredAt() != null ? "COMPLETED" : "ABANDONED";
+            // as in the Twilio adapter: an outbound call nobody answered is NOT_REACHED, not ABANDONED
+            String endStatus = session.getAnsweredAt() != null ? "COMPLETED"
+                    : "OUTBOUND".equals(session.getDirection()) ? "NOT_REACHED" : "ABANDONED";
             contactService.updateContactStatusOnTelephonyEvent(
                     session.getContactId(), session.getTenantId(), endStatus, endedAt);
         }

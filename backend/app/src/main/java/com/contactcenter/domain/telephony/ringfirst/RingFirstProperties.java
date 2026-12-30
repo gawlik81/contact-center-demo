@@ -24,6 +24,14 @@ public class RingFirstProperties {
     private int ringTimeoutSeconds = 30;
 
     /**
+     * BE-360: how long the leg of an OUTBOUND call ({@code intent=outbound}, auto-accepted by the app) may stay
+     * unanswered before the call is given up. Owner decision (2026-12-30): the default {@code 0} means the tenant's
+     * {@code mobile_ring_timeout_seconds}, the same ring time as for incoming calls; a positive value overrides it for
+     * all tenants. Note that Twilio adds a buffer of about 5 s to the {@code timeout} of an outbound leg.
+     */
+    private int outboundAnswerTimeoutSeconds = 0;
+
+    /**
      * Margin after the attempt's ring time during which {@code ContactAssignmentMonitor} still leaves the contact
      * alone (callback delivery delay). After {@code ringTimeout + monitorSkipGrace} a leg without a terminal callback no
      * longer shields the contact: the monitor first RECONCILES it (fetches the leg from the provider) and only then

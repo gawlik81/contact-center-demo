@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.api.user.dto.AgentStatusChangedEvent;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.AppUser.UserStatus;
@@ -120,7 +121,7 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
     private String resolveFromNumber(Campaign campaign, UUID tenantId) {
         if (StringUtils.hasText(campaign.getCallerId())) {
             log.debug("[Dialer] Używam caller_id kampanii: {}, kampania={}",
-                    maskPhone(campaign.getCallerId()), campaign.getCampaignId());
+                    PhoneMasking.mask(campaign.getCallerId()), campaign.getCampaignId());
             return campaign.getCallerId();
         }
         try {
@@ -130,14 +131,14 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
                     .orElse(null);
             if (perTenantNumber != null) {
                 log.debug("[Dialer] Używam numeru per-tenant z TenantTwilioConfig: {}, tenant={}",
-                        maskPhone(perTenantNumber), tenantId);
+                        PhoneMasking.mask(perTenantNumber), tenantId);
                 return perTenantNumber;
             }
         } catch (Exception e) {
             log.warn("[Dialer] Błąd odczytu per-tenant phone_number, tenant={}: {} – fallback do defaultOutboundNumber",
                     tenantId, e.getMessage());
         }
-        log.debug("[Dialer] Używam defaultOutboundNumber: {}, tenant={}", maskPhone(defaultOutboundNumber), tenantId);
+        log.debug("[Dialer] Używam defaultOutboundNumber: {}, tenant={}", PhoneMasking.mask(defaultOutboundNumber), tenantId);
         return defaultOutboundNumber;
     }
 
@@ -391,7 +392,7 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
         CallSession session;
         try {
             log.info("[Dialer] Inicjowanie połączenia: kampania={}, kontakt={}, numer={}, agent={}, tenant={}",
-                    campaignId, recordId, maskPhone(claim.phone()), agentId, tenantId);
+                    campaignId, recordId, PhoneMasking.mask(claim.phone()), agentId, tenantId);
 
             String fromNumber = resolveFromNumber(campaign, tenantId);
             session = telephonyAdapter.initiateCall(tenantId, fromNumber, claim.phone(), agentId,
@@ -890,20 +891,6 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
     }
 
     /**
-     * Maskuje numer telefonu dla logów (widoczne ostatnie 4 cyfry).
-     *
-     * @param phone numer telefonu
-     * @return zamaskowany numer (np. "+48****5678")
-     */
-    private String maskPhone(String phone) {
-        if (phone == null || phone.length() <= 4) {
-            return "****";
-        }
-        return phone.substring(0, phone.length() - 4).replaceAll("\\d", "*")
-                + phone.substring(phone.length() - 4);
-    }
-
-    /**
      * Ustawia kontekst tenant RLS dla JdbcTemplate przez parametryzowane zapytanie.
      *
      * <p>Używa bindowania parametru zamiast string concatenation – eliminuje ryzyko
@@ -954,6 +941,12 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
     @Override
     public Optional<Map<String, Object>> findRecordForManualDial(UUID recordId, UUID campaignId, UUID tenantId) {
         return campaignContactRepository.findRecordForManualDial(recordId, campaignId, tenantId);
+    }
+
+    @Transactional
+    @Override
+    public AgentGate checkAgentVoiceFree(UUID tenantId, UUID agentId) {
+        return campaignContactRepository.checkAgentVoiceFree(tenantId, agentId);
     }
 
     @Transactional

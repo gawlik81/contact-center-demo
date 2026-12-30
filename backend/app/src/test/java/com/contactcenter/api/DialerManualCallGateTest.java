@@ -79,6 +79,8 @@ class DialerManualCallGateTest {
     @Mock private TelephonyAdapter telephonyAdapter;
     @Mock private ContactService contactService;
     @Mock private UserService userService;
+    @Mock private com.contactcenter.domain.telephony.outbound.OutboundCallService outboundCallService;
+    @Mock private com.contactcenter.domain.idempotency.IdempotencyService idempotencyService;
 
     @InjectMocks
     private DialerController dialerController;
@@ -167,7 +169,7 @@ class DialerManualCallGateTest {
         when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("boom"));
 
-        assertThatThrownBy(() -> dialerController.initiateManualCall(request))
+        assertThatThrownBy(() -> dialerController.initiateManualCall(null, request))
                 .isInstanceOf(IllegalStateException.class);
 
         verify(progressiveDialerService).releaseManualDialAfterUnknownOutcome(eq(RECORD_ID), eq(CAMPAIGN_ID),
@@ -184,7 +186,7 @@ class DialerManualCallGateTest {
         when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
                 .thenThrow(new com.twilio.exception.ApiConnectionException("no response"));
 
-        assertThatThrownBy(() -> dialerController.initiateManualCall(request))
+        assertThatThrownBy(() -> dialerController.initiateManualCall(null, request))
                 .isInstanceOf(com.contactcenter.domain.exception.CallOutcomeUnknownException.class)
                 .hasCauseInstanceOf(com.twilio.exception.ApiConnectionException.class);
 
@@ -201,7 +203,7 @@ class DialerManualCallGateTest {
         when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
                 .thenThrow(new TelephonyAdapter.TelephonyException("twilio 21219"));
 
-        assertThatThrownBy(() -> dialerController.initiateManualCall(request))
+        assertThatThrownBy(() -> dialerController.initiateManualCall(null, request))
                 .isInstanceOf(InvalidOperationException.class);
 
         verify(progressiveDialerService).markRecordAsError(RECORD_ID, CAMPAIGN_ID, TENANT_ID);
@@ -222,7 +224,7 @@ class DialerManualCallGateTest {
         doThrow(new RedisConnectionFailureException("down")).when(progressiveDialerService)
                 .saveCallState(any(), any(), any(), any(), any());
 
-        ResponseEntity<ManualCallResponse> response = dialerController.initiateManualCall(request);
+        ResponseEntity<ManualCallResponse> response = dialerController.initiateManualCall(null, request);
 
         assertThat(response.getStatusCode()).as("the call exists - the agent must get it").isEqualTo(HttpStatus.OK);
         verify(telephonyAdapter, times(1)).initiateCall(any(), any(), any(), any(), any(), any());
@@ -243,9 +245,46 @@ class DialerManualCallGateTest {
         when(session.getCallId()).thenReturn("CA1");
         when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any())).thenReturn(session);
 
-        ResponseEntity<ManualCallResponse> response = dialerController.initiateManualCall(request);
+        ResponseEntity<ManualCallResponse> response = dialerController.initiateManualCall(null, request);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(telephonyAdapter).initiateCall(any(), any(), any(), any(), any(), any());
+    }
+
+    // ---- BE-360
+
+    @Test
+    @DisplayName("BE-360: MOBILE bez celu dzwonienia -> wyjatek przed zajeciem rekordu")
+    void manualCallWithoutDialTargetClaimsNothing() {
+        when(outboundCallService.requireDialTarget(TENANT_ID, AGENT_ID))
+                .thenThrow(new TelephonyAdapter.NoDialTargetException(null, AGENT_ID));
+
+        assertThatThrownBy(() -> dialerController.initiateManualCall(null, request))
+                .isInstanceOf(TelephonyAdapter.NoDialTargetException.class);
+
+        verify(progressiveDialerService, never()).markRecordAsDialingForAgent(any(), any(), any(), any());
+        verify(telephonyAdapter, never()).initiateCall(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("BE-360: MOBILE -> po polaczeniu z klientem dzwoni telefon agenta (po zapisie stanu dialera); WEB nie")
+    void manualCallRingsTheMobileAgentAfterTheCallStateIsSaved() {
+        UUID contactId = UUID.randomUUID();
+        when(progressiveDialerService.markRecordAsDialingForAgent(RECORD_ID, CAMPAIGN_ID, TENANT_ID, AGENT_ID))
+                .thenReturn(AgentGate.FREE);
+        CallSession session = mock(CallSession.class);
+        when(session.getCallId()).thenReturn("CA1");
+        when(session.getContactId()).thenReturn(contactId);
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any())).thenReturn(session);
+
+        dialerController.initiateManualCall(null, request);
+        verify(outboundCallService, never()).ringAgentPhone(any(), any(), any(), any(), any());
+
+        when(outboundCallService.requireDialTarget(TENANT_ID, AGENT_ID)).thenReturn(true);
+        dialerController.initiateManualCall(null, request);
+
+        var order = org.mockito.Mockito.inOrder(progressiveDialerService, outboundCallService);
+        order.verify(progressiveDialerService).saveCallState("CA1", RECORD_ID, CAMPAIGN_ID, AGENT_ID, TENANT_ID);
+        order.verify(outboundCallService).ringAgentPhone(TENANT_ID, AGENT_ID, contactId, "CA1", "+48500100200");
     }
 }

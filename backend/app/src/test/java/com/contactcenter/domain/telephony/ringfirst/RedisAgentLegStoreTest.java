@@ -31,6 +31,22 @@ class RedisAgentLegStoreTest {
     }
 
     @Test
+    @DisplayName("BE-360: proba wychodzaca pod obserwacja - zwracana dopiero po terminie, do usuniecia")
+    void outboundWatchRoundTrip() {
+        redis.delete(RedisAgentLegStore.OUTBOUND_WATCH_KEY);
+        var watch = new AgentLegStore.OutboundWatch(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        Instant due = Instant.parse("2026-12-30T10:00:00Z");
+
+        store.watchOutbound(watch, due);
+
+        assertThat(store.dueOutbound(due.minusSeconds(1), 10)).isEmpty();
+        // another instance (or the same one after a restart) sees it
+        assertThat(new RedisAgentLegStore(redis, properties).dueOutbound(due, 10)).containsExactly(watch);
+        store.unwatchOutbound(watch);
+        assertThat(store.dueOutbound(due, 10)).isEmpty();
+    }
+
+    @Test
     @DisplayName("create + find: pola puste wracają jako null, wersja 0")
     void roundTrip() {
         AgentLeg leg = newLeg();
@@ -47,7 +63,8 @@ class RedisAgentLegStoreTest {
     @Test
     @DisplayName("BE-357: nowe pola (ringTimeoutSeconds, dispositionStage, reconcileAttempts) przechodza round-trip i zmiane przez CAS")
     void newFieldsRoundTrip() {
-        AgentLeg leg = newLeg().toBuilder().ringTimeoutSeconds(45).dispositionStage(1).reconcileAttempts(2).build();
+        AgentLeg leg = newLeg().toBuilder().ringTimeoutSeconds(45).dispositionStage(1).reconcileAttempts(2)
+                .orphanEndPending(true).build();
 
         store.create(leg);
 
@@ -55,6 +72,7 @@ class RedisAgentLegStoreTest {
         assertThat(loaded.ringTimeoutSeconds()).isEqualTo(45);
         assertThat(loaded.dispositionStage()).isEqualTo(1);
         assertThat(loaded.reconcileAttempts()).isEqualTo(2);
+        assertThat(loaded.orphanEndPending()).isTrue();
         assertThat(store.compareAndSet(0, loaded.toBuilder().dispositionStage(2).reconcileAttempts(3).build()))
                 .isTrue();
         AgentLeg updated = store.find(leg.attemptId()).orElseThrow();

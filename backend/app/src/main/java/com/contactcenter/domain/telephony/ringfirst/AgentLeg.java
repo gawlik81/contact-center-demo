@@ -40,6 +40,10 @@ import java.util.UUID;
  * @param ringingAt        when the phone started ringing ({@code ringing} callback); {@code null} = never
  * @param answeredAt       when the answer was applied to the contact; {@code null} = never
  * @param endedAt          when the attempt ended
+ * @param outbound         BE-360: the leg of an agent-initiated (outbound) call, {@code intent=outbound} (ADR-20); an
+ *                         unanswered end ends the customer's call instead of re-queuing the contact
+ * @param orphanEndPending BE-360: the provider did not accept the end of a leg whose SID arrived after the attempt was
+ *                         closed; the reconciliation retries it
  */
 @Builder(toBuilder = true)
 public record AgentLeg(
@@ -64,5 +68,7 @@ public record AgentLeg(
         Instant createdAt,
         Instant ringingAt,
         Instant answeredAt,
-        Instant endedAt) {
+        Instant endedAt,
+        boolean outbound,
+        boolean orphanEndPending) {
 }

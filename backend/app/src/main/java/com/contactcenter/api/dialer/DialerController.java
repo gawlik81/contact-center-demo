@@ -29,6 +29,11 @@ import com.contactcenter.domain.campaign.DialerCallbackHandler;
 import com.contactcenter.domain.campaign.ProgressiveDialerService;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.telephony.outbound.OutboundCallService;
+import com.contactcenter.domain.exception.BusinessValidationException;
+import com.contactcenter.domain.idempotency.IdempotencyScope;
+import com.contactcenter.domain.idempotency.IdempotencyService;
+import com.contactcenter.domain.idempotency.RequestFingerprint;
 import com.contactcenter.security.TenantContext;
 import org.springframework.security.access.AccessDeniedException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -90,6 +95,12 @@ public class DialerController {
     private final TelephonyAdapter telephonyAdapter;
     private final ContactService contactService;
     private final UserService userService;
+    private final OutboundCallService outboundCallService;
+    private final IdempotencyService idempotencyService;
+
+    private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    private static final String IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed";
+    private static final String OPERATION_DIALER_MANUAL_CALL = "DIALER_MANUAL_CALL";
 
     // Statusy uwzględniane w podsumowaniu dialera
     private static final List<String> DIALER_STATUSES =
@@ -752,11 +763,43 @@ public class DialerController {
         }
     )
     public ResponseEntity<ManualCallResponse> initiateManualCall(
+            @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             @Valid @RequestBody ManualCallRequest request
     ) {
         UUID tenantId = TenantContext.getTenantId();
         UUID agentId = TenantContext.getUserId();
 
+        if (idempotencyKey == null) {
+            return ResponseEntity.ok(placeManualCall(tenantId, agentId, request));
+        }
+
+        IdempotencyScope scope;
+        try {
+            scope = new IdempotencyScope(tenantId, agentId, OPERATION_DIALER_MANUAL_CALL, idempotencyKey,
+                    RequestFingerprint.of("dialer-manual/1")
+                            .add(request.campaignId()).add(request.recordId()).hex());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessValidationException("Nagłówek Idempotency-Key musi mieć od 1 do "
+                    + IdempotencyScope.MAX_KEY_LENGTH + " drukowalnych znaków ASCII bez spacji");
+        }
+        // only ids are stored; the number is read back from the record
+        IdempotencyService.Outcome<ManualCallResponse> outcome = idempotencyService.execute(scope,
+                () -> placeManualCall(tenantId, agentId, request),
+                placed -> Map.of("callId", placed.callId()),
+                ref -> progressiveDialerService
+                        .findRecordForManualDial(request.recordId(), request.campaignId(), tenantId)
+                        .map(row -> new ManualCallResponse(ref.get("callId"), request.recordId(),
+                                request.campaignId(), agentId, (String) row.get("phone"))),
+                OutboundCallService::certainlyNoCall);
+
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (outcome.replayed()) {
+            response.header(IDEMPOTENT_REPLAYED_HEADER, "true");
+        }
+        return response.body(outcome.value());
+    }
+
+    private ManualCallResponse placeManualCall(UUID tenantId, UUID agentId, ManualCallRequest request) {
         // Weryfikacja kampanii
         Campaign campaign = campaignService.findCampaignEntity(request.campaignId(), tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -794,6 +837,9 @@ public class DialerController {
             throw new InvalidOperationException(
                     "Rekord " + request.recordId() + " nie ma numeru telefonu");
         }
+
+        // BE-360: MOBILE bez osiągalnego urządzenia -> 409 NO_DIAL_TARGET, zanim rekord zostanie zajęty
+        boolean mobile = outboundCallService.requireDialTarget(tenantId, agentId);
 
         // BE-230 P1: DIALING pod wyłącznością agenta (lock per agent + sprawdzenie obciążenia głosowego +
         // dialing_agent_id w jednej transakcji, jak claim dialera progresywnego). Agent z otwartym połączeniem
@@ -887,16 +933,21 @@ public class DialerController {
             }
         }
 
+        // BE-360 (ADR-20): telefon agenta dzwoni równolegle; po zapisie stanu dialera, żeby przerwanie zwolniło rekord
+        if (mobile) {
+            outboundCallService.ringAgentPhone(tenantId, agentId, session.getContactId(), session.getCallId(), phone);
+        }
+
         log.info("[ManualDialer] Połączenie zainicjowane ręcznie: kampania={}, rekord={}, agent={}, callId={}, tenant={}",
                 request.campaignId(), request.recordId(), agentId, session.getCallId(), tenantId);
 
-        return ResponseEntity.ok(new ManualCallResponse(
+        return new ManualCallResponse(
                 session.getCallId(),
                 request.recordId(),
                 request.campaignId(),
                 agentId,
                 phone
-        ));
+        );
     }
 
 

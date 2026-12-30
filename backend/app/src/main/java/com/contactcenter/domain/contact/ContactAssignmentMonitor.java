@@ -102,6 +102,15 @@ class ContactAssignmentMonitor {
             lockAtLeastFor = "PT8S")
     @Scheduled(fixedDelay = 10_000)
     public void checkStaleAssignments() {
+        // BE-360: outbound legs belong to contacts that are never ASSIGNED, so the scan below does not see them
+        if (ringFirst != null) {
+            try {
+                ringFirst.reconcileOutboundLegs();
+            } catch (RuntimeException e) {
+                log.error("[AssignmentMonitor] Rekoncyliacja nóg wychodzących nie powiodła się: {}", e.getMessage(), e);
+            }
+        }
+
         Instant cutoff = Instant.now().minusSeconds(STALE_THRESHOLD_SECONDS);
         List<Contact> stale = contactRepository.findStaleAssignedContacts(cutoff);
 

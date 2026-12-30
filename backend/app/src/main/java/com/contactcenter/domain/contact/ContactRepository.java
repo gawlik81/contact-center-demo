@@ -2127,17 +2127,37 @@ class ContactRepository extends TenantAwareRepository {
   }
 
   /**
+   * BE-360: closes (ERROR) the abandoned ad hoc reservations of an agent, see
+   * {@link OccupiedSlot#ORPHANED_DIAL_RESERVATION_SQL}.
+   *
+   * @return number of contacts closed
+   */
+  @Transactional
+  public int failOrphanedDialReservations(UUID tenantId, UUID agentId) {
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+    return jdbcTemplate.update(
+        "UPDATE contact c SET status = 'ERROR', ended_at = NOW(), updated_at = NOW()"
+            + " WHERE c.tenant_id = ?::uuid AND c.agent_id = ?::uuid AND c.channel = 'PHONE' AND "
+            + OccupiedSlot.ORPHANED_DIAL_RESERVATION_SQL,
+        tenantId.toString(), agentId.toString());
+  }
+
+  /**
    * Atomicznie ustawia status kontaktu tylko jeśli nie jest już w stanie terminalnym.
    * Zapobiega race condition między handlerem hangup (→ COMPLETED) a callbackiem
    * conference-end (→ ABANDONED) — oba mogą działać równocześnie.
    *
    * @return true jeśli status został zmieniony
    */
+  @Transactional
   public boolean updateContactStatusIfNotTerminal(UUID contactId, UUID tenantId,
       String newStatus, Instant endedAt) {
     if (contactId == null || tenantId == null) {
       return false;
     }
+    // BE-360: callers include webhook and scheduler threads; without the variable RLS hides the row
+    setTenantContextInDb(tenantId);
 
     int updated = jdbcTemplate.update(
         """

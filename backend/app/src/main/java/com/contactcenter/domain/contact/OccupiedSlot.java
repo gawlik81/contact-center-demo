@@ -42,6 +42,36 @@ public final class OccupiedSlot {
      */
     public static final String IN_PROGRESS_STATUSES_SQL = AGENT_LOAD_STATUSES_SQL;
 
+    /** BE-360: {@code channel_metadata} key that marks a contact inserted BEFORE its call is created. */
+    public static final String DIAL_RESERVATION_KEY = "dial_reservation";
+
+    /** BE-360: value of {@link #DIAL_RESERVATION_KEY} set by the ad hoc call path. */
+    public static final String DIAL_RESERVATION_AD_HOC = "AD_HOC";
+
+    /** BE-360: age after which an ad hoc reservation without any CallSid is treated as abandoned. */
+    public static final int DIAL_RESERVATION_TTL_SECONDS = 120;
+
+    /**
+     * BE-360 (alias {@code c}): an ad hoc reservation whose call was never created - the instance died between the
+     * contact INSERT and the provider request. All conditions are required, so age alone never releases anything:
+     * <ul>
+     *   <li>marked as a reservation (only the ad hoc path writes the marker; dialer, callback and inbound contacts
+     *       never match) and still {@code QUEUED} (no answer, no leg, no outcome);</li>
+     *   <li>no {@code sip_call_id}. A live instance writes it right after the provider created the call (or closes the
+     *       contact with ERROR), far within the TTL (the provider client gives up in under a minute). If the instance
+     *       died after the provider accepted the call, the status callback URL carries the contact id and the first
+     *       callback writes the CallSid;</li>
+     *   <li>older than {@link #DIAL_RESERVATION_TTL_SECONDS}.</li>
+     * </ul>
+     * Residual case: the instance dies after the provider accepted the call AND none of its status callbacks ever
+     * arrives. No agent can be connected to such a call (the agent joins only on a callback).
+     */
+    public static final String ORPHANED_DIAL_RESERVATION_SQL = "c.status = 'QUEUED'"
+            + " AND COALESCE(c.channel_metadata->>'" + DIAL_RESERVATION_KEY + "', '') = '" + DIAL_RESERVATION_AD_HOC + "'"
+            + " AND COALESCE(c.channel_metadata->>'sip_call_id', '') = ''"
+            + " AND c.queued_at IS NOT NULL"
+            + " AND c.queued_at < NOW() - INTERVAL '" + DIAL_RESERVATION_TTL_SECONDS + " seconds'";
+
     /**
      * BE-230: contact half of "the agent holds a voice (PHONE) load" (alias {@code c}): an open contact
      * ({@link #AGENT_LOAD_STATUSES_SQL}) on the PHONE channel
@@ -49,7 +79,7 @@ public final class OccupiedSlot {
      * BE-240). Must be combined with {@code c.agent_id} / {@code c.tenant_id} filters.
      */
     public static final String VOICE_CONTACT_LOAD_SQL = "c.status IN (" + AGENT_LOAD_STATUSES_SQL + ")"
-            + " AND c.channel = 'PHONE'";
+            + " AND c.channel = 'PHONE' AND NOT (" + ORPHANED_DIAL_RESERVATION_SQL + ")";
 
     /**
      * BE-230: dialer half of the voice load (alias {@code d}, table {@code campaign_contact}): a record in

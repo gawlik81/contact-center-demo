@@ -1,5 +1,7 @@
 package com.contactcenter.domain.telephony.ringfirst;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,4 +27,21 @@ public interface AgentLegStore {
      * @return {@code false} when somebody else changed (or removed) the attempt in the meantime
      */
     boolean compareAndSet(long expectedVersion, AgentLeg next);
+
+    /**
+     * BE-360: registers (or postpones) the reconciliation of an outbound attempt: from {@code dueAt} on it is returned
+     * by {@link #dueOutbound}. Shared, so that it survives a restart of the instance that rang the phone.
+     */
+    void watchOutbound(OutboundWatch watch, Instant dueAt);
+
+    /** The watched outbound attempts that are due, oldest first. */
+    List<OutboundWatch> dueOutbound(Instant now, int limit);
+
+    void unwatchOutbound(OutboundWatch watch);
+
+    /** Counts a failed retry of a watched attempt (forgotten by {@link #unwatchOutbound}); returns the total. */
+    int countOutboundFailure(OutboundWatch watch);
+
+    /** An outbound attempt under watch. */
+    record OutboundWatch(UUID tenantId, UUID contactId, UUID attemptId) { }
 }

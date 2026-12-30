@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.user.UserService;
@@ -331,7 +332,7 @@ class ScheduledCallbackExecutor {
         }
 
         log.info("[CallbackExecutor] Inicjowanie oddzwonienia: callbackId={}, phone={}, agentId={}, tenant={}, kampanijny={}",
-                callback.getCallbackId(), maskPhone(callback.getPhone()),
+                callback.getCallbackId(), PhoneMasking.mask(callback.getPhone()),
                 callback.getAgentId(), callback.getTenantId(), isCampaignCallback);
 
         // Dla callbacków kampanijnych: ustaw status DIALING bez inkrementowania attempt_count
@@ -395,19 +396,5 @@ class ScheduledCallbackExecutor {
                     tenantId, e.getMessage());
         }
         return defaultOutboundNumber;
-    }
-
-    /**
-     * Maskuje numer telefonu dla logów (widoczne ostatnie 4 cyfry).
-     *
-     * @param phone numer telefonu
-     * @return zamaskowany numer
-     */
-    private String maskPhone(String phone) {
-        if (phone == null || phone.length() <= 4) {
-            return "****";
-        }
-        return phone.substring(0, phone.length() - 4).replaceAll("\\d", "*")
-                + phone.substring(phone.length() - 4);
     }
 }

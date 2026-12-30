@@ -12,9 +12,16 @@ import java.util.UUID;
  * @param label     the only customer-related text for the phone, see {@link CallerLabel}
  * @param ringTimeoutSeconds how long the provider rings the phone ({@code timeout} of the leg): the tenant's value
  *                          (BE-357); {@code 0} = use the configured fallback
+ * @param outbound          BE-360: the agent leg of a call the agent placed; the app gets {@code intent=outbound}
  */
 public record AgentLegRequest(UUID attemptId, UUID tenantId, UUID contactId, UUID agentId, AgentVoiceAddress address,
-                              String label, int ringTimeoutSeconds) {
+                              String label, int ringTimeoutSeconds, boolean outbound) {
+
+    /** Request of an inbound (queue routed) leg. */
+    public AgentLegRequest(UUID attemptId, UUID tenantId, UUID contactId, UUID agentId, AgentVoiceAddress address,
+                           String label, int ringTimeoutSeconds) {
+        this(attemptId, tenantId, contactId, agentId, address, label, ringTimeoutSeconds, false);
+    }
 
     /** Request with the fallback ring time. */
     public AgentLegRequest(UUID attemptId, UUID tenantId, UUID contactId, UUID agentId, AgentVoiceAddress address,

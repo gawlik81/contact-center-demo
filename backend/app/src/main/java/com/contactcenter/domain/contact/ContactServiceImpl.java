@@ -1967,6 +1967,12 @@ class ContactServiceImpl implements ContactService {
 
     @Override
     @Transactional
+    public int failOrphanedDialReservations(UUID tenantId, UUID agentId) {
+        return contactRepository.failOrphanedDialReservations(tenantId, agentId);
+    }
+
+    @Override
+    @Transactional
     public boolean updateContactStatusIfNotTerminal(UUID contactId, UUID tenantId, String newStatus, Instant endedAt) {
         boolean updated = contactRepository.updateContactStatusIfNotTerminal(contactId, tenantId, newStatus, endedAt);
         if (updated) {

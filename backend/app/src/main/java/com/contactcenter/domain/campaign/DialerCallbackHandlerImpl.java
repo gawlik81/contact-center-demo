@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.aftercontact.MobileAfterContactService;
 import com.contactcenter.domain.telephony.CallEvent;
 import com.contactcenter.domain.user.AppUser;
@@ -427,7 +428,7 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
         ScheduledCallback saved = scheduledCallbackRepository.save(callback);
 
         log.info("[DialerHandler] Callback zaplanowany: callbackId={}, phone={}, scheduledAt={}, tenant={}",
-                saved.getCallbackId(), maskPhone(phone), scheduledAt, tenantId);
+                saved.getCallbackId(), PhoneMasking.mask(phone), scheduledAt, tenantId);
 
         return saved;
     }
@@ -751,20 +752,6 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
     }
 
     private record AfterContactTransition(AppUser.UserStatus oldStatus, UUID tenantId, Instant since) { }
-
-    /**
-     * Maskuje numer telefonu dla logów.
-     *
-     * @param phone numer telefonu
-     * @return zamaskowany numer
-     */
-    private String maskPhone(String phone) {
-        if (phone == null || phone.length() <= 4) {
-            return "****";
-        }
-        return phone.substring(0, phone.length() - 4).replaceAll("\\d", "*")
-                + phone.substring(phone.length() - 4);
-    }
 
     // =========================================================================
     // Pomocnicze – wynik połączenia

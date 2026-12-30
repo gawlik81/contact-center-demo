@@ -65,6 +65,16 @@ class ContactAssignmentMonitorRingFirstTest {
     }
 
     @Test
+    @DisplayName("BE-360: nogi wychodzace sa rekoncyliowane w kazdym przebiegu, takze bez kontaktow ASSIGNED")
+    void outboundLegsAreReconciledOnEveryPass() {
+        when(contactRepository.findStaleAssignedContacts(any())).thenReturn(List.of());
+
+        monitor.checkStaleAssignments();
+
+        verify(ringFirst).reconcileOutboundLegs();
+    }
+
+    @Test
     @DisplayName("noga jeszcze dzwoni: bez re-wysyłki WS, bez licznika prób, bez resetu - kontakt nietknięty")
     void ringingLegShieldsTheContact() {
         when(ringFirst.isLegInFlight(TENANT_ID, CONTACT_ID)).thenReturn(true);

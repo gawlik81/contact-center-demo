@@ -38,6 +38,32 @@ public class InMemoryAgentLegStore implements AgentLegStore {
         return true;
     }
 
+    private final Map<OutboundWatch, java.time.Instant> watched = new ConcurrentHashMap<>();
+
+    @Override
+    public void watchOutbound(OutboundWatch watch, java.time.Instant dueAt) {
+        watched.put(watch, dueAt);
+    }
+
+    @Override
+    public java.util.List<OutboundWatch> dueOutbound(java.time.Instant now, int limit) {
+        return watched.entrySet().stream().filter(e -> !e.getValue().isAfter(now))
+                .sorted(Map.Entry.comparingByValue()).limit(limit).map(Map.Entry::getKey).toList();
+    }
+
+    @Override
+    public void unwatchOutbound(OutboundWatch watch) {
+        watched.remove(watch);
+        failures.remove(watch);
+    }
+
+    private final Map<OutboundWatch, Integer> failures = new ConcurrentHashMap<>();
+
+    @Override
+    public int countOutboundFailure(OutboundWatch watch) {
+        return failures.merge(watch, 1, Integer::sum);
+    }
+
     /** Simulates a lost record (TTL expiry / Redis flush): both the attempt and the contact pointer disappear. */
     public void lose(UUID attemptId) {
         legs.remove(attemptId);

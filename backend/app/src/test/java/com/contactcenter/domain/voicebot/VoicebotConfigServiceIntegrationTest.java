@@ -136,6 +136,7 @@ class VoicebotConfigServiceIntegrationTest {
 
     private ListAppender<ILoggingEvent> logs;
     private Logger rootOfApp;
+    private Level previousLevel;
 
     @BeforeAll
     static void start() {
@@ -159,6 +160,7 @@ class VoicebotConfigServiceIntegrationTest {
         events.events.clear();
         Mockito.reset(auditLogService);
         rootOfApp = (Logger) LoggerFactory.getLogger("com.contactcenter");
+        previousLevel = rootOfApp.getLevel();
         rootOfApp.setLevel(Level.TRACE);
         logs = new ListAppender<>();
         logs.start();
@@ -168,6 +170,7 @@ class VoicebotConfigServiceIntegrationTest {
     @AfterEach
     void tearDown() {
         rootOfApp.detachAppender(logs);
+        rootOfApp.setLevel(previousLevel);
         TenantContext.clear();
     }
 

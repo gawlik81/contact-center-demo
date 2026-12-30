@@ -31,7 +31,7 @@ import java.util.Map;
 public final class HibernateLogCapture implements AutoCloseable {
 
     private static final String[] TOUCHED_LOGGERS = {
-            "org.hibernate", "org.hibernate.orm.core", "org.hibernate.SQL", "org.hibernate.orm.jdbc.bind"};
+            Logger.ROOT_LOGGER_NAME, "org.hibernate", "org.hibernate.orm.core", "org.hibernate.SQL", "org.hibernate.orm.jdbc.bind"};
 
     private final LoggerContext liveContext = (LoggerContext) LoggerFactory.getILoggerFactory();
     private final Logger root = liveContext.getLogger(Logger.ROOT_LOGGER_NAME);
@@ -48,6 +48,8 @@ public final class HibernateLogCapture implements AutoCloseable {
         // Known baseline independent of earlier Spring contexts in the JVM (application-dev.yml leaves
         // org.hibernate.orm.jdbc.bind explicitly at TRACE, which would log plain-column values): children inherit
         // from org.hibernate unless a test sets them; bind is pinned to INFO unless a test raises it.
+        // Library DEBUG output (e.g. Spring JDBC/ORM) is captured too, whatever the JVM's logging config is.
+        root.setLevel(Level.DEBUG);
         liveContext.getLogger("org.hibernate").setLevel(Level.INFO);
         liveContext.getLogger("org.hibernate.orm.core").setLevel(null);
         liveContext.getLogger("org.hibernate.SQL").setLevel(null);

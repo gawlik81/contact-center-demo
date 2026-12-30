@@ -180,9 +180,11 @@ class ElevenLabsLiveCountTest {
         Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         Logger own = (Logger) LoggerFactory.getLogger("com.contactcenter.domain.voicebot.elevenlabs");
         Level previous = own.getLevel();
+        Level previousRoot = root.getLevel();
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         own.setLevel(Level.DEBUG);
+        root.setLevel(Level.DEBUG); // HTTP client libraries must not log the key either
         root.addAppender(appender);
         own.addAppender(appender);
         try {
@@ -199,6 +201,7 @@ class ElevenLabsLiveCountTest {
             root.detachAppender(appender);
             own.detachAppender(appender);
             own.setLevel(previous);
+            root.setLevel(previousRoot);
         }
 
         assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)

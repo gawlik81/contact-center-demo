@@ -1,5 +1,6 @@
 package com.contactcenter.infrastructure.config;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
@@ -29,15 +30,22 @@ class RabbitListenerFailureLoggingTest {
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
     private final Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
 
+    private final Logger amqp = (Logger) LoggerFactory.getLogger("org.springframework.amqp");
+    private Level previousAmqpLevel;
+
     @BeforeEach
     void attach() {
         logs.start();
         root.addAppender(logs);
+        // Spring AMQP DEBUG output is part of what must not carry the body
+        previousAmqpLevel = amqp.getLevel();
+        amqp.setLevel(Level.DEBUG);
     }
 
     @AfterEach
     void detach() {
         root.detachAppender(logs);
+        amqp.setLevel(previousAmqpLevel);
     }
 
     private static Message message() {

@@ -61,7 +61,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29) | 2 | 0 | 4 | 0 | 6 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜) | 1 | 0 | 7 | 0 | 8 | 🔧 W toku |
-| Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29) | 1 | 0 | 3 | 0 | 4 | 🔧 W toku |
+| Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29; FE-222 ✅ 2026-12-30) | 2 | 0 | 2 | 0 | 4 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
 | **Razem** | | **187** | **1** | **37** | **1** | **226** |
@@ -9835,7 +9835,7 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-29, z review FE-218; zatwierdzony przez właściciela 2026-12-29)
+**Status:** ✅ Zrobione (2026-12-30; założony 2026-12-29, z review FE-218; zatwierdzony przez właściciela 2026-12-29; gałąź `fix/fe222-reload-forbidden`)
 **Blokuje:** brak; powiązane: testy demo w przeglądarce, FE-218 ✅
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
@@ -9845,11 +9845,21 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Kierunek naprawy:** jeden sekwencyjny strażnik (najpierw odświeżenie, potem sprawdzenie roli) albo `roleGuard` czekający na zakończenie odświeżenia.
 
 **Kryteria akceptacji:**
-- [ ] Twarde przeładowanie na trasach agenta, supervisora i administratora zostawia użytkownika na tej trasie
-- [ ] Użytkownik bez wymaganej roli nadal trafia na `/forbidden`
-- [ ] Wygasła sesja nadal prowadzi do logowania
-- [ ] Test Vitest obejmuje opóźnione odświeżenie tokenu
-- [ ] Brak regresji przy zwykłej nawigacji
+- [x] Twarde przeładowanie na trasach agenta, supervisora i administratora zostawia użytkownika na tej trasie
+- [x] Użytkownik bez wymaganej roli nadal trafia na `/forbidden`
+- [x] Wygasła sesja nadal prowadzi do logowania
+- [x] Test Vitest obejmuje opóźnione odświeżenie tokenu
+- [x] Brak regresji przy zwykłej nawigacji
+
+**Wynik (2026-12-30, gałąź `fix/fe222-reload-forbidden`):**
+- **Przyczyna:** w `app.routes.ts` strażniki z `canActivate: [authGuard, roleGuard]` działają równolegle. W trakcie cichego odświeżenia po twardym przeładowaniu `roleGuard` odczytywał rolę `null` i zwracał `/forbidden`, a ten wynik wygrywał nawet po udanym odświeżeniu.
+- **Naprawa:** `roleGuard` czeka na wspólne (single-flight) `AuthService.refresh()`, ale tylko gdy rola jest nieznana i istnieje refresh token; w pozostałych przypadkach decyduje synchronicznie, jak dotąd. Nowy helper `core/guards/restore-session.ts` trzyma regułę „odrzucone odświeżenie (401/403) → logowanie” i używają go `authGuard`, `roleGuard` i `roleRedirectGuard`. Tabela tras bez zmian.
+- **Zakres rozszerzony decyzją właściciela 2026-12-30:** `roleRedirectGuard` na `/` i nieznanych adresach (wildcard) najpierw przywraca sesję, potem przekierowuje wg roli. Wcześniej przeładowanie na `/` z ważnym refresh tokenem prowadziło na `/auth/login`.
+- **Przejściowe błędy odświeżenia** (status 0, 503): po 3 próbach użytkownik trafia na `/auth/login` bez wylogowania (refresh token zostaje, bez toastu) — jak przed zmianą.
+- **Testy:** `core/guards/session-restore.guards.spec.ts` (27 testów), na prawdziwej tabeli tras z opóźnionym odświeżeniem: przeładowanie na trasach agenta, supervisora, administratora i super admina; zła rola → `/forbidden`; 401/403 → logowanie jedną nawigacją; 0/503; brak tokenu; `/` i nieznane adresy dla każdej roli; aktywna sesja na `/`; brak roli → `/forbidden`. Na starych strażnikach przypadki przeładowania nie przechodzą (5 dla `roleGuard`, 9 dla `roleRedirectGuard`). Pełny `npm test`: 2310.
+- **Code review:** 4/5 → re-review 4,5/5; wszystkie SHOULD-FIX i NIT-y poprawione (niestabilny timeout w specu, testy 0/503, asercje pojedynczej nawigacji, przeładowanie na `/`).
+- **Znane ograniczenie (starsze, nienaprawione):** przy awarii backendu ekran pozostaje pusty przez czas ponowień odświeżenia (ok. 35 s), potem pokazuje się logowanie bez komunikatu i bez `returnUrl`.
+- **Niezweryfikowane:** twarde przeładowanie w prawdziwej przeglądarce na local-demo.
 
 **Testy:** Vitest (strażniki tras); `npm run lint`, `npm run format:check`, `npm run build`.
 

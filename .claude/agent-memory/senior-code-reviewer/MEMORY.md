@@ -66,3 +66,4 @@
 - [FE-210 transfer errors review](project_fe210_transfer_errors_review.md) — 4/5 (2026-12-28): 422/404 copy, ATTENDED untested, swallowed-error follow-ups
 - [FE-218 break reason review](project_fe218_break_reason_review.md) — re-review 4.5/5 (2026-12-29): roleGuard race real, separate ticket
 - [FE-219 mobile settings review](project_fe219_review.md) — 4.5/5 after fixes (2026-12-29): Tenant full-row UPDATE race = BE-465
+- [FE-222 guard race review](project_fe222_guard_race_review.md) — 4/5, re-review 4.5/5 (2026-12-30): only test NITs open

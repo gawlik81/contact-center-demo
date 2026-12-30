@@ -28,7 +28,7 @@ import java.util.UUID;
  * {@link TenantResourceLimitServiceImpl}). Klasy z innych pakietów powinny korzystać
  * z publicznego interfejsu {@link TenantService} (np. {@link TenantService#getActiveTenants()},
  * {@link TenantService#getAllTenants()}, {@link TenantService#findTenantEntity(UUID)},
- * {@link TenantService#updateTenantConfig(UUID, java.util.Map)}).
+ * {@link TenantService#updateTenantConfig(UUID, java.util.Map, java.util.Set)}).
  */
 // (see the class comment above: the repository is deliberately not tenant-aware; BE-249 findStatusById reads only the
 // `status` column of the tenant table, which has no tenant_id/RLS - the tenant IS the row)

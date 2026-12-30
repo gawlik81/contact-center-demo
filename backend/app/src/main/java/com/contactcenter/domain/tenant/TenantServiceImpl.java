@@ -38,6 +38,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -56,6 +57,7 @@ import java.util.UUID;
 class TenantServiceImpl implements TenantService {
 
     private final TenantRepository tenantRepository;
+    private final TenantRowLock tenantRowLock; // BE-465
 
     /** BE-233: zamyka sesje WebSocket tenanta (na wszystkich instancjach) po jego dezaktywacji. */
     private final WebSocketSessionTerminator webSocketSessionTerminator;
@@ -307,6 +309,10 @@ class TenantServiceImpl implements TenantService {
         log.info("[TenantService] Aktualizacja tenanta: id={}", tenantId);
 
         Tenant tenant = findTenantOrThrow(tenantId);
+        if (request.limits() != null) {
+            // BE-465: limits are merged into the shared config column; lock before any field is modified
+            tenantRowLock.refreshForUpdate(tenant);
+        }
 
         // Zmiana nazwy – weryfikacja unikalności (case-insensitive, z wyłączeniem siebie)
         if (StringUtils.hasText(request.name())
@@ -479,6 +485,7 @@ class TenantServiceImpl implements TenantService {
         assertSameTenantUnlessSuperAdmin(tenantId, "zaktualizować");
 
         Tenant tenant = findTenantOrThrow(tenantId);
+        tenantRowLock.refreshForUpdate(tenant); // BE-465: read-merge-write of the config column
 
         Map<String, Object> config = tenant.getConfig() != null
                 ? new HashMap<>(tenant.getConfig())
@@ -661,9 +668,15 @@ class TenantServiceImpl implements TenantService {
      */
     @Transactional
     @Override
-    public void updateTenantConfig(UUID tenantId, Map<String, Object> config) {
+    public void updateTenantConfig(UUID tenantId, Map<String, Object> changes, Set<String> removedKeys) {
         Tenant tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tenant nie istnieje: " + tenantId));
+        tenantRowLock.refreshForUpdate(tenant); // BE-465: merge into the current config, not into a caller's copy
+        Map<String, Object> config = tenant.getConfig() != null
+                ? new HashMap<>(tenant.getConfig())
+                : new HashMap<>();
+        config.putAll(changes);
+        config.keySet().removeAll(removedKeys);
         tenant.setConfig(config);
         tenant.setUpdatedAt(Instant.now());
         tenantRepository.save(tenant);
@@ -671,7 +684,7 @@ class TenantServiceImpl implements TenantService {
 
     @Transactional(readOnly = true)
     @Override
-    public java.util.Set<UUID> findAllTenantIds() {
+    public Set<UUID> findAllTenantIds() {
         return new java.util.HashSet<>(tenantRepository.findAllIds());
     }
 

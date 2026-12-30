@@ -2,6 +2,7 @@ package com.contactcenter.infrastructure.aspect;
 
 import com.contactcenter.domain.audit.AuditLogEvent;
 import com.contactcenter.domain.audit.AuditLogService;
+import com.contactcenter.domain.tenant.TenantConfigSanitizer;
 import com.contactcenter.security.TenantContext;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -230,6 +231,7 @@ public class AuditAspect {
             // Konwertuj przez ObjectNode żeby móc usunąć wrażliwe pola / zamaskować PII
             ObjectNode node = objectMapper.convertValue(obj, ObjectNode.class);
             SENSITIVE_FIELDS.forEach(node::remove);
+            removeHiddenTenantConfigKeys(node, entityType);
             maskPiiFields(node, entityType);
             return objectMapper.writeValueAsString(node);
         } catch (Exception e) {
@@ -237,6 +239,16 @@ public class AuditAspect {
                     obj.getClass().getSimpleName(), e.getMessage());
             // Fallback: zwróć podstawowe info zamiast null
             return "{\"type\":\"" + obj.getClass().getSimpleName() + "\",\"error\":\"serialization_failed\"}";
+        }
+    }
+
+    /** BE-465: a TENANT snapshot carries {@code config}, which holds secrets (e.g. the mailbox password). */
+    private void removeHiddenTenantConfigKeys(ObjectNode node, String entityType) {
+        if ("TENANT".equals(entityType) && node.get("config") instanceof ObjectNode config) {
+            config.propertyNames().stream()
+                    .filter(key -> !TenantConfigSanitizer.isPublicKey(key))
+                    .toList()
+                    .forEach(config::remove);
         }
     }
 

@@ -112,7 +112,7 @@ class VoicebotLegacyImporterIntegrationTest {
         Class<?> serviceClass = Class.forName("com.contactcenter.domain.tenant.TenantServiceImpl");
         fx = RealHibernateFixture.start("be331_voicebot_role",
                 new Class<?>[]{TenantVoicebotConfigRepository.class, Wiring.class, serviceClass,
-                        Collaborators.class},
+                        Collaborators.class, Class.forName("com.contactcenter.domain.tenant.TenantRowLock")},
                 "tenant_voicebot_config");
         seed = fx.seed();
         repository = fx.bean(TenantVoicebotConfigRepository.class);

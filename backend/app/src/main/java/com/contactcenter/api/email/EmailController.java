@@ -31,8 +31,10 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -340,22 +342,27 @@ public class EmailController {
                 .pollIntervalSeconds(request.pollIntervalSeconds())
                 .build();
 
-        config.putAll(emailConfig.toTenantConfig());
-        config.put("email_enabled", request.emailEnabled());
+        // Tylko zmieniane klucze: scalanie z aktualną konfiguracją robi serwis pod blokadą (BE-465)
+        Map<String, Object> changes = emailConfig.toTenantConfig();
+        if (request.password() == null || request.password().isBlank()) {
+            changes.remove("email_password"); // nie nadpisuj hasła zmienionego równolegle
+        }
+        changes.put("email_enabled", request.emailEnabled());
 
         // Ustaw lub usuń domyślną kolejkę email
+        Set<String> removedKeys = new HashSet<>();
         if (request.defaultQueueId() != null) {
-            config.put("email_default_queue_id", request.defaultQueueId().toString());
+            changes.put("email_default_queue_id", request.defaultQueueId().toString());
         } else {
-            config.remove("email_default_queue_id");
+            removedKeys.add("email_default_queue_id");
         }
 
-        tenantService.updateTenantConfig(tenantId, config);
+        tenantService.updateTenantConfig(tenantId, changes, removedKeys);
 
         log.info("[EmailController] Konfiguracja email zapisana: tenant={}, user={}, enabled={}",
                 tenantId, request.username(), request.emailEnabled());
 
-        return ResponseEntity.ok(EmailConfigResponse.from(emailConfig, request.emailEnabled(), config));
+        return ResponseEntity.ok(EmailConfigResponse.from(emailConfig, request.emailEnabled(), changes));
     }
 
     /**

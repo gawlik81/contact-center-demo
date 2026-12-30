@@ -2,6 +2,7 @@ package com.contactcenter.api.tenant.dto;
 
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.Tenant.TenantStatus;
+import com.contactcenter.domain.tenant.TenantConfigSanitizer;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
@@ -30,7 +31,8 @@ public record TenantResponse(
         @Schema(description = "Status operacyjny tenanta", example = "ACTIVE")
         TenantStatus status,
 
-        @Schema(description = "Konfiguracja tenanta zawierająca limity zasobów (JSONB)")
+        @Schema(description = "Konfiguracja tenanta zawierająca limity zasobów (JSONB). Tylko klucze publiczne "
+                              + "(TenantConfigSanitizer); sekrety, np. hasło skrzynki e-mail, nie są zwracane.")
         Map<String, Object> config,
 
         @Schema(description = "Limity zasobów tenanta wyodrębnione z config")
@@ -90,7 +92,7 @@ public record TenantResponse(
                 tenant.getId(),
                 tenant.getName(),
                 tenant.getStatus(),
-                tenant.getConfig(),
+                TenantConfigSanitizer.sanitize(tenant.getConfig()), // BE-465: never expose secrets
                 limits,
                 tenant.isAiAgentsEnabled(),
                 tenant.isMobileAppEnabled(),

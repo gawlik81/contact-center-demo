@@ -5579,3 +5579,58 @@ _None identified._
 Pozostałe (nie blokują):
 - **NIT `tenant-edit-modal.component.ts:223`** — potwierdzenie przy zapisie mobilnym w locie: PATCH tenanta nakłada się z mobilnym, żądanie jest przerywane przy zamknięciu, a serwer mógł już zapisać wartość, choć komunikat mówi o odrzuceniu. Okno bardzo wąskie (backend: BE-465).
 - **NIT `tenant-edit-modal.mobile.spec.ts`** — brak testu Escape przy otwartym potwierdzeniu.
+
+
+## Review: FE-222 — twarde przeładowanie przenosi na /forbidden (`role.guard.ts`, `auth.guard.ts`, `restore-session.ts`, `session-restore.guards.spec.ts`; branch fix/fe222-reload-forbidden, niezacommitowane, baza develop f65ecca3) — 2026-12-30
+
+**Ocena: 4/5.** Brak MUST-FIX. Poprawka usuwa wyścig i nie zmienia zachowania dla użytkownika bez roli ani przy błędach refresha. Do domknięcia jeden niestabilny test.
+
+### MUST-FIX
+_Brak._
+
+### SHOULD-FIX
+- **`frontend/src/app/core/guards/session-restore.guards.spec.ts:30` (i `:65`) — test niestabilny pod obciążeniem.** `vi.waitFor` czeka do 10 s, ale limit testu to domyślne 5 s. Pierwszy przypadek reload płaci za pierwszy lazy import tras. W 1 z 6 przebiegów `src/app/core/**` (równolegle działał build Mavena) padł z `Test timed out in 5000ms` ("a reload keeps the AGENT on /agent/desktop"); w jeszcze jednym, wcześniejszym przebiegu był też 1 błąd, którego nazwy nie zapisałem. Fix: `describe('route guards during session restore (FE-222)', { timeout: 20_000 }, () => {`.
+
+### NIT
+- **`session-restore.guards.spec.ts:97` — brak przypadku przejściowego (0/503).** To tu najłatwiej o regresję "krótka awaria wylogowuje". Sprawdziłem sondą na kopii (przeszło): 3 próby, `/auth/login`, `refresh_token` zostaje, `notifications.warning` niewywołane, jeden `NavigationEnd`. Warto dodać jako test; przy okazji w przypadku 401/403 asertować jeden `NavigationEnd`.
+- **`restore-session.ts:19-22` (istniejące wcześniej):** przy awarii backendu strażnik trzyma pusty ekran przez 3 próby z backoffem (do ok. 35 s przy timeoutach), potem pokazuje logowanie bez komunikatu i bez `returnUrl`. Poza zakresem.
+
+### Follow-up (poza zakresem FE-222)
+- **`frontend/src/app/core/guards/role-redirect.guard.ts:14`** — twarde przeładowanie `/` (i nieznanego adresu przez `**`) przy ważnym refresh tokenie kończy się na `/auth/login`. Kryterium akceptacji mówi o trasach agenta, supervisora i administratora, a na `/` użytkownik nigdy nie "zostaje", więc nie blokuje ticketu. Błąd nie prowadzi na `/forbidden` i jest starszy niż zmiana. Tani fix (osobny mały ticket albo tu, decyzja właściciela): gdy `!isAuthenticated()` i jest refresh token, `return restoreSession(authService, router).pipe(map(r => r === true ? redirectByRole() : r));` plus test na `/`.
+
+### Zweryfikowane jako poprawne
+- Współbieżność: router 21.2.4 (`prioritizedGuardValue`) stosuje wyniki w kolejności tablicy, więc `authGuard` ma pierwszeństwo. Oba strażniki współdzielą single-flight `refresh()` (jeden POST; `expectOne` by to wykrył). Przy 401 jeden toast i jedna zakończona nawigacja na `/auth/login` (sonda `NavigationEnd`), mimo `logout()` i `UrlTree` jednocześnie.
+- 0/408/429/5xx vs 401/403: wynik jak przed zmianą. Wcześniej `UrlTree` logowania z `authGuard` też wygrywał z `/forbidden` z `roleGuard`. Tokeny zostają przy błędzie przejściowym.
+- Trasy potomne w `supervisor.routes.ts` z samym `roleGuard`: `canActivate` dzieci rusza dopiero po sukcesie strażników rodzica, więc rola jest już znana. Gdyby jej nie było, a token istniał, nowy kod i tak go przywróci. Innych użytkowników `roleGuard` nie ma.
+- Wygasły access token przy znanej roli: nawigacja wewnątrz sekcji sprawdza rolę od razu, 401 obsługuje interceptor (bez zmian). Przy wejściu do sekcji `authGuard` odświeża i jego wynik ma pierwszeństwo.
+- Subskrypcje: router bierze `first()`, brak własnych subskrypcji i wycieków.
+- Spec odtwarza wyścig: ze starym `role.guard.ts` (z HEAD, na kopii) 5 przypadków czerwonych, 7 zielonych; z nowym 12/12.
+
+### Testy
+- `npx ng test --watch=false --include src/app/core/guards/session-restore.guards.spec.ts` — 12/12.
+- `npx ng test --watch=false --include 'src/app/core/**/*.spec.ts'` — 341/341 w większości przebiegów, niestabilność jak w SHOULD-FIX.
+- `eslint` i `prettier --check` na `core/guards`, `tsc --noEmit -p tsconfig.app.json` — czyste. Pełnego zestawu i builda nie uruchamiałem.
+
+### Re-review (runda poprawek) — 2026-12-30
+
+**Ocena: 4,5/5** (poprzednio 4/5). Brak MUST-FIX i SHOULD-FIX. Zostały drobiazgi w testach.
+
+**Status poprzednich uwag**
+- SHOULD-FIX niestabilny test — **naprawione** (`session-restore.guards.spec.ts:36`, `{ timeout: 20_000 }`). Spec 7/7 razy zielony (25/25) przy load do 11.
+- NIT brak przypadku 0/503 — **naprawione** (`:141-167`, `/agent/desktop` i `/`; przypadki 401/403 asertują jedną nawigację). Fake timers nie wyciekają: `vi.useRealTimers()` jest pierwszą instrukcją `afterEach` (`:66`), więc działa też po nieudanym teście. Skoki czasu (2 s, 4 s) pokrywają maksymalny backoff z jitterem i nie przekraczają `REFRESH_TIMEOUT_MS`.
+- Follow-up "F5 na `/` i nieznanym adresie przenosi na login" — **naprawione** w tej gałęzi (`role-redirect.guard.ts:30-34`).
+- NIT pusty ekran przez czas retry przy awarii backendu (`restore-session.ts`) — **otwarte**, poza zakresem; dotyczy teraz także `/`.
+
+**Zweryfikowane (`roleRedirectGuard` + `**`)**
+- Brak pętli: `/forbidden` i `/auth/login` są dopasowane przed `**`; wszystkie cele (`/admin`, `/supervisor`, `/agent`, `/forbidden`, `/auth/login`) to jawne trasy. Strażnik nigdy nie zwraca `true`, więc komentarz w `app.routes.ts` pozostaje prawdziwy.
+- Sonda na kopii (30/30): zalogowani AGENT/SUPERVISOR/SUPER_ADMIN trafiają do swojego pulpitu z `/`, `/nope`, `/agent/nope`, `/auth/nope`, `/admin/nope/deeper`; trasy publiczne z refresh tokenem nie uruchamiają strażnika (brak POST /auth/refresh); przywrócona sesja bez roli kończy na `/forbidden` jedną nawigacją.
+- Testy wykrywają błąd: ze starym `role-redirect.guard.ts` 9 przypadków czerwonych, 16 zielonych.
+
+**Nowe uwagi (nie blokują)**
+- **NIT `session-restore.guards.spec.ts:177`** — brak testu `/` przy już aktywnej sesji oraz gałęzi "brak roli → `/forbidden`" w `roleRedirectGuard` (`role-redirect.guard.ts:23`). Obie działają (sonda), ale nic ich nie pilnuje.
+- **NIT `session-restore.guards.spec.ts:165`** — `expect(notifications.error).not.toHaveBeenCalled()` niczego nie sprawdza: TestBed nie rejestruje `errorHandlerInterceptor`, a `AuthService` sam nie wywołuje `error`. Usunąć albo dodać interceptor przez `withInterceptors`.
+
+**Testy**
+- `npx ng test --watch=false --include src/app/core/guards/session-restore.guards.spec.ts` — 7 × 25/25.
+- `npx ng test --watch=false --include 'src/app/core/**/*.spec.ts'` — 3 × 23/23 plików.
+- `eslint` i `prettier --check` na `core/guards`, `tsc --noEmit` dla `tsconfig.app.json` i `tsconfig.spec.json` — czyste. Żaden inny spec nie odwołuje się do strażników ani `app.routes`. Pełnego zestawu i builda nie uruchamiałem.

@@ -113,6 +113,8 @@
               shortcuts.mute.label +
               ')'
             "
+            [attr.aria-disabled]="softphone.isPending('mute')"
+            [attr.aria-busy]="softphone.isPending('mute')"
             (click)="toggleMute()"
           >
             <span class="ctrl-icon-wrap" aria-hidden="true">
@@ -139,6 +141,8 @@
             type="button"
             class="softphone__ctrl-btn"
             [attr.aria-label]="'agent.softphone.holdLabel' | transloco"
+            [attr.aria-disabled]="softphone.isPending('hold')"
+            [attr.aria-busy]="softphone.isPending('hold')"
             (click)="toggleHold()"
           >
             <span class="ctrl-icon-wrap" aria-hidden="true">
@@ -217,6 +221,8 @@
           [attr.aria-label]="'agent.softphone.hangupLabel' | transloco"
           [attr.aria-keyshortcuts]="shortcuts.hangup.aria"
           [title]="('agent.softphone.hangup' | transloco) + ' (' + shortcuts.hangup.label + ')'"
+          [attr.aria-disabled]="softphone.isPending('hangup')"
+          [attr.aria-busy]="softphone.isPending('hangup')"
           (click)="hangup()"
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
@@ -443,6 +449,8 @@
               s.isMuted ? ('agent.softphone.unmuteLabel' | transloco) : ('agent.softphone.muteLabel' | transloco)
             "
             [attr.aria-pressed]="s.isMuted"
+            [attr.aria-disabled]="softphone.isPending('mute')"
+            [attr.aria-busy]="softphone.isPending('mute')"
             (click)="toggleMute()"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
@@ -457,6 +465,8 @@
             type="button"
             class="softphone__ctrl-btn softphone__ctrl-btn--resume"
             [attr.aria-label]="'agent.softphone.resumeLabel' | transloco"
+            [attr.aria-disabled]="softphone.isPending('hold')"
+            [attr.aria-busy]="softphone.isPending('hold')"
             (click)="toggleHold()"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
@@ -484,6 +494,8 @@
           [attr.aria-label]="'agent.softphone.hangupLabel' | transloco"
           [attr.aria-keyshortcuts]="shortcuts.hangup.aria"
           [title]="('agent.softphone.hangup' | transloco) + ' (' + shortcuts.hangup.label + ')'"
+          [attr.aria-disabled]="softphone.isPending('hangup')"
+          [attr.aria-busy]="softphone.isPending('hangup')"
           (click)="hangup()"
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
@@ -510,12 +522,20 @@
         <p class="softphone__transferring-label">{{ 'agent.softphone.transferring' | transloco }}</p>
         <p class="softphone__transferring-target">{{ s.transferTarget }}</p>
 
+        <!-- Always in the DOM so that the warning is announced. -->
+        <p class="softphone__transferring-warning" role="status" [class.sr-only]="!softphone.isBridgeUnconfirmed()">
+          @if (softphone.isBridgeUnconfirmed()) {
+            {{ 'agent.softphone.bridgeUnconfirmedHint' | transloco }}
+          }
+        </p>
+
         <div class="softphone__attended-actions">
-          @if (attendedConnected()) {
+          @if (attendedConnected() || softphone.isBridgeUnconfirmed()) {
             <button
               type="button"
               class="softphone__transfer-submit softphone__transfer-submit--complete"
-              [disabled]="isTransferring()"
+              [attr.aria-disabled]="isTransferring() || softphone.isPending('bridge') || softphone.isPending('cancel')"
+              [attr.aria-busy]="isTransferring() || softphone.isPending('bridge')"
               [attr.aria-label]="'agent.softphone.attendedCompleteLabel' | transloco"
               (click)="completeAttended()"
             >
@@ -534,6 +554,8 @@
             type="button"
             class="softphone__transfer-submit softphone__transfer-submit--cancel"
             [attr.aria-label]="'agent.softphone.attendedCancelLabel' | transloco"
+            [attr.aria-disabled]="softphone.isPending('bridge') || softphone.isPending('cancel')"
+            [attr.aria-busy]="softphone.isPending('cancel')"
             (click)="cancelTransfer()"
           >
             {{ 'agent.softphone.attendedCancel' | transloco }}
@@ -559,6 +581,18 @@
         </p>
       </div>
     }
+
+    <!-- Outside the state blocks: a hang-up can also come from the tab's close button. -->
+    <p
+      class="softphone__hangup-status"
+      role="status"
+      data-testid="hangup-status"
+      [class.sr-only]="!softphone.isPending('hangup')"
+    >
+      @if (softphone.isPending('hangup')) {
+        {{ 'agent.softphone.hangingUp' | transloco }}
+      }
+    </p>
   </div>
 } @else {
   <div class="softphone softphone--idle" role="status">

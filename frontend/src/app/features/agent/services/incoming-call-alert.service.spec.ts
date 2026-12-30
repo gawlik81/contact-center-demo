@@ -116,6 +116,30 @@ describe('IncomingCallAlertService', () => {
       payload: { contactId, type, customerName: 'Anna', customerIdentifier: 'anna@example.com' },
     } as WsEvent);
 
+  describe('CALL_CONSULT_CANCELLED', () => {
+    const cancelled = (callId: string) =>
+      events$.next({
+        eventType: 'CALL_CONSULT_CANCELLED',
+        payload: { contactId: 'c-original', callId },
+      } as WsEvent);
+
+    beforeEach(() => setup('/agent/customers'));
+
+    it.each(['ASYNC', 'IN_CALL'] as const)('keeps an unrelated %s alert', (kind) => {
+      service.pendingAlert.set({ ...phoneAlert(), kind });
+      cancelled('CA-leg');
+
+      expect(service.pendingAlert()).toMatchObject({ kind, contactId: 'c-phone' });
+    });
+
+    it("dismisses the consultation's own alert", () => {
+      service.pendingAlert.set({ ...phoneAlert(), contactId: 'CA-leg' });
+      cancelled('CA-leg');
+
+      expect(service.pendingAlert()).toBeNull();
+    });
+  });
+
   describe('routed inbound call (CONTACT_ASSIGNED is the only ring source)', () => {
     beforeEach(() => setup('/agent/desktop'));
 

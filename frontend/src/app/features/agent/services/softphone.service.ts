@@ -10,6 +10,10 @@ import {
   switchMap,
   Subscription,
   firstValueFrom,
+  retry,
+  timeout,
+  throwError,
+  timer,
 } from 'rxjs';
 import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
 import { Device, Call as TwilioCall } from '@twilio/voice-sdk';
@@ -21,11 +25,30 @@ import {
 } from '../models/call-session.model';
 import { CallIncomingPayload, ContactAssignedPayload } from '../models/ws-event.model';
 import { environment } from '../../../../environments/environment';
+import { CallAction } from './call-action-error-message';
+import { isIncompleteAuthError } from '../../../core/services/auth-incomplete';
 
 /** i18n keys for Twilio Device errors exposed through `twilioDeviceError`. */
 export type TwilioDeviceErrorKey =
   | 'agent.softphone.errors.tokenFetch'
+  | 'agent.softphone.errors.tokenRefresh'
   | 'agent.softphone.errors.device';
+
+/** A call control request that has not answered by now counts as unconfirmed. */
+export const CALL_ACTION_TIMEOUT_MS = 30_000;
+/** Refresh retries: the token is renewed 5 minutes before it expires, so all fit in that window. */
+export const TOKEN_REFRESH_RETRIES = 3;
+export const TOKEN_REFRESH_RETRY_MS = 30_000;
+/** Asking again cannot change these answers. */
+const TOKEN_REFRESH_FINAL_STATUSES = [401, 403, 404];
+
+export interface CallActionFailure {
+  action: CallAction | 'tokenRefresh';
+  error: HttpErrorResponse;
+}
+
+/** Actions that wait for the server; a second click is ignored until the first one is settled. */
+export type PendingAction = 'hangup' | 'hold' | 'mute' | 'bridge' | 'cancel';
 
 export interface TransferFailure {
   targetType: TransferTargetType;
@@ -40,6 +63,11 @@ type TransferTarget =
 interface VoiceTokenResponse {
   token: string;
   identity: string;
+}
+
+/** A timeout (and anything else without a response) reads as status 0. */
+function asHttpError(error: unknown): HttpErrorResponse {
+  return error instanceof HttpErrorResponse ? error : new HttpErrorResponse({ status: 0, error });
 }
 
 @Injectable({ providedIn: 'root' })
@@ -70,12 +98,47 @@ export class SoftphoneService implements OnDestroy {
     this.consultAnswered$.next();
   }
 
+  /** The server ended the consultation (CALL_CONSULT_CANCELLED): "answered" no longer holds. */
+  readonly consultCancelled$ = new Subject<void>();
+
   private readonly transferFailedSubject = new Subject<TransferFailure>();
   /**
    * A transfer request failed. The call is already back to ACTIVE (unless it ended meanwhile);
    * CallLifecycleService tells the agent why, so these requests skip the global error toast.
    */
   readonly transferFailed$ = this.transferFailedSubject.asObservable();
+
+  private readonly actionFailedSubject = new Subject<CallActionFailure>();
+  /** A call action failed; the session already shows what the server has. */
+  readonly actionFailed$ = this.actionFailedSubject.asObservable();
+
+  /** Contact id per action that is waiting for the server. */
+  private readonly pending = signal<Partial<Record<PendingAction, string>>>({});
+
+  /** True while the action is in flight for the call on screen. Safe in templates. */
+  isPending(action: PendingAction): boolean {
+    const contactId = this.pending()[action];
+    return contactId != null && contactId === this.session()?.contactId;
+  }
+
+  /**
+   * Contact whose bridge request got no definite answer (network error, timeout, 5xx): the
+   * customer may already be with the other party.
+   */
+  private readonly unconfirmedBridge = signal<string | null>(null);
+
+  isBridgeUnconfirmed(): boolean {
+    const s = this.session();
+    return s?.state === 'TRANSFERRING' && this.unconfirmedBridge() === s.contactId;
+  }
+
+  /**
+   * True while the customer may be with someone else (bridge in flight or unconfirmed). Hanging up
+   * the original contact would then drop the customer's own leg, so nothing may send it.
+   */
+  isHangupBlocked(): boolean {
+    return this.isBridgeUnconfirmed() || this.isPending('bridge');
+  }
 
   // ── Twilio Voice SDK state ─────────────────────────────────────────────────
   private twilioDevice: Device | null = null;
@@ -117,6 +180,12 @@ export class SoftphoneService implements OnDestroy {
 
   /** Sequence number of the latest transfer request; older responses are stale. */
   private transferAttempt = 0;
+
+  /** Contact the server has already transferred away; nothing may bring its call back. */
+  private handedOverContactId: string | null = null;
+
+  /** Consultation legs this agent has dropped: their hang-up events are not about the customer. */
+  private readonly droppedLegs = new Set<string>();
 
   // ── Twilio Device lifecycle ────────────────────────────────────────────────
 
@@ -370,6 +439,10 @@ export class SoftphoneService implements OnDestroy {
     return this.secondLegCallId;
   }
 
+  isDroppedConsultLeg(callId: string | null | undefined): boolean {
+    return !!callId && this.droppedLegs.has(callId);
+  }
+
   /**
    * Updates the contactId in the current session.
    * Called when attended transfer bridge completes – Agent2 gets a proper contact UUID
@@ -410,6 +483,9 @@ export class SoftphoneService implements OnDestroy {
       'customerPhone' in payload ? payload.customerPhone : payload.customerIdentifier;
     const queueName = 'queueName' in payload ? payload.queueName : '';
     this.clearTimers();
+    this.handedOverContactId = null;
+    this.forgetConsultation();
+    this.pending.set({});
     this.session.set({
       contactId: payload.contactId,
       customerName: payload.customerName,
@@ -483,6 +559,10 @@ export class SoftphoneService implements OnDestroy {
     this.answerRefusedSubject.next({ contactId, status });
   }
 
+  /**
+   * Ends the call only once the server confirms it: showing ENDED earlier would start ACW while
+   * the customer may still be on the line. 404 means the call is already gone.
+   */
   hangupCall(): void {
     const s = this.session();
     if (!s || s.state === 'ENDED' || s.state === 'RINGING') {
@@ -490,21 +570,14 @@ export class SoftphoneService implements OnDestroy {
       this.session.set(null);
       return;
     }
-    // Optimistically update UI state; fire-and-forget the HTTP request
-    this.stopDurationTimer();
-    this.session.set({ ...s, state: 'ENDED' });
-    this.hangupCallHttp(s.contactId)
-      .pipe(
-        catchError((err) => {
-          console.error('[SoftphoneService] hangupCall HTTP error:', err);
-          return of(null);
-        }),
-      )
-      .subscribe();
-    this.cleanupTimeout = setTimeout(() => {
-      this.session.set(null);
-      this.activeCall = null;
-    }, 2000);
+    if (this.isPending('hangup') || this.isHangupBlocked()) return;
+    const ended = () => {
+      if (this.isLiveCall(s.contactId)) this.endCall();
+    };
+    this.runAction('hangup', s.contactId, this.hangupCallHttp(s.contactId), ended, (error) => {
+      if (error.status === 404) ended();
+      else if (this.isLiveCall(s.contactId)) this.reportFailure('hangup', error);
+    });
   }
 
   /**
@@ -522,6 +595,7 @@ export class SoftphoneService implements OnDestroy {
       return;
     }
     this.stopDurationTimer();
+    this.forgetConsultation();
     if (s.state === 'RINGING') {
       if (this.activeCall) {
         try {
@@ -574,6 +648,8 @@ export class SoftphoneService implements OnDestroy {
     if (!s) return;
 
     this.clearTimers();
+    this.forgetConsultation();
+    this.consultCancelled$.next();
 
     // Rozłącz Twilio jeśli aktywne
     if (this.twilioDevice) {
@@ -610,7 +686,8 @@ export class SoftphoneService implements OnDestroy {
   restoreToActiveAfterConsultCancel(): void {
     const s = this.session();
     if (!s || s.state !== 'TRANSFERRING') return;
-    this.secondLegCallId = null;
+    this.forgetConsultation();
+    this.consultCancelled$.next();
     this.session.set({ ...s, state: 'ACTIVE', transferTarget: null });
     this.startDurationTimer();
   }
@@ -621,48 +698,58 @@ export class SoftphoneService implements OnDestroy {
     this.clearTimers();
     this.session.set(null);
     this.rejectIncomingCall();
-    this.hangupCallHttp(s.contactId)
-      .pipe(catchError(() => of(null)))
-      .subscribe();
+    const generation = this.initGeneration;
+    this.hangupCallHttp(s.contactId).subscribe({
+      error: (error: HttpErrorResponse) => {
+        // 404: the caller is already gone, which is what rejecting was after.
+        if (error.status !== 404 && generation === this.initGeneration) {
+          this.reportFailure('reject', error);
+        }
+      },
+    });
   }
 
   toggleMute(): void {
     const s = this.session();
-    if (!s || (s.state !== 'ACTIVE' && s.state !== 'ON_HOLD')) return;
+    if (!s || (s.state !== 'ACTIVE' && s.state !== 'ON_HOLD') || this.isPending('mute')) return;
     const newMuted = !s.isMuted;
     this.session.set({ ...s, isMuted: newMuted });
-    this.muteCallHttp(s.contactId, newMuted)
-      .pipe(
-        catchError(() => {
-          // The server state did not change: show the real mute state again.
-          const cur = this.session();
-          if (cur?.contactId === s.contactId && cur.isMuted === newMuted) {
-            this.session.set({ ...cur, isMuted: !newMuted });
-          }
-          return of(null);
-        }),
-      )
-      .subscribe();
+    this.runAction(
+      'mute',
+      s.contactId,
+      this.muteCallHttp(s.contactId, newMuted),
+      undefined,
+      (error) => {
+        const cur = this.session();
+        if (!cur || !this.isLiveCall(s.contactId)) return;
+        // The server did not confirm the change: show the previous mute state again.
+        this.session.set({ ...cur, isMuted: !newMuted });
+        this.reportFailure(newMuted ? 'mute' : 'unmute', error);
+      },
+    );
   }
 
   toggleHold(): void {
     const s = this.session();
-    if (!s) return;
+    if (!s || this.isPending('hold')) return;
     if (s.state === 'ACTIVE') {
       this.stopDurationTimer();
       this.session.set({ ...s, state: 'ON_HOLD', holdStartedAt: new Date() });
-      this.holdCallHttp(s.contactId, true)
-        .pipe(
-          catchError(() => {
-            const cur = this.session();
-            if (cur?.contactId === s.contactId && cur.state === 'ON_HOLD') {
-              this.session.set({ ...cur, state: 'ACTIVE', holdStartedAt: null });
-              this.startDurationTimer();
-            }
-            return of(null);
-          }),
-        )
-        .subscribe();
+      this.runAction(
+        'hold',
+        s.contactId,
+        this.holdCallHttp(s.contactId, true),
+        undefined,
+        (error) => {
+          const cur = this.session();
+          if (!cur || !this.isLiveCall(s.contactId)) return;
+          if (cur.state === 'ON_HOLD') {
+            this.session.set({ ...cur, state: 'ACTIVE', holdStartedAt: null });
+            this.startDurationTimer();
+          }
+          this.reportFailure('hold', error);
+        },
+      );
     } else if (s.state === 'ON_HOLD') {
       const holdMs = s.holdStartedAt ? new Date().getTime() - s.holdStartedAt.getTime() : 0;
       const addedHoldSec = Math.floor(holdMs / 1000);
@@ -673,24 +760,27 @@ export class SoftphoneService implements OnDestroy {
         holdDuration: s.holdDuration + addedHoldSec,
       });
       this.startDurationTimer();
-      this.holdCallHttp(s.contactId, false)
-        .pipe(
-          catchError(() => {
-            const cur = this.session();
-            if (cur?.contactId === s.contactId && cur.state === 'ACTIVE') {
-              // Still on hold on the server: put the hold clock back where it was.
-              this.stopDurationTimer();
-              this.session.set({
-                ...cur,
-                state: 'ON_HOLD',
-                holdStartedAt: s.holdStartedAt,
-                holdDuration: s.holdDuration,
-              });
-            }
-            return of(null);
-          }),
-        )
-        .subscribe();
+      this.runAction(
+        'hold',
+        s.contactId,
+        this.holdCallHttp(s.contactId, false),
+        undefined,
+        (error) => {
+          const cur = this.session();
+          if (!cur || !this.isLiveCall(s.contactId)) return;
+          if (cur.state === 'ACTIVE') {
+            // Still on hold on the server: put the hold clock back where it was.
+            this.stopDurationTimer();
+            this.session.set({
+              ...cur,
+              state: 'ON_HOLD',
+              holdStartedAt: s.holdStartedAt,
+              holdDuration: s.holdDuration,
+            });
+          }
+          this.reportFailure('resume', error);
+        },
+      );
     }
   }
 
@@ -726,7 +816,7 @@ export class SoftphoneService implements OnDestroy {
 
   completeAttendedTransfer(onSettled?: () => void): void {
     const s = this.session();
-    if (!s || s.state !== 'TRANSFERRING') {
+    if (!s || s.state !== 'TRANSFERRING' || this.isPending('bridge') || this.isPending('cancel')) {
       onSettled?.();
       return;
     }
@@ -735,35 +825,86 @@ export class SoftphoneService implements OnDestroy {
       onSettled?.();
       return;
     }
-    this.http
-      .post(
-        `${environment.apiUrl}/telephony/calls/${encodeURIComponent(s.contactId)}/bridge/${encodeURIComponent(this.secondLegCallId)}`,
-        {},
-      )
-      .pipe(catchError(() => of(null)))
-      .subscribe(() => {
+    const retrying = this.unconfirmedBridge() === s.contactId;
+    const bridge$ = this.http.post<void>(
+      `${environment.apiUrl}/telephony/calls/${encodeURIComponent(s.contactId)}/bridge/${encodeURIComponent(this.secondLegCallId)}`,
+      {},
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
+    this.runAction(
+      'bridge',
+      s.contactId,
+      bridge$,
+      () => {
         onSettled?.();
-        this.secondLegCallId = null;
-        this.session.set({ ...s, state: 'ENDED' });
-        this.cleanupTimeout = setTimeout(() => {
-          this.session.set(null);
-          this.activeCall = null;
-        }, 2000);
-      });
+        if (!this.isLiveCall(s.contactId)) return;
+        this.endCall();
+      },
+      (error) => {
+        onSettled?.();
+        if (!this.isLiveCall(s.contactId)) return;
+        // The retry finds no consultation any more: the first attempt went through after all.
+        // 404 is not that: the backend answers it when the redirect failed or the leg had ended.
+        if (retrying && error.status === 409) {
+          this.assumeHandedOver(s.contactId, error);
+          return;
+        }
+        if (
+          (error.status === 0 || error.status >= 500) &&
+          this.session()?.state === 'TRANSFERRING'
+        ) {
+          this.unconfirmedBridge.set(s.contactId);
+        }
+        this.reportFailure('bridge', error);
+      },
+    );
   }
 
-  cancelTransfer(): void {
+  /**
+   * Cancels a transfer. With a consultation leg on record the call leaves TRANSFERRING only once
+   * that leg is down; without one (request still in flight) it goes back at once and a leg that
+   * arrives later is dropped by `attendedTransfer`.
+   */
+  cancelTransfer(onCancelled?: () => void): void {
     const s = this.session();
     if (!s || s.state !== 'TRANSFERRING') return;
-    const secondLegId = this.secondLegCallId;
-    this.secondLegCallId = null;
-    this.session.set({ ...s, state: 'ACTIVE', transferTarget: null });
-    this.startDurationTimer();
-    if (secondLegId) {
-      this.hangupCallHttp(secondLegId)
-        .pipe(catchError(() => of(null)))
-        .subscribe();
+    // Too late, or a bridge / cancel is already on its way.
+    if (this.handedOverContactId === s.contactId) return;
+    if (this.isPending('bridge') || this.isPending('cancel')) return;
+
+    const leg = this.secondLegCallId;
+    if (!leg) {
+      this.returnToActive();
+      onCancelled?.();
+      return;
     }
+    const bridgeMayBeDone = this.unconfirmedBridge() === s.contactId;
+    // Before the request: CALL_CONSULT_CANCELLED may clear `secondLegCallId` while it is in
+    // flight, and the leg's own CALL_HANGUP must still not end the customer's call.
+    this.droppedLegs.add(leg);
+    const dropped = () => {
+      if (!this.isLiveCall(s.contactId)) return;
+      // CALL_CONSULT_CANCELLED may have restored the call already.
+      if (this.session()?.state === 'TRANSFERRING') {
+        this.secondLegCallId = null;
+        this.returnToActive();
+      }
+      onCancelled?.();
+    };
+    this.runAction('cancel', s.contactId, this.hangupCallHttp(leg), dropped, (error) => {
+      // The leg is no longer this agent's to drop: the bridge handed it over with the customer.
+      // (404 only means the leg has ended, so it stays a plain cancel.)
+      const handedOver = error.status === 403 && !isIncompleteAuthError(error);
+      if (bridgeMayBeDone && handedOver) {
+        if (this.isLiveCall(s.contactId) && this.secondLegCallId === leg) {
+          this.assumeHandedOver(s.contactId, error);
+        }
+      } else if (error.status === 404) dropped();
+      // A leg the server has meanwhile ended (secondLegCallId cleared) needs no warning.
+      else if (this.isLiveCall(s.contactId) && this.secondLegCallId === leg) {
+        this.reportFailure('consultCancel', error);
+      }
+    });
   }
 
   // ── Transfer to AGENT ──────────────────────────────────────────────────────
@@ -822,26 +963,39 @@ export class SoftphoneService implements OnDestroy {
     onSettled?: () => void,
   ): void {
     const attempt = ++this.transferAttempt;
+    const generation = this.initGeneration;
+    this.unconfirmedBridge.set(null);
     this.stopDurationTimer();
     this.session.set({ ...s, state: 'TRANSFERRING', transferTarget: label });
     this.transferHttp(callId, 'BLIND', target).subscribe({
       next: () => {
         this.settleTransfer(attempt, onSettled);
-        if (!this.isCurrentTransfer(attempt, s.contactId)) return;
-        this.transferTimeout = setTimeout(() => {
-          if (!this.isCurrentTransfer(attempt, s.contactId)) return;
-          this.session.set({ ...this.session()!, state: 'ENDED' });
-          this.cleanupTimeout = setTimeout(() => {
-            this.session.set(null);
-            this.activeCall = null;
-          }, 2000);
-        }, 1500);
+        // Only the contact matters here: the server has moved the customer, even if this attempt
+        // was cancelled or followed by another one in the meantime.
+        if (generation === this.initGeneration) this.handOver(s.contactId, label);
       },
       error: (error: HttpErrorResponse) => {
         this.failTransfer(attempt, s.contactId, target.targetType, error);
         this.settleTransfer(attempt, onSettled);
       },
     });
+  }
+
+  /** The customer is with the target: show the transfer, then end the call. */
+  private handOver(contactId: string, label: string): void {
+    const current = this.session();
+    if (!current || !this.isLiveCall(contactId)) return;
+    this.handedOverContactId = contactId;
+    this.stopDurationTimer();
+    if (this.secondLegCallId) {
+      this.dropLateLeg(this.secondLegCallId, contactId, this.transferAttempt, label);
+      this.secondLegCallId = null;
+    }
+    this.session.set({ ...current, state: 'TRANSFERRING', transferTarget: label });
+    if (this.transferTimeout !== null) clearTimeout(this.transferTimeout);
+    this.transferTimeout = setTimeout(() => {
+      if (this.isLiveCall(contactId)) this.endCall();
+    }, 1500);
   }
 
   private attendedTransfer(
@@ -852,18 +1006,50 @@ export class SoftphoneService implements OnDestroy {
     onSettled?: () => void,
   ): void {
     const attempt = ++this.transferAttempt;
+    const generation = this.initGeneration;
+    this.unconfirmedBridge.set(null);
     this.stopDurationTimer();
     this.session.set({ ...s, state: 'TRANSFERRING', transferTarget: label });
     this.transferHttp(callId, 'ATTENDED', target).subscribe({
       next: (resp) => {
-        if (resp?.secondLegCallId && this.isCurrentTransfer(attempt, s.contactId)) {
-          this.secondLegCallId = resp.secondLegCallId;
+        const leg = resp?.secondLegCallId;
+        if (leg && generation === this.initGeneration) {
+          const wanted =
+            this.isCurrentTransfer(attempt, s.contactId) &&
+            this.session()?.state === 'TRANSFERRING' &&
+            this.handedOverContactId !== s.contactId;
+          // Cancelled, superseded or ended while in flight: the leg must not keep ringing.
+          if (wanted) this.secondLegCallId = leg;
+          else this.dropLateLeg(leg, s.contactId, attempt, label);
         }
         this.settleTransfer(attempt, onSettled);
       },
       error: (error: HttpErrorResponse) => {
         this.failTransfer(attempt, s.contactId, target.targetType, error);
         this.settleTransfer(attempt, onSettled);
+      },
+    });
+  }
+
+  private dropLateLeg(leg: string, contactId: string, attempt: number, label: string): void {
+    this.droppedLegs.add(leg);
+    const generation = this.initGeneration;
+    this.hangupCallHttp(leg).subscribe({
+      error: (error: HttpErrorResponse) => {
+        if (error.status === 404 || generation !== this.initGeneration) return;
+        const current = this.session();
+        const canRetry =
+          current?.state === 'ACTIVE' &&
+          current.contactId === contactId &&
+          attempt === this.transferAttempt;
+        if (canRetry) {
+          // Back to the consultation view, where "Anuluj" can try again.
+          this.droppedLegs.delete(leg);
+          this.secondLegCallId = leg;
+          this.stopDurationTimer();
+          this.session.set({ ...current, state: 'TRANSFERRING', transferTarget: label });
+        }
+        this.reportFailure(canRetry ? 'consultCancel' : 'consultLeft', error);
       },
     });
   }
@@ -901,6 +1087,7 @@ export class SoftphoneService implements OnDestroy {
     error: HttpErrorResponse,
   ): void {
     if (!this.isCurrentTransfer(attempt, contactId)) return;
+    if (this.handedOverContactId === contactId) return;
     this.secondLegCallId = null;
     const current = this.session();
     if (current?.state === 'TRANSFERRING') {
@@ -975,17 +1162,38 @@ export class SoftphoneService implements OnDestroy {
     this.tokenRefreshSub = interval(3_300_000)
       .pipe(
         switchMap(() =>
-          this.http.get<VoiceTokenResponse>(`${environment.apiUrl}/telephony/voice-token`).pipe(
-            catchError((err) => {
-              console.warn('[SoftphoneService] Token refresh failed:', err);
-              return of(null);
-            }),
-          ),
+          this.http
+            .get<VoiceTokenResponse>(`${environment.apiUrl}/telephony/voice-token`, {
+              context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+            })
+            .pipe(
+              timeout(CALL_ACTION_TIMEOUT_MS),
+              catchError((error: unknown) => throwError(() => asHttpError(error))),
+              retry({
+                count: TOKEN_REFRESH_RETRIES,
+                delay: (error: HttpErrorResponse) =>
+                  TOKEN_REFRESH_FINAL_STATUSES.includes(error.status)
+                    ? throwError(() => error)
+                    : timer(TOKEN_REFRESH_RETRY_MS),
+              }),
+              catchError((error: HttpErrorResponse) => {
+                // The auth interceptor is already ending the session.
+                if (error.status === 401) return of(null);
+                console.warn('[SoftphoneService] Token refresh failed, status:', error.status);
+                // Shown by the telephony banner; the schedule keeps running.
+                this.twilioDeviceError.set('agent.softphone.errors.tokenRefresh');
+                this.actionFailedSubject.next({ action: 'tokenRefresh', error });
+                return of(null);
+              }),
+            ),
         ),
       )
       .subscribe((response) => {
         if (response && this.twilioDevice) {
           this.twilioDevice.updateToken(response.token);
+          if (this.twilioDeviceError() === 'agent.softphone.errors.tokenRefresh') {
+            this.twilioDeviceError.set(null);
+          }
           console.log('[SoftphoneService] Twilio Device token odświeżony.');
         }
       });
@@ -1037,6 +1245,10 @@ export class SoftphoneService implements OnDestroy {
     this.session.set(null);
     this.twilioDeviceError.set(null);
     this.secondLegCallId = null;
+    this.unconfirmedBridge.set(null);
+    this.handedOverContactId = null;
+    this.droppedLegs.clear();
+    this.pending.set({});
   }
 
   ngOnDestroy(): void {
@@ -1045,6 +1257,76 @@ export class SoftphoneService implements OnDestroy {
   }
 
   // ── Internal helpers ───────────────────────────────────────────────────────
+
+  /** True while the session still shows a running call of this contact. */
+  private isLiveCall(contactId: string): boolean {
+    const s = this.session();
+    return s?.contactId === contactId && s.state !== 'ENDED';
+  }
+
+  private endCall(): void {
+    const s = this.session();
+    if (!s) return;
+    this.clearTimers();
+    this.forgetConsultation();
+    this.session.set({ ...s, state: 'ENDED' });
+    this.cleanupTimeout = setTimeout(() => {
+      this.session.set(null);
+      this.activeCall = null;
+    }, 2000);
+  }
+
+  /**
+   * Drops everything known about the consultation, so it cannot leak into the next state or call.
+   * The leg is remembered as dropped: its late CALL_HANGUP must not end a call.
+   */
+  private forgetConsultation(): void {
+    if (this.secondLegCallId) this.droppedLegs.add(this.secondLegCallId);
+    this.secondLegCallId = null;
+    this.unconfirmedBridge.set(null);
+  }
+
+  /** An unconfirmed bridge turned out to be done: end the call locally and tell the agent. */
+  private assumeHandedOver(contactId: string, error: HttpErrorResponse): void {
+    this.handedOverContactId = contactId;
+    this.endCall();
+    this.reportFailure('bridgeHandedOver', error);
+  }
+
+  private returnToActive(): void {
+    const s = this.session();
+    if (!s) return;
+    this.session.set({ ...s, state: 'ACTIVE', transferTarget: null });
+    this.startDurationTimer();
+  }
+
+  private runAction(
+    pending: PendingAction,
+    contactId: string,
+    request$: Observable<void>,
+    onSuccess: (() => void) | undefined,
+    onError: (error: HttpErrorResponse) => void,
+  ): void {
+    this.pending.update((p) => ({ ...p, [pending]: contactId }));
+    // A late answer for an earlier call must not unlock the same action of the current one.
+    const release = () =>
+      this.pending.update((p) => (p[pending] === contactId ? { ...p, [pending]: undefined } : p));
+    request$.pipe(timeout(CALL_ACTION_TIMEOUT_MS)).subscribe({
+      next: () => {
+        release();
+        onSuccess?.();
+      },
+      error: (error: unknown) => {
+        release();
+        // A timeout is as unconfirmed as a lost connection.
+        onError(asHttpError(error));
+      },
+    });
+  }
+
+  private reportFailure(action: CallAction, error: HttpErrorResponse): void {
+    this.actionFailedSubject.next({ action, error });
+  }
 
   private startDurationTimer(): void {
     this.stopDurationTimer();

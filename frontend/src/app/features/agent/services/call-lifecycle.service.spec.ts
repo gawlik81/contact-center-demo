@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
@@ -8,6 +8,7 @@ import { Subject, of } from 'rxjs';
 import { CallLifecycleService } from './call-lifecycle.service';
 import { SoftphoneService } from './softphone.service';
 import { ContactTabStore } from './contact-tab.store';
+import { ContactDraftStore } from './contact-draft.store';
 import { AgentStatusService } from './agent-status.service';
 import { IncomingCallAlertService } from './incoming-call-alert.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
@@ -29,7 +30,7 @@ describe('CallLifecycleService', () => {
     currentStatus: signal('AVAILABLE'),
     isChanging: signal(false),
   };
-  const notifications = { info: vi.fn(), warning: vi.fn() };
+  const notifications = { info: vi.fn(), warning: vi.fn(), error: vi.fn() };
 
   const ring = (contactId = 'c-1') => {
     store.openTab({
@@ -47,6 +48,15 @@ describe('CallLifecycleService', () => {
       customerPhone: '+48123456789',
       queueName: 'Sprzedaz',
     } as never);
+  };
+
+  const hangupRequest = () =>
+    TestBed.inject(HttpTestingController).expectOne((r) => r.url.endsWith('/hangup'));
+  /** The call turns ENDED only once the server has confirmed the hang-up. */
+  const hangUpConfirmed = () => {
+    service.hangupOrReject();
+    hangupRequest().flush(null);
+    TestBed.tick();
   };
 
   const setup = async (url: string) => {
@@ -97,6 +107,89 @@ describe('CallLifecycleService', () => {
       'agent.softphone.errors.transfer.queueUnavailable',
     );
     softphone.ngOnDestroy();
+  });
+
+  describe('failed call actions', () => {
+    const active = async (url = '/agent/desktop') => {
+      await setup(url);
+      ring();
+      softphone.session.set({ ...softphone.session()!, state: 'ACTIVE' });
+      TestBed.tick();
+    };
+
+    it('a failed hang-up gives one toast and does not start ACW', async () => {
+      await active();
+      service.hangupOrReject();
+      hangupRequest().flush({}, { status: 502, statusText: 'err' });
+      TestBed.tick();
+
+      expect(notifications.error).toHaveBeenCalledExactlyOnceWith(
+        'agent.softphone.errors.action.hangup',
+      );
+      expect(notifications.warning).not.toHaveBeenCalled();
+      expect(statusService.changeStatus).not.toHaveBeenCalledWith('AFTER_CONTACT');
+      expect(store.tabs()[0].status).toBe('ACTIVE');
+      softphone.ngOnDestroy();
+    });
+
+    it('a failed reject gives one toast', async () => {
+      await setup('/agent/customers');
+      ring();
+      service.rejectRingingCall();
+      hangupRequest().error(new ProgressEvent('error'));
+
+      expect(notifications.error).toHaveBeenCalledExactlyOnceWith(
+        'agent.softphone.errors.action.reject',
+      );
+      expect(notifications.warning).not.toHaveBeenCalled();
+    });
+
+    it('a 401 is left to the auth interceptor', async () => {
+      await active();
+      service.hangupOrReject();
+      hangupRequest().flush({}, { status: 401, statusText: 'err' });
+
+      expect(notifications.error).not.toHaveBeenCalled();
+      expect(notifications.warning).not.toHaveBeenCalled();
+      softphone.ngOnDestroy();
+    });
+
+    it('CALL_HANGUP of a consultation leg dropped by cancel keeps the customer call', async () => {
+      await active();
+      softphone.initiateAttendedTransfer('+48XXXXXXXXX');
+      const http = TestBed.inject(HttpTestingController);
+      http.expectOne((r) => r.url.endsWith('/transfer')).flush({ secondLegCallId: 'leg-2' });
+      softphone.cancelTransfer();
+      hangupRequest().flush(null);
+
+      events$.next({
+        eventType: 'CALL_HANGUP',
+        payload: { contactId: 'c-1', callId: 'leg-2' },
+      } as WsEvent);
+
+      expect(softphone.session()?.state).toBe('ACTIVE');
+      softphone.ngOnDestroy();
+    });
+
+    it('token refresh failure: toast off the desktop, only the banner on it', async () => {
+      await setup('/agent/desktop');
+      const failure = {
+        action: 'tokenRefresh' as const,
+        error: new HttpErrorResponse({ status: 500 }),
+      };
+      const emit = () =>
+        (
+          softphone as unknown as { actionFailedSubject: Subject<unknown> }
+        ).actionFailedSubject.next(failure);
+      emit();
+      expect(notifications.warning).not.toHaveBeenCalled();
+
+      await router.navigateByUrl('/agent/customers');
+      emit();
+      expect(notifications.warning).toHaveBeenCalledExactlyOnceWith(
+        'agent.softphone.errors.tokenRefresh',
+      );
+    });
   });
 
   describe('answerRingingCall', () => {
@@ -245,6 +338,7 @@ describe('CallLifecycleService', () => {
       service.answerRingingCall();
       softphone.session.set({ ...softphone.session()!, state: 'ON_HOLD' });
       expect(service.hangupOrReject()).toBe(true);
+      hangupRequest().flush(null);
       expect(softphone.session()?.state).toBe('ENDED');
     });
 
@@ -273,8 +367,7 @@ describe('CallLifecycleService', () => {
       TestBed.tick();
       expect(statusService.changeStatus).toHaveBeenLastCalledWith('BUSY');
 
-      service.hangupOrReject();
-      TestBed.tick();
+      hangUpConfirmed();
       expect(statusService.changeStatus).toHaveBeenLastCalledWith('AFTER_CONTACT');
       expect(store.tabs().find((t) => t.type === 'PHONE')?.status).toBe('WRAPPING');
     });
@@ -289,8 +382,7 @@ describe('CallLifecycleService', () => {
       TestBed.tick();
       field.focus();
 
-      service.hangupOrReject();
-      TestBed.tick();
+      hangUpConfirmed();
 
       const tab = store.acwTabs()[0];
       expect(tab).toBeDefined();
@@ -306,10 +398,7 @@ describe('CallLifecycleService', () => {
         store.setActiveTab(store.tabs()[0].id);
         TestBed.tick();
       };
-      const hangUp = () => {
-        service.hangupOrReject();
-        TestBed.tick();
-      };
+      const hangUp = () => hangUpConfirmed();
 
       it('requests it when the active desktop tab ends with focus inside the softphone', async () => {
         await setup('/agent/desktop');
@@ -380,13 +469,120 @@ describe('CallLifecycleService', () => {
       await setup('/agent/customers');
       ring();
       service.answerRingingCall();
-      service.hangupOrReject();
-      TestBed.tick();
+      hangUpConfirmed();
       expect(store.tabs()[0].status).toBe('WRAPPING');
 
       vi.advanceTimersByTime(2500);
       expect(softphone.session()).toBeNull();
       expect(store.tabs()[0].status).toBe('WRAPPING');
+    });
+
+    it('CALL_HANGUP ahead of the hang-up response enters ACW exactly once', async () => {
+      await setup('/agent/customers');
+      ring();
+      service.answerRingingCall();
+      TestBed.tick();
+      service.hangupOrReject();
+      const request = hangupRequest();
+
+      events$.next({
+        eventType: 'CALL_HANGUP',
+        payload: { contactId: 'c-1', callId: 'CA1' },
+      } as WsEvent);
+      TestBed.tick();
+      request.flush(null);
+      TestBed.tick();
+
+      expect(softphone.session()?.state).toBe('ENDED');
+      expect(
+        statusService.changeStatus.mock.calls.filter(([s]) => s === 'AFTER_CONTACT'),
+      ).toHaveLength(1);
+      expect(store.tabs()[0].status).toBe('WRAPPING');
+      expect(notifications.error).not.toHaveBeenCalled();
+    });
+
+    describe('CALL_CONSULT_CANCELLED', () => {
+      const cancelled = (contactId: string, callId = 'CA-leg') => {
+        events$.next({
+          eventType: 'CALL_CONSULT_CANCELLED',
+          payload: { contactId, callId },
+        } as WsEvent);
+        TestBed.tick();
+      };
+      /** Initiator: an answered call with a note, consulting somebody. */
+      const consulting = async () => {
+        await setup('/agent/desktop');
+        ring();
+        service.answerRingingCall();
+        TestBed.tick();
+        TestBed.inject(ContactDraftStore).setPhoneNote('c-1', 'note');
+        softphone.initiateAttendedTransfer('+48XXXXXXXXX');
+        TestBed.inject(HttpTestingController)
+          .expectOne((r) => r.url.endsWith('/transfer'))
+          .flush({ secondLegCallId: 'CA-leg' });
+      };
+
+      it('keeps the initiator on the call, with the tab, the note and its own message', async () => {
+        await consulting();
+        cancelled('c-1');
+
+        expect(softphone.session()?.state).toBe('ACTIVE');
+        expect(store.tabs().map((t) => t.contactId)).toEqual(['c-1']);
+        expect(TestBed.inject(ContactDraftStore).phoneNote('c-1')).toBe('note');
+        expect(notifications.info.mock.calls).toEqual([['agent.desktop.consultEnded']]);
+
+        hangUpConfirmed();
+        expect(store.tabs()[0].status).toBe('WRAPPING');
+      });
+
+      it('ignores a consultation event about another call', async () => {
+        await consulting();
+        cancelled('c-other', 'CA-other');
+
+        expect(softphone.session()?.state).toBe('TRANSFERRING');
+        expect(softphone.getSecondLegCallId()).toBe('CA-leg');
+        expect(store.tabs()).toHaveLength(1);
+        expect(notifications.info).not.toHaveBeenCalled();
+      });
+
+      it('changes nothing for an initiator who has just cancelled the consultation', async () => {
+        await consulting();
+        softphone.cancelTransfer();
+        hangupRequest().flush(null);
+        const disconnect = vi.spyOn(softphone, 'cancelConsultSession');
+        cancelled('c-1');
+
+        expect(disconnect).not.toHaveBeenCalled();
+        expect(softphone.session()?.state).toBe('ACTIVE');
+        expect(store.tabs()).toHaveLength(1);
+        expect(notifications.info).not.toHaveBeenCalled();
+      });
+
+      it('closes the consultation tab and session on the consulted side, without ACW', async () => {
+        await setup('/agent/desktop');
+        store.openTab({
+          id: 'tab-consult',
+          type: 'PHONE',
+          contactId: 'CA-leg',
+          originalContactId: 'c-1',
+          customerName: '[Konsultacja] Jan',
+          customerIdentifier: '+48XXXXXXXXX',
+          status: 'ACTIVE',
+          startedAt: new Date(),
+        });
+        softphone.incomingCall({
+          contactId: 'CA-leg',
+          customerName: '[Konsultacja] Jan',
+          customerPhone: '+48XXXXXXXXX',
+          queueName: '',
+        } as never);
+        cancelled('c-1');
+
+        expect(softphone.session()).toBeNull();
+        expect(store.tabs()).toHaveLength(0);
+        expect(notifications.info.mock.calls).toEqual([['agent.desktop.consultCancelled']]);
+        expect(statusService.changeStatus).not.toHaveBeenCalledWith('AFTER_CONTACT');
+      });
     });
 
     it('a CALL_HANGUP for a ringing call closes its tab', async () => {

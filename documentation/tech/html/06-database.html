@@ -1109,8 +1109,8 @@ samym pliku, <strong>po</strong> <code>CREATE TABLE</code>/<code>ALTER TABLE ADD
 </li>
 <li><p><strong>Build i testy:</strong></p>
 <pre><code class="language-bash">cd backend
-mvn package -pl app -DskipTests   # weryfikacja, że migracja się aplikuje przy starcie
-mvn test -pl app                  # testy integracyjne (Testcontainers + Flyway)
+mvn package -pl app -am -DskipTests  # weryfikacja, że migracja się aplikuje przy starcie
+mvn test -pl app -am                 # testy integracyjne (Testcontainers + Flyway)
 </code></pre>
 <p>Jeśli aplikacja nie wstaje z błędem walidacji checksumy – <strong>ktoś edytował już
 zastosowaną migrację</strong>. Nie wyłączaj walidacji – znajdź i napraw przyczynę (sekcja 1.2).</p>

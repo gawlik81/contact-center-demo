@@ -39,7 +39,7 @@ Stack: <strong>Java 25 + Spring Boot 4.0.x</strong>, <strong>PostgreSQL 16</stro
 async processing), <strong>MinIO/S3</strong> (nagrania rozmów), <strong>Twilio Programmable Voice</strong> (CPaaS),
 opcjonalna mikrousługa <strong>Python/FastAPI</strong> (<code>voicebot/</code>) do ASR+NLU.</p>
 </blockquote>
-<p>Build: Maven (<code>mvn package -pl app</code>). Główny moduł: <code>backend/app</code>, kod produkcyjny w
+<p>Build: Maven (<code>mvn package -pl app -am</code>). Główny moduł: <code>backend/app</code>, kod produkcyjny w
 <code>backend/app/src/main/java/com/contactcenter/</code>, migracje SQL w
 <code>backend/src/main/resources/db/migration/</code> (146 plików, V001…V073+).</p>
 <hr>
@@ -3185,9 +3185,9 @@ osobno; rozwiązanie: <code>@MockitoSettings(Strictness.LENIENT)</code> + przeni
 (order-dependent, nie traktować jako regresji).</li>
 </ul>
 <h3 id="83-uruchamianie">8.3 Uruchamianie</h3>
-<pre><code class="language-bash">mvn test -pl app                           # wszystkie testy
-mvn test -pl app -Dtest=JwtServiceTest     # jedna klasa
-mvn verify -pl app                         # pełna weryfikacja (bez pakowania)
+<pre><code class="language-bash">mvn test -pl app -am                       # wszystkie testy
+mvn test -pl app -am -Dtest=JwtServiceTest -Dsurefire.failIfNoSpecifiedTests=false  # jedna klasa
+mvn verify -pl app -am                     # pełna weryfikacja (bez pakowania)
 </code></pre>
 <hr>
 <h2 id="dodatek-szybka-mapa-&quotod-żądania-do-bazy-danych&quot">Dodatek: szybka mapa &quot;od żądania do bazy danych&quot;</h2>

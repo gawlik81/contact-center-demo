@@ -80,7 +80,7 @@ npm start
 
 ```bash
 # Backend
-cd backend && mvn package -pl app -DskipTests
+cd backend && mvn package -pl app -am -DskipTests
 
 # Frontend (production)
 cd frontend && npm run build:prod
@@ -90,10 +90,10 @@ cd frontend && npm run build:prod
 
 ```bash
 # Backend – all tests
-cd backend && mvn test -pl app
+cd backend && mvn test -pl app -am
 
 # Backend – single test class
-cd backend && mvn test -pl app -Dtest=JwtServiceTest
+cd backend && mvn test -pl app -am -Dtest=JwtServiceTest -Dsurefire.failIfNoSpecifiedTests=false
 
 # Frontend
 cd frontend && npm test

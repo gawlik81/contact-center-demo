@@ -22,7 +22,7 @@ cd frontend && npm test
 Skip when the branch does not touch `backend/`.
 
 ```bash
-cd backend && mvn verify -pl app
+cd backend && mvn verify -pl app -am
 ```
 
 Report a summary: which checks passed, which failed, and the relevant error output for any failures. If all pass, say "All checks passed."

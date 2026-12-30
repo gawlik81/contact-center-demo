@@ -35,7 +35,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -156,7 +155,7 @@ class EtlSyncShedLockIntegrationTest {
 
     @Test
     @DisplayName("blokada wygasa w trakcie cyklu -> drugi przebieg tej samej tabeli: brak duplikatów w DW, znacznik nie cofa się")
-    void lockExpiryMidCycle_secondRunCreatesNoDuplicatesAndMarkerStaysMonotonic() throws Exception {
+    void lockExpiryMidCycle_secondRunCreatesNoDuplicatesAndMarkerStaysMonotonic() throws Throwable {
         String table = "be172_idem_" + UUID.randomUUID().toString().substring(0, 8);
         String lockName = "EtlSyncServiceImpl_idem_" + table;
         PostgresDwWriter dwWriter = new PostgresDwWriter(jdbc);
@@ -206,8 +205,8 @@ class EtlSyncShedLockIntegrationTest {
 
         LockingTaskExecutor instanceA = ShedLockTestInstance.executor(poolA);
         LockingTaskExecutor instanceB = ShedLockTestInstance.executor(poolB);
-        Duration atMost = Duration.ofSeconds(2);
-        AtomicInteger skippedWhileHeld = new AtomicInteger();
+        // long on purpose: the expiry is forced below, so no step depends on how fast this machine is
+        Duration atMost = Duration.ofMinutes(5);
         AtomicReference<EtlSyncServiceImpl.CdcResult> resultA = new AtomicReference<>();
         AtomicReference<EtlSyncServiceImpl.CdcResult> resultB = new AtomicReference<>();
         ExecutorService threads = Executors.newFixedThreadPool(2);
@@ -224,23 +223,26 @@ class EtlSyncShedLockIntegrationTest {
             });
             assertThat(firstWriterEntered.await(15, TimeUnit.SECONDS)).isTrue();
 
+            LockingTaskExecutor.TaskWithResult<Boolean> cycleB = () -> {
+                resultB.set(etl.runCdcLoop(table, startMarker, fetcher, slowFirstWriter));
+                return true;
+            };
+            assertThat(instanceB.executeWithLock(cycleB,
+                    new LockConfiguration(Instant.now(), lockName, atMost, Duration.ZERO)).wasExecuted())
+                    .as("B is refused while A's lock is valid").isFalse();
+
+            // A's lock runs out mid-cycle
+            assertThat(jdbc.update("UPDATE shedlock SET lock_until = timezone('utc', CURRENT_TIMESTAMP) "
+                    + "- interval '1 second' WHERE name = ?", lockName)).isEqualTo(1);
+
             Future<?> runB = threads.submit(() -> {
-                await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(200)).until(() -> {
-                    LockingTaskExecutor.TaskResult<Boolean> r;
-                    try {
-                        r = instanceB.executeWithLock(
-                                (LockingTaskExecutor.TaskWithResult<Boolean>) () -> {
-                                    resultB.set(etl.runCdcLoop(table, startMarker, fetcher, slowFirstWriter));
-                                    return true;
-                                }, new LockConfiguration(Instant.now(), lockName, atMost, Duration.ZERO));
-                    } catch (Throwable t) {
-                        throw new IllegalStateException(t);
-                    }
-                    if (!r.wasExecuted()) {
-                        skippedWhileHeld.incrementAndGet();
-                    }
-                    return r.wasExecuted();
-                });
+                try {
+                    assertThat(instanceB.executeWithLock(cycleB,
+                            new LockConfiguration(Instant.now(), lockName, atMost, Duration.ZERO)).wasExecuted())
+                            .as("B takes over after expiry").isTrue();
+                } catch (Throwable t) {
+                    throw new IllegalStateException(t);
+                }
                 return null;
             });
             runB.get(40, TimeUnit.SECONDS);   // B ran fully while A is still stuck in its first write
@@ -251,8 +253,6 @@ class EtlSyncShedLockIntegrationTest {
             threads.shutdownNow();
         }
 
-        assertThat(skippedWhileHeld.get()).as("B was refused while A's lock was valid, then took over after expiry")
-                .isGreaterThanOrEqualTo(1);
         assertThat(resultA.get()).isNotNull();
         assertThat(resultB.get()).isNotNull();
 
@@ -314,7 +314,19 @@ class EtlSyncShedLockIntegrationTest {
         }
 
         // lock released (lockAtLeastFor = 0): the manual trigger now runs
+        awaitLockFree(EtlSyncService.LOCK_CONTACT_SYNC);
         controller.triggerEtlSync();
         org.mockito.Mockito.verify(service).syncTable(EtlSyncService.TABLE_CONTACT);
+    }
+
+    /**
+     * Waits until the database considers the released lock free. {@code shedlock.lock_until} is {@code TIMESTAMP(3)}
+     * (V149): the unlock time is ROUNDED to milliseconds, possibly up to 0.5 ms into the future, so an acquire issued
+     * immediately after the release can still be refused.
+     */
+    private static void awaitLockFree(String lockName) {
+        await().atMost(Duration.ofSeconds(5)).pollInterval(Duration.ofMillis(5)).until(() -> jdbc.queryForObject(
+                "SELECT lock_until < timezone('utc', CURRENT_TIMESTAMP) FROM shedlock WHERE name = ?",
+                Boolean.class, lockName));
     }
 }

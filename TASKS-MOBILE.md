@@ -490,7 +490,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-008 ✅ (2026-12-25), MOB-012, BE-360, MOB-022, BE-408, BE-409, BE-410, BE-411, BE-412, BE-413 (z MOB-008: bezpieczne wyszukiwanie i historia klienta przed „Zadzwoń” z karty klienta)
+**Zależy od:** MOB-008 ✅ (2026-12-25), MOB-012, BE-360 ✅ (2026-12-30), MOB-022, BE-408, BE-409, BE-410, BE-411, BE-412, BE-413 (z MOB-008: bezpieczne wyszukiwanie i historia klienta przed „Zadzwoń” z karty klienta)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-014, MOB-015, MOB-016, MOB-018
 **Epic:** EPIC-36 Mobilna aplikacja agenta

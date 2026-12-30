@@ -9948,7 +9948,7 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Typ:** Bug
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-360 ⬜ (w toku, gałąź `feature/epic36-mobile-outbound`)
+**Zależy od:** BE-360 ✅ (2026-12-30)
 **Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
 **Blokuje:** brak; powiązane: BE-360, FE-180 ✅
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -9966,7 +9966,7 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` BE-360 ⬜ (w toku, gałąź `feature/epic36-mobile-outbound`); `Blokuje` brak.
+**Zależności:** `Zależy od` BE-360 ✅ (2026-12-30); `Blokuje` brak.
 
 ---
 

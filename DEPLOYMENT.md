@@ -235,7 +235,9 @@ ls -la
 
 ## 7. Krok 5 — Pliki do stworzenia (Dockerfiles, Nginx, Compose)
 
-Poniższe pliki **nie istnieją w repozytorium** i musisz je stworzyć przed deployem.
+- **Są już w repozytorium** (nic nie tworzysz): `backend/Dockerfile.backend` (7.1), `frontend/Dockerfile.frontend` (7.2)
+  i `frontend/nginx-spa.conf` (7.3). Poniżej ich treść z komentarzami; przy różnicach obowiązuje plik z repozytorium.
+- **Musisz stworzyć przed deployem**: `nginx/nginx.conf` (7.4) i `docker-compose.prod.yml` (7.5).
 
 ---
 
@@ -248,16 +250,18 @@ FROM maven:3.9.11-eclipse-temurin-25-alpine AS builder
 WORKDIR /build
 COPY pom.xml .
 COPY app/pom.xml app/
+COPY plugin-sdk/pom.xml plugin-sdk/
 
 # Pobierz zależności (cached layer)
-RUN mvn dependency:go-offline -pl app -q
+RUN mvn dependency:go-offline -pl app -am -q
 
 COPY app/src app/src
+COPY plugin-sdk/src plugin-sdk/src
 # Migracje Flyway są w backend/src/main/resources (poza modułem app/)
 COPY src src
 
-# Buduj JAR bez testów
-RUN mvn clean package -pl app -DskipTests -q
+# Buduj JAR bez testów (-am: razem z modułem plugin-sdk, od którego zależy app)
+RUN mvn clean package -pl app -am -DskipTests -q
 
 # Etap 2: Minimalny obraz runtime
 FROM eclipse-temurin:25-jre-alpine AS runtime
@@ -286,7 +290,7 @@ ENTRYPOINT ["java", \
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=5 \
   CMD wget -q -O- http://localhost:8080/actuator/health | grep -q '"status":"UP"' || exit 1
 ```
 
@@ -305,6 +309,11 @@ COPY package.json package-lock.json ./
 RUN npm ci --prefer-offline
 
 COPY . .
+
+# W kontekście builda nie ma .git: wersja widoczna w menu aplikacji pochodzi z build args
+ARG APP_VERSION=unknown
+ARG APP_BRANCH=unknown
+ENV APP_VERSION=$APP_VERSION APP_BRANCH=$APP_BRANCH
 
 # Build produkcyjny
 RUN npm run build -- --configuration production
@@ -337,20 +346,34 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    # Kompresja gzip
     gzip on;
     gzip_types text/plain text/css application/json application/javascript
                text/xml application/xml text/javascript image/svg+xml;
     gzip_min_length 1024;
 
-    # Cache długoterminowy dla plików z hashem w nazwie (Angular buduje je z fingerprint)
+    # Translation files are NOT content-hashed: a redeploy must reach open clients, so they are
+    # revalidated on every load (ETag/Last-Modified -> cheap 304 when unchanged), never cached
+    # blindly. `^~` keeps this prefix location ahead of any regex location. Same add_header trap
+    # as /index.html below: server-level headers added later must be repeated here too.
+    location ^~ /i18n/ {
+        add_header Cache-Control "no-cache";
+        try_files $uri =404;
+    }
+
     location ~* \.(js|css|woff2?|png|svg|ico|webp)$ {
         expires 1y;
         add_header Cache-Control "public, immutable";
         try_files $uri =404;
     }
 
-    # Fallback do index.html — wymagane dla Angular Router (HTML5 history API)
+    # The entry document references hashed bundles: it must always be revalidated, otherwise a
+    # cached index.html points at chunks removed by the next deployment (FE-179).
+    # NOTE: add_header in a location REPLACES headers inherited from the server block. If
+    # server-level security headers are added later, repeat them here and in the asset location.
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }

@@ -172,6 +172,12 @@ public interface ProgressiveDialerService {
     AgentGate markRecordAsDialingForAgent(UUID recordId, UUID campaignId, UUID tenantId, UUID agentId);
 
     /**
+     * BE-360: the agent-exclusivity gate on its own (per-agent advisory lock + voice load), for a caller that writes its
+     * reservation in the SAME transaction (ad hoc call).
+     */
+    AgentGate checkAgentVoiceFree(UUID tenantId, UUID agentId);
+
+    /**
      * Oznacza rekord campaign_contact jako ERROR (trwały błąd techniczny adaptera telefonii).
      *
      * @param recordId   UUID rekordu

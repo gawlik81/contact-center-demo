@@ -40,6 +40,7 @@ import com.contactcenter.domain.user.UserService;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.infrastructure.config.RedisConfig;
 import com.contactcenter.infrastructure.config.TwilioProperties;
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.security.TenantContext;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -117,6 +118,23 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
   /** Prefix klucza Redis dla sesji połączeń: {@code call-session:{callSid}}. */
   private static final String SESSION_KEY_PREFIX = "call-session:";
+  /** BE-360: {@code <prefix><tenantId>:<contactId>} - CALL_HANGUP agent-leg-failed was sent. */
+  private static final String AGENT_FAILURE_HANGUP_PREFIX = "call-hangup-reported:";
+  private static final java.time.Duration AGENT_FAILURE_HANGUP_TTL = java.time.Duration.ofHours(24);
+  /** BE-360: {@code <prefix><tenantId>:<contactId>} - giving the call up started and has not finished. */
+  private static final String ABORT_PENDING_PREFIX = "call-abort-pending:";
+  private static final String ABORT_AGENT_FAILED = "failed";
+  private static final String ABORT_AGENT_LEFT = "left";
+  /** Twilio 21220: the call is not in progress any more. */
+  private static final int CALL_NOT_IN_PROGRESS_CODE = 21220;
+
+  /** KEYS: marker. ARGV: value, ttl ms (used only when the marker does not exist yet). */
+  private static final org.springframework.data.redis.core.script.DefaultRedisScript<Long> MARK_ABORT_FAILED_SCRIPT =
+      new org.springframework.data.redis.core.script.DefaultRedisScript<>("""
+          if redis.call('SET', KEYS[1], ARGV[1], 'XX', 'KEEPTTL') then return 1 end
+          redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+          return 1
+          """, Long.class);
 
   /**
    * Prefix klucza Redis dla sesji IVR: {@code ivr:session:{callSid}} (zob. {@code IvrEngineService}).
@@ -487,8 +505,19 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
    */
   @Override
   public CallSession initiateCall(UUID tenantId, String from, String to, UUID agentId, UUID campaignId, UUID callbackId) {
+    return placeCall(tenantId, from, to, agentId, campaignId, callbackId, null);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public CallSession initiateCallForContact(UUID tenantId, String from, String to, UUID agentId, UUID contactId) {
+    return placeCall(tenantId, from, to, agentId, null, null, Objects.requireNonNull(contactId, "contactId"));
+  }
+
+  private CallSession placeCall(UUID tenantId, String from, String to, UUID agentId, UUID campaignId, UUID callbackId,
+                                UUID existingContactId) {
     log.info("[TwilioAdapter] Inicjuję połączenie wychodzące: tenantId={}, from={}, to={}, agentId={}, campaignId={}, callbackId={}",
-        tenantId, from, to, agentId, campaignId, callbackId);
+        tenantId, PhoneMasking.mask(from), PhoneMasking.mask(to), agentId, campaignId, callbackId);
 
     // contactId wyciągnięte poza try – potrzebne w catch do oznaczenia Contact jako ERROR
     // gdy Twilio API rzuci ApiException po tym jak rekord kontaktu już istnieje w DB.
@@ -509,7 +538,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       //    duplikatu INBOUND nawet gdy webhook dotrze przed powrotem z creator.create().
       // 3. Wyścig eliminowany: direction=outbound-api z Twilio + sesja Redis zabezpieczają
       //    przed INBOUND niezależnie od czasu dostarczenia pierwszego StatusCallback.
-      contactId = java.util.UUID.randomUUID();
+      contactId = existingContactId != null ? existingContactId : java.util.UUID.randomUUID();
       String tempConferenceName = "contact-" + contactId;
 
       String rawBase = buildRawWebhookBaseUrl(tenantId);
@@ -540,7 +569,10 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       );
 
       if (rawBase != null) {
-        creator.setStatusCallback(URI.create(rawBase + "?tenantId=" + tenantId));
+        // BE-360: a pre-inserted contact is named in the URL, so that the first callback can write the CallSid on it
+        // even if this instance dies before doing so (see OccupiedSlot#ORPHANED_DIAL_RESERVATION_SQL)
+        creator.setStatusCallback(URI.create(rawBase + "?tenantId=" + tenantId
+            + (existingContactId != null ? "&contactId=" + existingContactId : "")));
         creator.setStatusCallbackMethod(com.twilio.http.HttpMethod.POST);
         // Dozwolone eventy dla outbound calls: initiated, ringing, answered, completed.
         // "canceled" jest niedozwolony dla połączeń wychodzących (Twilio error 21626) –
@@ -579,7 +611,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       // StatusCallback mógłby dotrzeć zanim backfill uzupełni callSid w DB.
       // contactId zostało wygenerowane wcześniej i użyte jako nazwa konferencji w TwiML —
       // persistOutboundContact() używa tego samego UUID, zapewniając spójność z dialAgentIntoConference().
-      UUID persistResult = persistOutboundContact(tenantId, from, to, agentId, campaignId, callbackId, callSid, contactId);
+      UUID persistResult = existingContactId != null
+          ? linkCallSid(existingContactId, callSid, tenantId)
+          : persistOutboundContact(tenantId, from, to, agentId, campaignId, callbackId, callSid, contactId);
       if (persistResult == null) {
         // Nadpisz tylko gdy persist się nie powiódł (null oznacza błąd DB), żeby zmienna
         // contactId w catch była null — analogicznie jak dotychczas.
@@ -615,8 +649,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
     }
     catch (ApiException e) {
-      log.error("[TwilioAdapter] Błąd Twilio API przy initiateCall: to={}, code={}, message={}, contactId={}",
-          to, e.getCode(), e.getMessage(), contactId, e);
+      // neither the message nor the stack trace: Twilio puts the dialled number in them
+      log.error("[TwilioAdapter] Błąd Twilio API przy initiateCall: to={}, code={}, status={}, type={}, contactId={}",
+          PhoneMasking.mask(to), e.getCode(), e.getStatusCode(), e.getClass().getSimpleName(), contactId);
       // Jeśli rekord Contact został już zapisany (contactId != null), oznacz go jako ERROR,
       // aby nie pozostał na zawsze w statusie QUEUED (co fałszuje metryki kolejki).
       if (contactId != null) {
@@ -631,6 +666,282 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
       throw new TelephonyException(contactId != null ? contactId.toString() : null,
           "Nie można zainicjować połączenia przez Twilio: " + e.getMessage(), e);
+    }
+  }
+
+  /** BE-360: the pre-inserted contact gets the CallSid. Never throws: the call already exists (BE-238 R1). */
+  private UUID linkCallSid(UUID contactId, String callSid, UUID tenantId) {
+    try {
+      contactService.backfillCallSidInMetadata(contactId, callSid, tenantId);
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się zapisać callSid na kontakcie: contactId={}, callSid={}, error={}",
+          contactId, callSid, e.getMessage());
+    }
+    return contactId;
+  }
+
+  /**
+   * BE-360: a status callback named the contact reserved for this call. Writes the CallSid only when the contact has
+   * none yet (tenant-scoped, idempotent).
+   */
+  public void linkReservedContact(String callSid, UUID tenantId, UUID contactId) {
+    linkCallSid(contactId, callSid, tenantId);
+  }
+
+  private static String agentFailureHangupKey(UUID tenantId, UUID contactId) {
+    return AGENT_FAILURE_HANGUP_PREFIX + tenantId + ":" + contactId;
+  }
+
+  /** BE-360: whether this caller is the first to report the failed agent leg; a Redis failure counts as first. */
+  private boolean claimAgentFailureHangup(UUID tenantId, UUID contactId) {
+    try {
+      return !Boolean.FALSE.equals(stringRedisTemplate.opsForValue()
+          .setIfAbsent(agentFailureHangupKey(tenantId, contactId), "1", AGENT_FAILURE_HANGUP_TTL));
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się zapisać znacznika CALL_HANGUP: contactId={}, error={}", contactId,
+          e.getMessage());
+      return true;
+    }
+  }
+
+  /**
+   * BE-360: CALL_HANGUP {@code agent-leg-failed} already went out or is still owed - the customer leg's events report
+   * nothing for this contact.
+   */
+  private boolean agentFailureReported(UUID tenantId, UUID contactId) {
+    if (tenantId == null || contactId == null) {
+      return false;
+    }
+    try {
+      return Boolean.TRUE.equals(stringRedisTemplate.hasKey(agentFailureHangupKey(tenantId, contactId)))
+          || Boolean.TRUE.equals(pendingAbort(tenantId, contactId));
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się odczytać znacznika CALL_HANGUP: contactId={}, error={}", contactId,
+          e.getMessage());
+      return false;
+    }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void abortOutboundCall(UUID tenantId, UUID contactId, boolean agentFailed) {
+    CallSession session = requireSession(contactId.toString());
+    if (!tenantId.equals(session.getTenantId()) || !"OUTBOUND".equals(session.getDirection())) {
+      return;
+    }
+    boolean ended = session.getStatus() == CallSession.CallStatus.ENDED || session.getEndedAt() != null;
+    Boolean pending = null;
+    try {
+      pending = readPendingAbort(tenantId, contactId);
+    } catch (RuntimeException e) {
+      if (ended) {
+        throw e; // unknown is not "nothing pending": the caller keeps the watch and retries
+      }
+      log.warn("[TwilioAdapter] Nie udało się odczytać znacznika przerywania: contactId={}, error={}", contactId,
+          e.getMessage());
+    }
+    // an ended session is left alone, unless an earlier attempt to give this call up did not finish
+    if (ended && pending == null) {
+      return;
+    }
+    // once a failed leg, always a failed leg: a later retry of the earlier "agent left" does not downgrade it
+    boolean failed = agentFailed || Boolean.TRUE.equals(pending);
+    if (!failed && session.getClientAnsweredAt() != null) {
+      return; // the conference ends with the agent leg
+    }
+    // before any effect: until it is cleared, a retry runs again (and, after a failed leg, the customer's events
+    // report nothing)
+    boolean marked = markAbortPending(tenantId, contactId, failed);
+    // ENDED first: a repeat (ring-first and the request thread may both get here) is a no-op, and the customer's
+    // "completed" callback does not classify the call again
+    try {
+      saveSession(session.withStatus(CallSession.CallStatus.ENDED).withEndedAt(Instant.now()));
+    } catch (RuntimeException e) {
+      // never a reason to leave the customer on the line
+      log.warn("[TwilioAdapter] Nie udało się zapisać sesji po przerwaniu połączenia: callId={}, error={}",
+          session.getCallId(), e.getMessage());
+    }
+    log.warn("[TwilioAdapter] Przerywam połączenie wychodzące (noga agenta): callId={}, contactId={}, "
+        + "agentFailed={}", session.getCallId(), contactId, failed);
+    try {
+      contactService.updateContactStatusIfNotTerminal(
+          contactId, tenantId, failed ? "ERROR" : "NOT_REACHED", Instant.now());
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się zamknąć kontaktu po przerwaniu połączenia: contactId={}, error={}",
+          contactId, e.getMessage());
+    }
+    try {
+      contactEventService.closeAgent(contactId, tenantId);
+      contactEventService.closeHold(contactId, tenantId);
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się zamknąć etapów kontaktu: contactId={}, error={}", contactId,
+          e.getMessage());
+    }
+    if (failed) {
+      releaseCampaignRecord(session);
+    }
+    try {
+      completeCustomerLegOfAbort(session);
+      if (failed) {
+        publishAgentFailure(session, contactId, tenantId);
+      }
+    } catch (RuntimeException e) {
+      // With the marker stored, the retry runs on an ENDED session, and writing the old snapshot back could only
+      // overwrite what a webhook has stored meanwhile. Without it, the live session is all a retry can go by.
+      if (!marked) {
+        try {
+          saveSession(session);
+        } catch (RuntimeException saveError) {
+          log.warn("[TwilioAdapter] Nie udało się przywrócić sesji: callId={}, error={}", session.getCallId(),
+              saveError.getMessage());
+        }
+      }
+      throw e;
+    }
+    clearAbortPending(tenantId, contactId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void retryPendingAbort(UUID tenantId, UUID contactId) {
+    Boolean agentFailed = readPendingAbort(tenantId, contactId); // throws = the caller keeps the watch
+    if (agentFailed != null) {
+      abortOutboundCall(tenantId, contactId, agentFailed);
+    }
+  }
+
+  /** One short attempt (the callers run on scheduler and webhook threads); a finished call counts as done. */
+  private void completeCustomerLegOfAbort(CallSession session) {
+    try {
+      Call.updater(session.getCallId())
+          .setStatus(Call.UpdateStatus.COMPLETED)
+          .update(resolveLiveCallClient(session.getTenantId()));
+    } catch (ApiException e) {
+      if (!TwilioErrors.isNotFound(e) && !Integer.valueOf(CALL_NOT_IN_PROGRESS_CODE).equals(e.getCode())) {
+        throw e;
+      }
+      log.debug("[TwilioAdapter] Połączenie {} już zakończone ({})", session.getCallId(), e.getCode());
+    }
+  }
+
+  /**
+   * The customer's call is over while the abort of a failed leg is still unfinished: nothing is left to ask Twilio
+   * for, so the owed CALL_HANGUP goes out now (the agent's tab must not wait for the next retry).
+   */
+  private void finishAbortOfEndedCustomerCall(CallSession session) {
+    UUID tenantId = session.getTenantId();
+    UUID contactId = session.getContactId();
+    if (tenantId == null || !Boolean.TRUE.equals(pendingAbort(tenantId, contactId))) {
+      return;
+    }
+    try {
+      if (publishAgentFailure(session, contactId, tenantId)) {
+        clearAbortPending(tenantId, contactId);
+      }
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się opublikować CALL_HANGUP (ponowi rekoncyliacja): contactId={}, "
+          + "error={}", contactId, e.getMessage());
+      requireRingFirst().watchAbortRetry(tenantId, contactId);
+    }
+  }
+
+  /**
+   * At most one event per contact; a failed publication releases the claim, so that a retry can send it.
+   *
+   * @return whether this call published it
+   */
+  private boolean publishAgentFailure(CallSession session, UUID contactId, UUID tenantId) {
+    if (!claimAgentFailureHangup(tenantId, contactId)) {
+      return false;
+    }
+    try {
+      eventPublisher.publishHangup(session.getCallId(), contactId, tenantId, session.getAgentId(), session.getFrom(),
+          session.getTo(), OUTCOME_AGENT_LEG_FAILED);
+      return true;
+    } catch (RuntimeException e) {
+      try {
+        stringRedisTemplate.delete(agentFailureHangupKey(tenantId, contactId));
+      } catch (RuntimeException deleteError) {
+        log.warn("[TwilioAdapter] Nie udało się zwolnić znacznika CALL_HANGUP: contactId={}, error={}", contactId,
+            deleteError.getMessage());
+      }
+      throw e;
+    }
+  }
+
+  private static String abortPendingKey(UUID tenantId, UUID contactId) {
+    return ABORT_PENDING_PREFIX + tenantId + ":" + contactId;
+  }
+
+  /**
+   * The TTL is set once and never renewed: it bounds the retries. A failed leg overwrites an earlier "agent left"
+   * marker (keeping that TTL), never the other way round.
+   *
+   * @return whether the marker is stored
+   */
+  private boolean markAbortPending(UUID tenantId, UUID contactId, boolean agentFailed) {
+    String key = abortPendingKey(tenantId, contactId);
+    try {
+      if (agentFailed) {
+        stringRedisTemplate.execute(MARK_ABORT_FAILED_SCRIPT, List.of(key), ABORT_AGENT_FAILED,
+            Long.toString(ringFirstProperties.getAttemptTtl().toMillis()));
+      } else {
+        stringRedisTemplate.opsForValue().setIfAbsent(key, ABORT_AGENT_LEFT, ringFirstProperties.getAttemptTtl());
+      }
+      return true;
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się zapisać znacznika przerywania: contactId={}, error={}", contactId,
+          e.getMessage());
+      return false;
+    }
+  }
+
+  /** @return whether the unfinished abort was for a failed agent leg; {@code null} = none unfinished */
+  private Boolean readPendingAbort(UUID tenantId, UUID contactId) {
+    String value = stringRedisTemplate.opsForValue().get(abortPendingKey(tenantId, contactId));
+    return value == null ? null : ABORT_AGENT_FAILED.equals(value);
+  }
+
+  /** {@link #readPendingAbort} for the event paths, where an unreadable marker counts as none. */
+  private Boolean pendingAbort(UUID tenantId, UUID contactId) {
+    try {
+      return readPendingAbort(tenantId, contactId);
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się odczytać znacznika przerywania: contactId={}, error={}", contactId,
+          e.getMessage());
+      return null;
+    }
+  }
+
+  private void clearAbortPending(UUID tenantId, UUID contactId) {
+    try {
+      stringRedisTemplate.delete(abortPendingKey(tenantId, contactId));
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się usunąć znacznika przerywania: contactId={}, error={}", contactId,
+          e.getMessage());
+    }
+  }
+
+  private void releaseCampaignRecord(CallSession session) {
+    try {
+      boolean campaignCall = requireCampaignCallRelease().releaseCallAbortedWithoutAgentTarget(session.getCallId());
+      if (campaignCall) {
+        log.info("[TwilioAdapter] Rekord kampanii wrócił do ponowienia bez zużycia próby: callId={}",
+            session.getCallId());
+      }
+    } catch (RuntimeException e) {
+      // the record stays DIALING: OrphanedDialingReaper releases it (and counts the attempt) - never fatal here
+      log.error("[TwilioAdapter] Nie udało się zwolnić rekordu kampanii po przerwaniu połączenia: callId={}, "
+          + "error={}", session.getCallId(), e.getMessage(), e);
+    }
+  }
+
+  private void endCustomerLeg(CallSession session) {
+    try {
+      completeCallRetryingOnNetworkError(session.getCallId(), session.getTenantId());
+    } catch (RuntimeException e) {
+      log.error("[TwilioAdapter] Nie udało się zakończyć połączenia klienta: callId={}, error={}",
+          session.getCallId(), e.getMessage(), e);
     }
   }
 
@@ -1192,22 +1503,83 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       log.warn("[TwilioAdapter] Nie udało się oznaczyć kontaktu ERROR (brak celu dzwonienia): callId={}, "
           + "contactId={}, error={}", session.getCallId(), session.getContactId(), e.getMessage());
     }
-    try {
-      boolean campaignCall = requireCampaignCallRelease().releaseCallAbortedWithoutAgentTarget(session.getCallId());
-      if (campaignCall) {
-        log.info("[TwilioAdapter] Rekord kampanii wrócił do ponowienia bez zużycia próby (brak celu dzwonienia): "
-            + "callId={}", session.getCallId());
-      }
-    } catch (RuntimeException e) {
-      // the record stays DIALING: OrphanedDialingReaper releases it (and counts the attempt) - never fatal here
-      log.error("[TwilioAdapter] Nie udało się zwolnić rekordu kampanii po przerwaniu połączenia (brak celu "
-          + "dzwonienia): callId={}, error={}", session.getCallId(), e.getMessage(), e);
+    releaseCampaignRecord(session);
+    endCustomerLeg(session);
+  }
+
+  /**
+   * BE-360: the leg of an outbound call of a MOBILE agent is ended by the coordinator (cancel while it rings).
+   * A read / write failure falls back to the direct end of the leg.
+   */
+  private boolean endedByCoordinator(CallSession session) {
+    // no agentCallSid condition: a concurrent callback may have overwritten it (read-modify-write of the session)
+    if (session.getContactId() == null || !"OUTBOUND".equals(session.getDirection())) {
+      return false;
     }
     try {
-      completeCallRetryingOnNetworkError(session.getCallId(), session.getTenantId());
+      return requireRingFirst().findCurrentAttempt(session.getTenantId(), session.getContactId())
+          .filter(com.contactcenter.domain.telephony.ringfirst.AgentLeg::outbound).isPresent()
+          && requireRingFirst().onCustomerHangup(session.getTenantId(), session.getContactId());
     } catch (RuntimeException e) {
-      log.error("[TwilioAdapter] Nie udało się zakończyć połączenia klienta (brak celu dzwonienia): callId={}, "
-          + "error={}", session.getCallId(), e.getMessage(), e);
+      log.error("[TwilioAdapter] Ring-first: błąd kończenia nogi przy rozłączeniu: callId={}, error={}",
+          session.getCallId(), e.getMessage(), e);
+      return false;
+    }
+  }
+
+  /**
+   * BE-360: whether the customer's answer belongs to a call whose agent leg was already rung (MOBILE, ADR-20). Then the
+   * contact becomes ACTIVE, or the call is given up when that leg is already over. A read failure counts as "no leg"
+   * (the path of the other outbound calls).
+   */
+  private boolean handledByOutboundAgentLeg(CallSession session) {
+    Optional<com.contactcenter.domain.telephony.ringfirst.AgentLeg> leg;
+    try {
+      leg = requireRingFirst().findCurrentAttempt(session.getTenantId(), session.getContactId())
+          .filter(com.contactcenter.domain.telephony.ringfirst.AgentLeg::outbound);
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się odczytać nogi agenta: callId={}, error={}", session.getCallId(),
+          e.getMessage());
+      if (!isMobileAgent(session)) {
+        return false;
+      }
+      // the phone of a MOBILE agent is rung only by ring-first: never dial it from here on an unknown state
+      setContactActive(session);
+      return true;
+    }
+    if (leg.isEmpty()) {
+      return false;
+    }
+    if (leg.get().status() == com.contactcenter.domain.telephony.ringfirst.AgentLegStatus.ENDED) {
+      try {
+        abortOutboundCall(session.getTenantId(), session.getContactId(), true);
+      } catch (RuntimeException e) {
+        log.error("[TwilioAdapter] Nie udało się przerwać połączenia (ponowi rekoncyliacja): callId={}, error={}",
+            session.getCallId(), e.getMessage());
+        requireRingFirst().watchAbortRetry(session.getTenantId(), session.getContactId());
+      }
+    } else {
+      setContactActive(session);
+    }
+    return true;
+  }
+
+  /** A failing lookup counts as "not MOBILE": the caller's path resolves the address again and handles the error. */
+  private boolean isMobileAgent(CallSession session) {
+    try {
+      return resolveAgentAddress(session.getTenantId(), session.getAgentId())
+          .filter(address -> address.channel() == VoiceEndpoint.MOBILE).isPresent();
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  private void setContactActive(CallSession session) {
+    try {
+      contactService.updateContactStatusIfNotTerminal(session.getContactId(), session.getTenantId(), "ACTIVE", null);
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się ustawić kontaktu ACTIVE: contactId={}, error={}",
+          session.getContactId(), e.getMessage());
     }
   }
 
@@ -1364,7 +1736,8 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       client = resolveAgentLegCreateClient(tenantId);
       String to = request.address().dialTarget() + "?contactId=" + request.contactId()
           + "&label=" + java.net.URLEncoder.encode(request.label(), java.nio.charset.StandardCharsets.UTF_8)
-              .replace("+", "%20");
+              .replace("+", "%20")
+          + (request.outbound() ? "&intent=outbound" : "");
       creator = Call.creator(new PhoneNumber(to), new PhoneNumber(resolvePhoneNumber(tenantId)),
           new Twiml(buildAgentConferenceTwiml(tenantId, conferenceName)));
     } catch (RuntimeException e) {
@@ -1540,7 +1913,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     // CA_agent ma endConferenceOnExit="true", więc bez jej jawnego zakończenia konferencja
     // pozostałaby aktywna po stronie Twilio i callbacki /conference + /recording nigdy by nie dotarły.
     String agentCallSid = session.getAgentCallSid();
-    if (agentCallSid != null) {
+    if (endedByCoordinator(session)) {
+      log.debug("[TwilioAdapter] Nogę agenta kończy koordynator ring-first: callId={}", callId);
+    } else if (agentCallSid != null) {
       try {
         Call.updater(agentCallSid)
             .setStatus(Call.UpdateStatus.COMPLETED)
@@ -1565,10 +1940,16 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         .withEndedAt(endedAt);
     saveSession(updated);
 
+    // BE-360: a failed agent leg was already reported - its outcome stays and no second CALL_HANGUP goes out
+    boolean alreadyReported = agentFailureReported(updated.getTenantId(), updated.getContactId());
     if (updated.getContactId() != null && !"CONSULTATION".equals(updated.getDirection())) {
-      String contactDbStatus = resolveContactEndStatus(updated);
-      contactService.updateContactStatusOnTelephonyEvent(
-          updated.getContactId(), updated.getTenantId(), contactDbStatus, endedAt);
+      if (alreadyReported) {
+        contactService.updateContactStatusIfNotTerminal(
+            updated.getContactId(), updated.getTenantId(), "ERROR", endedAt);
+      } else {
+        contactService.updateContactStatusOnTelephonyEvent(
+            updated.getContactId(), updated.getTenantId(), resolveContactEndStatus(updated), endedAt);
+      }
       contactEventService.closeAgent(updated.getContactId(), updated.getTenantId());
       contactEventService.closeHold(updated.getContactId(), updated.getTenantId());
     }
@@ -1596,7 +1977,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
       eventPublisher.publishConsultCancelled(callId, updated.getTenantId(), updated.getAgentId(),
           updated.getContactId(), updated.getFrom(), updated.getTo());
-    } else {
+    } else if (!alreadyReported) {
       eventPublisher.publishHangup(callId, updated.getContactId(),
           updated.getTenantId(), updated.getAgentId(),
           updated.getFrom(), updated.getTo(), "completed");
@@ -2613,7 +2994,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
   public void handleWebhookStatusUpdate(String callSid, String from, String to,
       String callStatus, UUID tenantId, String twilioDirection) {
     log.info("[TwilioAdapter] Webhook status update: callSid={}, status={}, from={}, to={}, tenant={}, direction={}",
-        callSid, callStatus, from, to, tenantId, twilioDirection);
+        callSid, callStatus, PhoneMasking.mask(from), PhoneMasking.mask(to), tenantId, twilioDirection);
 
     CallSession.CallStatus mappedStatus = mapTwilioStatus(callStatus);
 
@@ -2725,6 +3106,11 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       saveSession(updated);
       endedContactId = updated.getContactId();
 
+      if (mappedStatus == CallSession.CallStatus.ENDED && "OUTBOUND".equals(updated.getDirection())
+          && updated.getContactId() != null) {
+        finishAbortOfEndedCustomerCall(updated);
+      }
+
       // OUTBOUND race condition fix:
       // Gdy klient odbierze telefon, Twilio wysyła StatusCallback z CallStatus=in-progress.
       // Dopiero teraz jest właściwy moment na wejście agenta do konferencji (klient nasłuchuje).
@@ -2746,22 +3132,27 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         // cached). No target = nobody to connect the customer to: end the customer's leg and fail the contact.
         // A resolver failure (database error) must not become a 500 for Twilio and leave the customer in an empty
         // conference: it takes the same abort path (S3).
-        AgentVoiceAddress outboundAddress = null;
-        boolean resolverFailed = false;
-        try {
-          outboundAddress = resolveAgentAddress(updated.getTenantId(), updated.getAgentId()).orElse(null);
-        } catch (RuntimeException e) {
-          resolverFailed = true;
-          log.error("[TwilioAdapter] OUTBOUND in-progress: nie udało się rozstrzygnąć adresu agenta: callId={}, "
-              + "agentId={}, error={}", callSid, updated.getAgentId(), e.getMessage(), e);
-        }
-        if (outboundAddress == null) {
-          if (!resolverFailed) {
-            repairStaleVoiceEndpoint(callSid, updated.getTenantId(), updated.getAgentId());
-          }
-          abortOutboundWithoutDialTarget(updated);
+        if (handledByOutboundAgentLeg(updated)) {
+          // BE-360: the agent's phone was rung in parallel with this call - never dial it a second time
+          log.debug("[TwilioAdapter] OUTBOUND in-progress: noga agenta mobilnego już istnieje: callSid={}", callSid);
         } else {
-          dialAgentIntoConference(updated, outboundAddress);
+          AgentVoiceAddress outboundAddress = null;
+          boolean resolverFailed = false;
+          try {
+            outboundAddress = resolveAgentAddress(updated.getTenantId(), updated.getAgentId()).orElse(null);
+          } catch (RuntimeException e) {
+            resolverFailed = true;
+            log.error("[TwilioAdapter] OUTBOUND in-progress: nie udało się rozstrzygnąć adresu agenta: callId={}, "
+                + "agentId={}, error={}", callSid, updated.getAgentId(), e.getMessage(), e);
+          }
+          if (outboundAddress == null) {
+            if (!resolverFailed) {
+              repairStaleVoiceEndpoint(callSid, updated.getTenantId(), updated.getAgentId());
+            }
+            abortOutboundWithoutDialTarget(updated);
+          } else {
+            dialAgentIntoConference(updated, outboundAddress);
+          }
         }
       }
 
@@ -2805,7 +3196,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
               && !"CONSULTATION".equals(updated.getDirection())) {
         // Jeśli klient rozłączył się zanim agent odebrał (answeredAt == null),
         // status kontaktu to ABANDONED (inbound) lub NOT_REACHED (outbound), a nie COMPLETED.
-        String contactDbStatus = resolveContactEndStatus(updated);
+        // BE-360: after a failed agent leg the outcome is ERROR, whatever the customer leg reports later
+        String contactDbStatus = agentFailureReported(updated.getTenantId(), updated.getContactId())
+            ? "ERROR" : resolveContactEndStatus(updated);
         // BE-341: a caller who hangs up in the IVR after the bot finished their matter has not abandoned anything
         boolean handledByBot = "ABANDONED".equals(contactDbStatus) && contactService.completeIfHandledByBot(
             updated.getContactId(), updated.getTenantId(), webhookEndedAt);
@@ -2985,6 +3378,12 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         // Nie wysyłamy CALL_HANGUP — CONSULT_CANCELLED wystarczy.
         // CALL_HANGUP z contactId nowego kontaktu byłby interpretowany przez frontend Agent2
         // jako zakończenie aktywnej rozmowy z klientem i wywołałby disconnectAll().
+        return;
+      }
+
+      if (eventType == CallEvent.EventType.CALL_HANGUP
+          && agentFailureReported(effectiveTenantId, existing.getContactId())) {
+        log.debug("[TwilioAdapter] CALL_HANGUP pominięty - zgłoszono już nieudaną nogę agenta: callSid={}", callSid);
         return;
       }
 
@@ -3834,14 +4233,14 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
 
       log.debug("[TwilioAdapter] Rekord contact OUTBOUND utworzony: contactId={}, to={}, campaignId={}, tenant={}",
-          contactId, to, campaignId, tenantId);
+          contactId, PhoneMasking.mask(to), campaignId, tenantId);
 
       return contactId;
 
     } catch (Exception e) {
       log.error("[TwilioAdapter] Błąd tworzenia rekordu contact OUTBOUND dla to={}, tenant={}: {}. " +
                 "Agent nie będzie mógł zapisać dyspozycji.",
-          to, tenantId, e.getMessage(), e);
+          PhoneMasking.mask(to), tenantId, e.getMessage(), e);
       return null;
     }
   }
@@ -3926,12 +4325,12 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           .map(Customer::getCustomerId)
           .orElseGet(() -> {
             log.debug("[TwilioAdapter] Klient nie znaleziony dla phone={}, tenant={} – customerId=null",
-                phoneNumber, tenantId);
+                PhoneMasking.mask(phoneNumber), tenantId);
             return null;
           });
     } catch (Exception e) {
       log.debug("[TwilioAdapter] Błąd lookup klienta dla phone={}, tenant={}: {} – kontynuuję bez customerId",
-          phoneNumber, tenantId, e.getMessage());
+          PhoneMasking.mask(phoneNumber), tenantId, e.getMessage());
       return null;
     }
   }

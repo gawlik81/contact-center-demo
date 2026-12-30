@@ -12,6 +12,7 @@ import com.contactcenter.domain.telephony.TwilioTelephonyAdapter;
 import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.domain.voicebot.VoicebotSlotService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -444,7 +445,7 @@ public class TwilioWebhookController {
 
     log.info("[TwilioWebhook] Odebrano StatusCallback: callSid={}, status={}, from={}, to={}, " +
             "direction={}, conferenceSid={}, tenantId={}",
-        callSid, callStatus, from, to, direction, conferenceSid, tenantId);
+        callSid, callStatus, PhoneMasking.mask(from), PhoneMasking.mask(to), direction, conferenceSid, tenantId);
 
     // Gdy Twilio wysyła StatusCallback dla połączenia biorącego udział w konferencji,
     // parametr ConferenceSid (CF...) pozwala powiązać nagranie konferencji z rekordem contact.
@@ -464,6 +465,8 @@ public class TwilioWebhookController {
       }
     }
 
+    linkReservedContact(callSid, tenantId, httpRequest.getParameter("contactId"));
+
     try {
       twilioAdapter.handleWebhookStatusUpdate(callSid, from, to, callStatus, tenantId, direction);
     }
@@ -475,6 +478,27 @@ public class TwilioWebhookController {
     }
 
     return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * BE-360: the callback URL of an ad hoc call names its pre-inserted contact (the URL is covered by the Twilio
+   * signature). Writes the CallSid on it if the instance that placed the call did not.
+   */
+  private void linkReservedContact(String callSid, UUID tenantId, String contactIdParam) {
+    if (tenantId == null || !StringUtils.hasText(contactIdParam)) {
+      return;
+    }
+    try {
+      TenantContext.setTenantId(tenantId);
+      twilioAdapter.linkReservedContact(callSid, tenantId, UUID.fromString(contactIdParam));
+    }
+    catch (RuntimeException e) {
+      log.warn("[TwilioWebhook] Nie udało się powiązać kontaktu z połączeniem: callSid={}, error={}",
+          callSid, e.getMessage());
+    }
+    finally {
+      TenantContext.clear();
+    }
   }
 
   /**

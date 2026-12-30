@@ -22,6 +22,9 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Instant;
+import com.contactcenter.security.TenantContext;
+import java.util.List;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -88,6 +91,11 @@ public class RingFirstServiceImpl implements RingFirstService {
 
     private static final String CHANNEL_PHONE = "PHONE";
     private static final int MAX_CAS_ATTEMPTS = 5;
+    /** BE-360: one pass of {@link #reconcileOutboundLegs} stays within the monitor's scheduler lock. */
+    private static final int OUTBOUND_BATCH = 20;
+    private static final Duration OUTBOUND_PASS_BUDGET = Duration.ofSeconds(10);
+    private static final Duration OUTBOUND_MAX_RETRY_DELAY = Duration.ofMinutes(5);
+    private static final Duration OUTBOUND_RETRY_DELAY = Duration.ofSeconds(10);
 
     private final AgentLegStore store;
     private final TelephonyAdapter telephony;
@@ -162,11 +170,38 @@ public class RingFirstServiceImpl implements RingFirstService {
                         tenantId, contactId);
                 return Decision.TENANT_BLOCKED;
             }
-            return dial(tenantId, contactId, agentId, address.get(), queueName, customerNumber);
+            // BE-357: the tenant's ring time, stored on the attempt
+            return dial(tenantId, contactId, agentId, address.get(), queueName, customerNumber,
+                    ringTimeoutOf(tenantId), false);
         } catch (RuntimeException e) {
             // never undo the assignment because of a failure here: the contact stays ASSIGNED, the monitor handles it
             log.error("[RingFirst] Błąd przy tworzeniu nogi agenta (kontakt zostaje ASSIGNED): tenant={}, "
                     + "contactId={}, agentId={}, error={}", tenantId, contactId, agentId, e.getMessage(), e);
+            return Decision.NOT_CREATED;
+        }
+    }
+
+    @Override
+    public Decision onOutboundCall(UUID tenantId, UUID contactId, UUID agentId, String customerNumber) {
+        try {
+            Optional<AgentVoiceAddress> address = addressResolver.resolve(tenantId, agentId);
+            if (address.isEmpty()) {
+                log.warn("[RingFirst] Wychodzące: agent bez celu dzwonienia: tenant={}, contactId={}, agentId={}",
+                        tenantId, contactId, agentId);
+                return Decision.NO_DIAL_TARGET;
+            }
+            if (address.get().channel() != VoiceEndpoint.MOBILE) {
+                return Decision.NOT_APPLICABLE;
+            }
+            if (tenantStatusGate.isBlocked(tenantId)) {
+                return Decision.TENANT_BLOCKED;
+            }
+            int timeout = properties.getOutboundAnswerTimeoutSeconds() > 0
+                    ? properties.getOutboundAnswerTimeoutSeconds() : ringTimeoutOf(tenantId);
+            return dial(tenantId, contactId, agentId, address.get(), null, customerNumber, timeout, true);
+        } catch (RuntimeException e) {
+            log.error("[RingFirst] Błąd przy tworzeniu nogi agenta (wychodzące): tenant={}, contactId={}, agentId={}, "
+                    + "error={}", tenantId, contactId, agentId, e.getMessage(), e);
             return Decision.NOT_CREATED;
         }
     }
@@ -187,17 +222,21 @@ public class RingFirstServiceImpl implements RingFirstService {
     }
 
     private Decision dial(UUID tenantId, UUID contactId, UUID agentId, AgentVoiceAddress address, String queueName,
-                          String customerNumber) {
+                          String customerNumber, int ringTimeout, boolean outbound) {
         UUID attemptId = UUID.randomUUID();
-        // BE-357: the tenant's ring time; it is stored on the attempt, so that the provider timeout and the monitor
-        // shield of THIS attempt agree even if the tenant changes the setting meanwhile
-        int ringTimeout = ringTimeoutOf(tenantId);
+        // the ring time is stored on the attempt, so that the provider timeout and the monitor shield of THIS attempt
+        // agree even if the setting changes meanwhile
         // registered BEFORE the request, so that a callback that outruns the create response finds the attempt
         store.create(AgentLeg.builder().attemptId(attemptId).tenantId(tenantId).contactId(contactId)
                 .agentId(agentId).status(AgentLegStatus.DIALING).ringTimeoutSeconds(ringTimeout)
-                .createdAt(clock.instant()).build());
+                .createdAt(clock.instant()).outbound(outbound).build());
+        if (outbound) {
+            // before the request: a crash or a lost response must not leave the customer waiting for ever
+            store.watchOutbound(new AgentLegStore.OutboundWatch(tenantId, contactId, attemptId),
+                    clock.instant().plus(properties.monitorSkipMaxAge(ringTimeout)));
+        }
         AgentLegRequest request = new AgentLegRequest(attemptId, tenantId, contactId, agentId, address,
-                CallerLabel.label(queueName, customerNumber), ringTimeout);
+                CallerLabel.label(queueName, customerNumber), ringTimeout, outbound);
         try {
             AgentLegHandle handle = telephony.startAgentLeg(request);
             bind(attemptId, handle);
@@ -288,12 +327,57 @@ public class RingFirstServiceImpl implements RingFirstService {
         Instant now = clock.instant();
         Change change = mutate(cb.attemptId(), leg -> compute(leg, cb, event, now));
         if (change == null) {
+            endOrphanedLeg(current, cb, event);
             log.debug("[RingFirst] Callback bez zmiany stanu (powtórzony / spóźniony): attemptId={}, status={}, "
                     + "seq={}", cb.attemptId(), cb.callStatus(), cb.sequence());
             return CallbackResult.IGNORED;
         }
         applyEffects(change.before(), change.after());
         return CallbackResult.APPLIED;
+    }
+
+    /**
+     * BE-360: an outbound attempt closed without ever learning its SID (lost create response) may still be ringing the
+     * phone; the late callback names the call, so it is ended now.
+     */
+    private void endOrphanedLeg(AgentLeg leg, AgentLegCallback cb, LegEvent event) {
+        boolean stillAlive = event == LegEvent.INITIATED || event == LegEvent.RINGING || event == LegEvent.ANSWERED;
+        boolean orphan = leg.legSid() == null || leg.orphanEndPending();
+        if (!leg.outbound() || leg.status() != AgentLegStatus.ENDED || !orphan || !stillAlive) {
+            return;
+        }
+        boolean ended = tryEndLeg(leg, cb.callSid(),
+                event == LegEvent.ANSWERED ? AgentLegEndMode.COMPLETE : AgentLegEndMode.CANCEL);
+        if (ended && !leg.orphanEndPending()) {
+            return;
+        }
+        // not accepted: keep the SID and let the reconciliation end it (no further callback may come)
+        mutate(leg.attemptId(), l -> Optional.of(l.toBuilder().legSid(cb.callSid()).orphanEndPending(!ended).build()));
+        if (!ended) {
+            log.warn("[RingFirst] Osierocona noga nadal żyje - ponowi rekoncyliacja: attemptId={}", leg.attemptId());
+            store.watchOutbound(new AgentLegStore.OutboundWatch(leg.tenantId(), leg.contactId(), leg.attemptId()),
+                    clock.instant().plus(OUTBOUND_RETRY_DELAY));
+        }
+    }
+
+    private boolean tryEndLeg(AgentLeg leg, String callSid, AgentLegEndMode mode) {
+        try {
+            return telephony.endAgentLeg(leg.tenantId(), callSid, mode);
+        } catch (RuntimeException e) {
+            log.warn("[RingFirst] Nie udało się zakończyć osieroconej nogi: attemptId={}, error={}", leg.attemptId(),
+                    e.getMessage());
+            return false;
+        }
+    }
+
+    /** Throws while the provider does not accept the end. Both modes: the leg may have been answered meanwhile. */
+    private void retryOrphanEnd(AgentLeg leg) {
+        if (!tryEndLeg(leg, leg.legSid(), AgentLegEndMode.CANCEL)
+                && !tryEndLeg(leg, leg.legSid(), AgentLegEndMode.COMPLETE)) {
+            throw new IllegalStateException("orphaned agent leg not ended");
+        }
+        mutate(leg.attemptId(), l -> l.orphanEndPending()
+                ? Optional.of(l.toBuilder().orphanEndPending(false).build()) : Optional.empty());
     }
 
     /** The pure transition function; EMPTY = the callback changes nothing. */
@@ -390,6 +474,11 @@ public class RingFirstServiceImpl implements RingFirstService {
             dispatchEnd(after);
             return;
         }
+        if (after.outbound() && after.status() == AgentLegStatus.ANSWERED) {
+            // the agent is on the call: nothing to time out any more
+            store.unwatchOutbound(new AgentLegStore.OutboundWatch(after.tenantId(), after.contactId(),
+                    after.attemptId()));
+        }
         if (after.status() == AgentLegStatus.ENDED) {
             if (before.status() != AgentLegStatus.ENDED) {
                 publishEnded(after);
@@ -409,6 +498,14 @@ public class RingFirstServiceImpl implements RingFirstService {
     private void onAnswered(AgentLeg leg) {
         // S1: an IMPLIED answer (completed + SIP 200 with no in-progress before) arrives on a leg that has ALREADY ended
         boolean legAlreadyEnded = leg.status() == AgentLegStatus.ENDED;
+        if (leg.outbound()) {
+            // BE-360: the contact already belongs to the agent and becomes ACTIVE only when the CUSTOMER answers; the
+            // customer session is left alone (no answer time, no CALL_ANSWERED). Only the agent becomes BUSY.
+            if (!legAlreadyEnded) {
+                markBusy(leg.agentId(), leg.tenantId());
+            }
+            return;
+        }
         AssignResult assigned = assignContact(leg);
         if (assigned == AssignResult.REFUSED) {
             return;
@@ -443,15 +540,18 @@ public class RingFirstServiceImpl implements RingFirstService {
             log.error("[RingFirst] Nie udało się oznaczyć sesji połączenia jako odebranej: contactId={}, error={}",
                     leg.contactId(), e.getMessage(), e);
         }
-        try {
-            userService.updateStatus(leg.agentId(), new UpdateStatusRequest(UserStatus.BUSY), leg.tenantId());
-        } catch (RuntimeException e) {
-            log.warn("[RingFirst] Nie udało się ustawić agenta BUSY: agentId={}, error={}", leg.agentId(),
-                    e.getMessage());
-        }
+        markBusy(leg.agentId(), leg.tenantId());
         log.info("[RingFirst] Agent odebrał: kontakt {}, agent BUSY: tenant={}, contactId={}, agentId={}",
                 assigned == AssignResult.DONE ? "ACTIVE" : "BEZ PRZYDZIAŁU (assignPending)", leg.tenantId(),
                 leg.contactId(), leg.agentId());
+    }
+
+    private void markBusy(UUID agentId, UUID tenantId) {
+        try {
+            userService.updateStatus(agentId, new UpdateStatusRequest(UserStatus.BUSY), tenantId);
+        } catch (RuntimeException e) {
+            log.warn("[RingFirst] Nie udało się ustawić agenta BUSY: agentId={}, error={}", agentId, e.getMessage());
+        }
     }
 
     private enum AssignResult { DONE, REFUSED, DEFERRED }
@@ -657,6 +757,10 @@ public class RingFirstServiceImpl implements RingFirstService {
      * ({@code endRequested}: customer hangup, contact released): the agent is never penalised for those.
      */
     private void applyDisposition(AgentLeg leg) {
+        if (leg.outbound()) {
+            applyOutboundDisposition(leg);
+            return;
+        }
         Disposition plan = Disposition.of(leg.outcome(), leg.ringingAt() != null);
         if (plan == null || leg.dispositionStage() >= 2) {
             return;
@@ -684,6 +788,26 @@ public class RingFirstServiceImpl implements RingFirstService {
             log.error("[RingFirst] Obsługa nieodebranej próby nie powiodła się (zostanie ponowiona przez "
                     + "rekoncyliację monitora): attemptId={}, outcome={}, stage={}, error={}", leg.attemptId(),
                     leg.outcome(), leg.dispositionStage(), e.getMessage(), e);
+        }
+    }
+
+    /**
+     * BE-360: the leg of an outbound call ended. Nothing is re-queued and the agent is not put on BREAK. A leg the
+     * server did not ask to end and nobody answered means the customer would be left alone: the call is given up as an
+     * error. An answered leg that ends before the customer answered means the agent gave up: the customer's call is
+     * cancelled. The adapter does nothing when the customer's call is over (or, for the second case, answered).
+     */
+    private void applyOutboundDisposition(AgentLeg leg) {
+        boolean completed = leg.outcome() == AgentLegOutcome.COMPLETED;
+        if (!completed && (leg.endRequested() || leg.answeredAt() != null)) {
+            setDispositionStageQuietly(leg.attemptId(), 2);
+            return;
+        }
+        try {
+            telephony.abortOutboundCall(leg.tenantId(), leg.contactId(), !completed);
+            setDispositionStageQuietly(leg.attemptId(), 2);
+        } catch (RuntimeException e) {
+            retryLater(new AgentLegStore.OutboundWatch(leg.tenantId(), leg.contactId(), leg.attemptId()), e);
         }
     }
 
@@ -771,6 +895,110 @@ public class RingFirstServiceImpl implements RingFirstService {
             return reconcileFetchFailed(leg, e);
         }
         return applyFetched(leg, snapshot);
+    }
+
+    // =========================================================================
+    // BE-360: outbound legs that no callback settled
+    // =========================================================================
+
+    @Override
+    public void reconcileOutboundLegs() {
+        long deadline = System.nanoTime() + OUTBOUND_PASS_BUDGET.toNanos();
+        boolean more = true;
+        while (more) {
+            List<AgentLegStore.OutboundWatch> due;
+            try {
+                due = store.dueOutbound(clock.instant(), OUTBOUND_BATCH);
+            } catch (RuntimeException e) {
+                log.warn("[RingFirst] Nie można odczytać nóg wychodzących do rekoncyliacji: {}", e.getMessage());
+                return;
+            }
+            more = due.size() == OUTBOUND_BATCH; // every handled entry is removed or postponed
+            for (AgentLegStore.OutboundWatch watch : due) {
+                if (System.nanoTime() > deadline) {
+                    return; // the rest stays due for the next pass
+                }
+                try {
+                    TenantContext.setTenantId(watch.tenantId());
+                    settleOutbound(watch);
+                } catch (RuntimeException e) {
+                    retryLater(watch, e);
+                } finally {
+                    TenantContext.clear();
+                }
+            }
+        }
+    }
+
+    @Override
+    public void watchAbortRetry(UUID tenantId, UUID contactId) {
+        try {
+            // no attempt behind it: the reconciliation only finishes the adapter's unfinished abort
+            store.watchOutbound(new AgentLegStore.OutboundWatch(tenantId, contactId, UUID.randomUUID()),
+                    clock.instant().plus(OUTBOUND_RETRY_DELAY));
+        } catch (RuntimeException e) {
+            log.error("[RingFirst] Nie udało się zaplanować ponowienia przerwania: contactId={}, error={}", contactId,
+                    e.getMessage(), e);
+        }
+    }
+
+    /** Postpones a failed entry: 10 s doubling up to 5 min. The stack trace is logged for the first failure only. */
+    private void retryLater(AgentLegStore.OutboundWatch watch, RuntimeException cause) {
+        try {
+            int failures = store.countOutboundFailure(watch);
+            Duration delay = OUTBOUND_RETRY_DELAY.multipliedBy(1L << Math.min(Math.max(failures - 1, 0), 5));
+            store.watchOutbound(watch, clock.instant()
+                    .plus(delay.compareTo(OUTBOUND_MAX_RETRY_DELAY) > 0 ? OUTBOUND_MAX_RETRY_DELAY : delay));
+            if (failures <= 1) {
+                log.error("[RingFirst] Rekoncyliacja nogi wychodzącej nie powiodła się (ponowię): attemptId={}, "
+                        + "contactId={}, error={}", watch.attemptId(), watch.contactId(), cause.getMessage(), cause);
+            } else {
+                log.warn("[RingFirst] Rekoncyliacja nogi wychodzącej nadal się nie udaje: attemptId={}, contactId={}, "
+                        + "failures={}, error={}", watch.attemptId(), watch.contactId(), failures, cause.getMessage());
+            }
+        } catch (RuntimeException e) {
+            log.error("[RingFirst] Nie udało się zaplanować ponowienia: contactId={}, error={}", watch.contactId(),
+                    e.getMessage(), e);
+        }
+    }
+
+    private void settleOutbound(AgentLegStore.OutboundWatch watch) {
+        AgentLeg leg = store.find(watch.attemptId()).orElse(null);
+        if (leg == null) {
+            telephony.retryPendingAbort(watch.tenantId(), watch.contactId()); // throws = stays watched
+            store.unwatchOutbound(watch);
+            return;
+        }
+        if (leg.status() == AgentLegStatus.ANSWERED) {
+            store.unwatchOutbound(watch); // the agent is on the call
+            return;
+        }
+        if (leg.status() == AgentLegStatus.ENDED) {
+            if (leg.dispositionStage() < 2) {
+                applyOutboundDisposition(leg); // giving the call up failed earlier
+            }
+            if (leg.orphanEndPending()) {
+                retryOrphanEnd(leg);
+            }
+        } else if (reconcileExpiredLeg(watch.tenantId(), watch.contactId()) == ReconcileResult.NOTHING_TO_DO) {
+            AgentLeg now = store.find(watch.attemptId()).orElse(leg);
+            // the answer may have arrived while the provider was being asked: that call is live
+            if (now.status() != AgentLegStatus.ANSWERED && now.status() != AgentLegStatus.ENDED
+                    && now.reconcileAttempts() >= properties.getReconcileMaxAttempts()) {
+                // the provider stays unreachable: the customer must not wait for it
+                dispatchEnd(now, AgentLegEndMode.COMPLETE);
+                closeAs(now, AgentLegOutcome.LOST);
+            }
+        }
+        AgentLeg after = store.find(watch.attemptId()).orElse(null);
+        if (after == null || after.status() == AgentLegStatus.ANSWERED
+                || (after.status() == AgentLegStatus.ENDED && after.dispositionStage() >= 2
+                        && !after.orphanEndPending())) {
+            store.unwatchOutbound(watch);
+        } else if (after.status() != AgentLegStatus.ENDED) {
+            // an ENDED one with an unfinished disposition has already been postponed by retryLater
+            store.watchOutbound(watch, clock.instant().plus(OUTBOUND_RETRY_DELAY));
+        }
     }
 
     private ReconcileResult reconcileFetchFailed(AgentLeg leg, RuntimeException e) {

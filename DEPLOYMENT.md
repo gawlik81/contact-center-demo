@@ -1855,6 +1855,57 @@ i zastąp w kroku 3 samo polecenie `run ... migrate` poniższym (zmienne trafiaj
 
 Zasady zgodności migracji i wyjątki „stop-all”: `documentation/tech/06-database.md`, sekcja 1.5.
 
+### Wydanie z bramką wyłączności na połączeniach ad hoc (BE-360): przed aktualizacją
+
+Od tego wydania połączenie ad hoc (także z przeglądarki) przechodzi bramkę wyłączności agenta. Kontakt telefoniczny, który
+utknął w statusie `QUEUED` / `ASSIGNED` / `ACTIVE` / `ON_HOLD` z przypisanym agentem (np. po utraconym callbacku), da temu
+agentowi trwałe `409 AGENT_BUSY`. Automatyczne zwalnianie po 120 s dotyczy wyłącznie rezerwacji utworzonych przez nową
+wersję (znacznik `channel_metadata.dial_reservation`), nie starych kontaktów.
+
+1. Poza godzinami rozmów uruchom zapytanie kontrolne (rolą superuser lub `BYPASSRLS`; inna zwróciłaby pozorne 0 wierszy
+   albo błąd):
+   ```sql
+   SET row_security = off;
+   SELECT tenant_id, agent_id, contact_id, direction, status, started_at, updated_at
+     FROM contact
+    WHERE channel = 'PHONE'
+      AND agent_id IS NOT NULL
+      AND status IN ('QUEUED', 'ASSIGNED', 'ACTIVE', 'ON_HOLD')
+      AND started_at < NOW() - INTERVAL '4 hours'
+    ORDER BY tenant_id, agent_id, started_at;
+   ```
+   Próg 4 godzin to maksymalny czas połączenia u dostawcy; młodsze wiersze mogą być trwającymi rozmowami.
+2. Dla każdego wiersza potwierdź u dostawcy telefonii (po `channel_metadata->>'sip_call_id'`, jeśli jest), że połączenie
+   nie trwa.
+3. Zamknij wyłącznie potwierdzone kontakty, po jednym, z zachowaniem warunków z zapytania:
+   ```sql
+   BEGIN;
+   SET LOCAL row_security = off;
+   UPDATE contact
+      SET status = 'ERROR', ended_at = NOW(), updated_at = NOW()
+    WHERE contact_id = '<contact_id>'
+      AND tenant_id = '<tenant_id>'
+      AND channel = 'PHONE'
+      AND status IN ('QUEUED', 'ASSIGNED', 'ACTIVE', 'ON_HOLD')
+      AND started_at < NOW() - INTERVAL '4 hours';
+   -- oczekiwane: UPDATE 1; w innym przypadku ROLLBACK
+   COMMIT;
+   ```
+4. Ręczne zamknięcie kontaktu **nie** zamyka jego otwartych etapów w historii (`contact_event`, np. `AGENT`, `ON_HOLD`):
+   zostałyby z pustym czasem trwania i zaniżałyby raporty. Dla każdego zamkniętego kontaktu domknij je (czas trwania
+   wyliczy trigger; wartość obejmie cały okres do chwili zamknięcia, więc w raportach czasu obsługi będzie zawyżona):
+   ```sql
+   BEGIN;
+   SET LOCAL row_security = off;
+   UPDATE contact_event
+      SET ended_at = NOW()
+    WHERE contact_id = '<contact_id>'
+      AND tenant_id = '<tenant_id>'
+      AND ended_at IS NULL;
+   COMMIT;
+   ```
+5. Po wdrożeniu to samo zapytanie pozwala wyjaśnić zgłoszenie „agent stale zajęty”.
+
 ### Wydanie z szyfrowaniem sekretów MFA (BE-375, migracje V164 i V165): stop-all, potem start
 
 **Bez rolling deploy.** Stara wersja traktuje zaszyfrowaną wartość jak ziarno TOTP: od startu pierwszej nowej instancji

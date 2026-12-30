@@ -657,6 +657,9 @@ public interface ContactService {
      */
     boolean updateContactStatusIfNotTerminal(UUID contactId, UUID tenantId, String newStatus, Instant endedAt);
 
+    /** BE-360: closes (ERROR) the agent's ad hoc reservations whose call was never created; returns their number. */
+    int failOrphanedDialReservations(UUID tenantId, UUID agentId);
+
     /**
      * Identyczna logika co {@link #updateContactStatusOnTelephonyEvent}, ale z propagacją
      * {@code REQUIRES_NEW} – zawiesza zewnętrzną transakcję i commituje natychmiast.

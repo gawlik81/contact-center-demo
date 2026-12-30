@@ -56,6 +56,31 @@ public interface TelephonyAdapter {
     long LOOKUP_CLOCK_SKEW_SECONDS = 5;
 
     /**
+     * BE-360: {@link #initiateCall} for a contact the caller has ALREADY inserted (it is the agent's reservation under
+     * the exclusivity gate), so no second contact is created. The caller closes the contact when this throws.
+     */
+    default CallSession initiateCallForContact(UUID tenantId, String from, String to, UUID agentId, UUID contactId) {
+        throw new UnsupportedOperationException("Nieobsługiwane przez ten adapter");
+    }
+
+    /** BE-360: finishes an {@link #abortOutboundCall} that failed earlier; nothing when none is unfinished. */
+    default void retryPendingAbort(UUID tenantId, UUID contactId) {
+    }
+
+    /**
+     * BE-360: gives up an outbound call because the agent's leg is gone. {@code agentFailed}: the agent never took the
+     * call (contact {@code ERROR}, a campaign record is released without consuming an attempt, the agent gets
+     * {@code CALL_HANGUP} with outcome {@value #OUTCOME_AGENT_LEG_FAILED}). Otherwise the agent left an answered leg:
+     * only a call the customer has not answered yet is cancelled (contact {@code NOT_REACHED}). No-op for a call that
+     * is over.
+     */
+    default void abortOutboundCall(UUID tenantId, UUID contactId, boolean agentFailed) {
+    }
+
+    /** {@code callOutcome} of the {@code CALL_HANGUP} that reports an unanswered / failed agent leg (BE-360). */
+    String OUTCOME_AGENT_LEG_FAILED = "agent-leg-failed";
+
+    /**
      * Result of {@link #findOutboundCall}: does the provider know an outbound call to the number created since the
      * given moment (BE-232).
      */

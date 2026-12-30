@@ -66,6 +66,10 @@ class ContactRepositoryUpdateIfNotTerminalTest {
         contactRepository = new ContactRepository(jdbcTemplate, new tools.jackson.databind.ObjectMapper());
         // EntityManager jest wymagany przez TenantAwareRepository – wstrzykujemy mock
         jakarta.persistence.EntityManager em = org.mockito.Mockito.mock(jakarta.persistence.EntityManager.class);
+        // BE-360: the method sets the RLS tenant variable itself before the UPDATE
+        jakarta.persistence.Query tenantContext = org.mockito.Mockito.mock(jakarta.persistence.Query.class,
+                org.mockito.Mockito.RETURNS_SELF);
+        when(em.createNativeQuery(anyString())).thenReturn(tenantContext);
         ReflectionTestUtils.setField(contactRepository, "em", em);
     }
 

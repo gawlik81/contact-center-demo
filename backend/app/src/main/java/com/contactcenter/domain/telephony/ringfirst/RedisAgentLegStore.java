@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -28,6 +29,9 @@ public class RedisAgentLegStore implements AgentLegStore {
 
     static final String LEG_KEY = "cc:agent-leg:%s";
     static final String CONTACT_KEY = "cc:agent-leg:contact:%s:%s";
+    /** BE-360: sorted set {@code tenantId:contactId:attemptId}, score = when to reconcile (epoch millis). */
+    static final String OUTBOUND_WATCH_KEY = "cc:agent-leg:outbound-watch";
+    static final String OUTBOUND_FAILURES_KEY = "cc:agent-leg:outbound-failures";
 
     /**
      * KEYS: leg hash. ARGV: expectedVersion, ttlMs, then field/value pairs to HSET. Returns 1 when written, 0 when the
@@ -107,6 +111,38 @@ public class RedisAgentLegStore implements AgentLegStore {
         return written != null && written == 1L;
     }
 
+    @Override
+    public void watchOutbound(OutboundWatch watch, Instant dueAt) {
+        redis.opsForZSet().add(OUTBOUND_WATCH_KEY, member(watch), dueAt.toEpochMilli());
+    }
+
+    @Override
+    public List<OutboundWatch> dueOutbound(Instant now, int limit) {
+        Set<String> due = redis.opsForZSet().rangeByScore(OUTBOUND_WATCH_KEY, 0, now.toEpochMilli(), 0, limit);
+        if (due == null) {
+            return List.of();
+        }
+        return due.stream().map(m -> {
+            String[] ids = m.split(":");
+            return new OutboundWatch(UUID.fromString(ids[0]), UUID.fromString(ids[1]), UUID.fromString(ids[2]));
+        }).toList();
+    }
+
+    @Override
+    public void unwatchOutbound(OutboundWatch watch) {
+        redis.opsForZSet().remove(OUTBOUND_WATCH_KEY, member(watch));
+        redis.opsForHash().delete(OUTBOUND_FAILURES_KEY, member(watch));
+    }
+
+    @Override
+    public int countOutboundFailure(OutboundWatch watch) {
+        return Math.toIntExact(redis.opsForHash().increment(OUTBOUND_FAILURES_KEY, member(watch), 1));
+    }
+
+    private static String member(OutboundWatch watch) {
+        return watch.tenantId() + ":" + watch.contactId() + ":" + watch.attemptId();
+    }
+
     // ---------------------------------------------------------------------------------------------------------
 
     private static Map<String, String> toFields(AgentLeg l) {
@@ -133,6 +169,8 @@ public class RedisAgentLegStore implements AgentLegStore {
         m.put("ringingAt", str(l.ringingAt()));
         m.put("answeredAt", str(l.answeredAt()));
         m.put("endedAt", str(l.endedAt()));
+        m.put("outbound", Boolean.toString(l.outbound()));
+        m.put("orphanEndPending", Boolean.toString(l.orphanEndPending()));
         return m;
     }
 
@@ -160,6 +198,8 @@ public class RedisAgentLegStore implements AgentLegStore {
                 .ringingAt(instant(get(raw, "ringingAt")))
                 .answeredAt(instant(get(raw, "answeredAt")))
                 .endedAt(instant(get(raw, "endedAt")))
+                .outbound(Boolean.parseBoolean(get(raw, "outbound")))
+                .orphanEndPending(Boolean.parseBoolean(get(raw, "orphanEndPending")))
                 .build();
     }
 

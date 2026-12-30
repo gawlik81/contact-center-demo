@@ -11013,3 +11013,106 @@ Wiersze sprzed zmiany nadal maja szyfrogram AES-GCM w bazie. API juz go nie odda
 
 #### Testy uruchomione
 `-Dtest='Tenant*Test,*Tenant*MvcTest,Email*ControllerTest,AuditAspectTest,AuditLog*Test,TenantConcurrentUpdateIntegrationTest,FullApplicationContextStartupTest'`: 42 klasy, 529 testow, 0 failures, 0 errors, 0 skipped. Pelny `mvn verify` celowo nie uruchamiany (do wykonania raz przed commitem).
+
+## Review: BE-360 (polaczenie wychodzace: AgentGate, `customerId`, noga `intent=outbound`, idempotencja; branch feature/epic36-mobile-outbound, uncommitted na bab6df89) — 2026-12-30
+
+**Ocena: 3,5/5.** Bramka, rezerwacja, izolacja tenantow i TTL sa poprawne i przetestowane. Jeden MUST-FIX: noga wychodzaca, o ktorej nie przyjdzie zaden callback, nie ma zadnego zabezpieczenia czasowego.
+
+### 🐛 MUST-FIX
+- **M1 — `RingFirstServiceImpl.java:177,244` + `OutboundCallService.java:138` + `ContactAssignmentMonitor.java:106`.** Przy `OUTCOME_UNKNOWN` (timeout `create` nogi) albo utracie callbacku `no-answer` nic nie konczy proby. Monitor (BE-357, `reconcileExpiredLeg`) czyta tylko kontakty `ASSIGNED` (`findStaleAssignedContacts`), a kontakt wychodzacy jest `QUEUED`/`ACTIVE`, nigdy `ASSIGNED`. Skutek: klient odbiera, `handledByOutboundAgentLeg` widzi noge `DIALING`, ustawia `ACTIVE` i klient czeka w pustej konferencji; agent nie dostaje bledu. To dokladnie "ciche czekanie" z kryterium akceptacji. Poprawka: po `ringTimeout + monitorSkipGrace` uruchomic rekoncyliacje dla prob `outbound` (opoznione zadanie / zaplanowany skan w Redis z ShedLock, dziala po restarcie instancji), ktore wola `reconcileExpiredLeg` i przy braku odebrania `abortOutboundCall(..., true)`. Test: `failNextAgentLegCreate(OutcomeUnknown)` + przesuniecie zegara -> kontakt `ERROR`, `CALL_HANGUP agent-leg-failed`.
+
+### 🔧 SHOULD-FIX
+- **S1 — `ProgressiveDialerServiceImpl.java:959-966`.** Nowa metoda wstawiona miedzy `@Transactional` i `markRecordAsDialingForAgent`: ta metoda stracila adnotacje. Dzis dziala, bo repozytorium ma wlasne `@Transactional`, ale to niezamierzona zmiana. Poprawka: dodac `@Transactional` nad `markRecordAsDialingForAgent`.
+- **S2 — testy Twilio i dialera nie lapia regresji.** Mutacje na kopii (`alreadyReported = false`, pominiety `endedByCoordinator` w `hangupCall`, galaz `Idempotency-Key` w `DialerController` wylaczona) przechodza wszystkie testy. Dodac: (a) `TwilioTelephonyAdapter.hangupCall` po `abortOutboundCall(true)` -> brak drugiego `CALL_HANGUP`, status zostaje `ERROR`; (b) `hangupCall` / webhook `no-answer` klienta przy zywej nodze outbound -> noga konczona przez koordynator, kontakt `NOT_REACHED` (dzis `customerNoAnswerCancelsTheAgentLeg` uzywa `hangupCall` mocka i nie sprawdza statusu); (c) powtorzone `POST /api/dialer/manual/call` z kluczem -> jedno polaczenie, `Idempotent-Replayed`.
+- **S3 — `IdempotencyService.java:164`.** Teraz obsluguje tez polaczenia, a `OUTCOME_UNKNOWN` mowi "sprawdz, czy wiadomosc zostala wyslana". Takze po `AGENT_LEG_FAILED` z kluczem. Poprawka: tekst neutralny ("czy operacja zostala wykonana").
+- **S4 — web, ticket FE (poza BE-360).** `agent-customers-tab.component.ts:157` nie ma `SKIP_ERROR_TOAST`: nowe 409 `AGENT_BUSY` / `AGENT_LEG_FAILED` / `NO_DIAL_TARGET` daja dwa toasty (globalny z polskim `detail` takze dla EN/DE oraz ogolny `callError`), 503 `AGENT_LOCK_TIMEOUT` bez komunikatu o ponowieniu. Dialer (`manual-call-error.util.ts`) zna `AGENT_BUSY`; `AGENT_LEG_FAILED` i `NO_DIAL_TARGET` (pole `code`) trafiaja w galaz `CONFLICT` z tekstem serwera. Web nie wysyla `Idempotency-Key`.
+- **S5 — nota wdrozeniowa.** Ad hoc z weba nie mial dotad bramki. Stary kontakt PHONE `QUEUED`/`ACTIVE` z `agent_id` (utracony callback; bez znacznika `dial_reservation`, wiec TTL go nie zwolni) bedzie dawal temu agentowi stale 409. Routing liczy go juz dzis, ale dodac do runbooka zapytanie kontrolne przed wdrozeniem.
+
+### NIT
+- `TwilioTelephonyAdapter.java:1325`: `endedByCoordinator` wymaga `agentCallSid` w sesji; rownolegly webhook `initiated` moze go nadpisac (read-modify-write). Koordynator i tak dostaje `onCustomerHangup` z webhooka klienta; warunek mozna usunac.
+- `TwilioTelephonyAdapter.java:707`: `abortOutboundCall` nie zapisuje `ENDED` w sesji, wiec drugie wywolanie (ring-first + `OutboundCallService`) powtarza zwolnienie rekordu i zakonczenie polaczenia w Twilio. Zdarzenie chroni SETNX; skutki nieszkodliwe, mozliwy zbedny ERROR w logu.
+- `TwilioTelephonyAdapter.java:2915`: galaz `else` po `handledByOutboundAgentLeg` bez wciecia. Blad odczytu Redis = sciezka webowa, czyli teoretycznie druga noga na telefon.
+- `OutboundCallService.java:131`: `hangupCall` rzucajacy `TelephonyException` zwolnilby klucz idempotencji mimo istniejacego polaczenia (sciezka tylko dialera przy bledzie zapisu kontaktu).
+- `OutboundCallService.java`: klient, ktory rozlaczy sie przed utworzeniem nogi, daje agentowi `AGENT_LEG_FAILED` zamiast zwyklego konca rozmowy.
+- PII (stan sprzed zmiany, teraz na tej sciezce): `TwilioTelephonyAdapter.java:504,637` i `TwilioWebhookController.java:445` loguja pelne numery; maskowanie jest tylko w `AgentCallController`.
+
+### ✅ Zweryfikowane
+- Bramka i INSERT w jednej transakcji; Twilio poza nia; lock zwalniany przy commit. Mutacja "bez transakcji" = 3/19 czerwonych, w tym test wyscigu (deterministyczny: latch + `pg_locks`).
+- TTL: wymaga znacznika + `QUEUED` + brak `sip_call_id` + 120 s; dialer, callback i inbound nie maja znacznika. `contactId` w URL jest objety podpisem Twilio (query), a backfill filtruje po `tenant_id`, pustym `sip_call_id` i `anonymized_at`: obcy kontakt = 0 wierszy. `linkReservedContact` przed obsluga statusu. Resztkowo: crash po `create` i jedynym dostarczonym callbackiem `completed` przy braku sesji zostawia kontakt `QUEUED` z `sip_call_id` (pomijalne).
+- Indeks `idx_contact_agent_phone_load` (V151) nadal pasuje: predykat zapytania tylko zawezony; JSONB liczony dla wierszy z indeksu.
+- `CALL_HANGUP`: SETNX per tenant+contact, 24 h, wspolny dla instancji; tylko po `abort(true)`; blad Redis = fail-open (mozliwy duplikat, nigdy zgubione zdarzenie). Jednoczesne rozlaczenie klienta moze dac dwa zdarzenia (nieszkodliwe).
+- Idempotencja: PK (tenant, user, operation, key), rezerwacja przed bramka (duplikat w locie czeka, potem `REQUEST_IN_PROGRESS`, nie `AGENT_BUSY`); `AGENT_BUSY`/404/503/`NO_DIAL_TARGET` zwalniaja klucz.
+- `assertSameTenant` + GUC w `failOrphanedDialReservations`. Znana luka `updateContactStatusIfNotTerminal` (bez GUC) obejmuje tez nowe zamkniecia; przy roli bez BYPASSRLS rezerwacje bez `sip_call_id` ratuje TTL.
+- ADR-20/ADR-17 zgodne, zakres BE-433 nie zdublowany; test BE-359 (BUSY -> AFTER_CONTACT -> AVAILABLE) przechodzi.
+
+### Testy uruchomione
+`JAVA_HOME=... mvn -q test -pl app -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest='OutboundCallBe360IntegrationTest,TwilioAdapterOutboundAgentLegTest,DialerManualCallGateTest,AgentCallControllerAccessMvcTest,TwilioWebhookController*Test,RingFirst*Test,Outbound*Test,Dialer*Test,*Dialer*Test,MobileAfterContact*Test,Idempotency*Test,TwilioWebhook*Test,FullApplicationContextStartupTest,IllegalArgumentContractTest'`: 24 klasy, 367 testow, 0 failures, 0 errors, 0 skipped. Pelny `mvn verify` celowo nie uruchamiany.
+
+### Re-review (runda poprawek) — 2026-12-30
+
+**Ocena: 4/5.** M1 i wszystkie SHOULD z pierwszej rundy zamkniete. Zostaja dwa nowe problemy na sciezkach awaryjnych (oba potwierdzone sondami), do naprawy w tej galezi.
+
+#### Status poprzednich uwag
+| Uwaga | Status |
+|---|---|
+| M1 noga outbound bez timeoutu | Zamkniete. Watch w ZSET przed `create`, skan w monitorze pod ShedLock. Mutacje: bez `watchOutbound` 3/27 czerwonych, bez wywolania w monitorze 1/10 |
+| S1 `@Transactional` | Zamkniete |
+| S2 testy mutacji | Zamkniete (trzy nowe testy; nie powtarzalem trzech starych mutacji) |
+| S3 tekst `OUTCOME_UNKNOWN` | Zamkniete |
+| S4 podwojny toast w web | Poza zakresem (ticket FE) |
+| S5 runbook | Zamkniete (DEPLOYMENT.md §14) |
+| NIT `agentCallSid`, `ENDED` w abort, wciecie / druga noga, klucz idempotencji, rozlaczenie przed noga | Zamkniete (`ENDED` wprowadza jednak R1) |
+| NIT PII w logach | Czesciowo, patrz R4 |
+
+#### SHOULD-FIX
+- **R1 — `TwilioTelephonyAdapter.abortOutboundCall` (707-750), `endCustomerLeg` (770), `TelephonyEventPublisherImpl:42-45`.** Sesja dostaje `ENDED` przed skutkami. (a) `publishHangup` rzuca `AmqpException` (nie jest w try): `endCustomerLeg` sie nie wykonuje, ponowienie konczy sie na guardzie `ENDED`, etap dyspozycji dochodzi do 2, watch znika. Klient zostaje w pustej konferencji, `CALL_HANGUP` przepada (znacznik SETNX tlumi tez webhook `completed`). (b) `completeCall` rzuca (awaria Twilio, czyli typowe tlo `OUTCOME_UNKNOWN`): blad tylko w logu, metoda wraca normalnie, zadnego ponowienia. Sonda (publisher rzuca): `Call.updater` niewywolany. Poprawka: najpierw zakonczyc noge klienta; gdy sie nie uda, przywrocic sesje (`saveSession(session)`) i rzucic dalej, zeby rekoncyliacja ponowila; `publishHangup` w try, a przy bledzie usunac znacznik (lub i tak zakonczyc klienta). Testy na oba przypadki.
+- **R2 — `RingFirstServiceImpl.settleOutbound` (galaz `reconcileAttempts >= max`).** `now` nie jest sprawdzane pod katem `ANSWERED`. Callback `in-progress` w trakcie trzeciego nieudanego `fetch`: `reconcileFetchFailed` inkrementuje licznik, zwraca `NOTHING_TO_DO`, po czym `dispatchEnd(now, COMPLETE)` rozlacza zywa, odebrana noge (`closeAs` slusznie odmawia). Sonda: `agent=BUSY`, `endRequests=[mock-leg-1 COMPLETE]`. Poprawka: warunek `now.status() != ANSWERED && now.status() != ENDED && now.reconcileAttempts() >= max`; test jak w sondzie.
+
+#### NIT / LOW
+- **R3 — petla 2 h.** Akceptowalna jako gorne ograniczenie (TTL proby, zapisy w galezi `ENDED` go nie odnawiaja), ale przy trwalym bledzie (np. brak sesji) to ok. 700 wpisow ERROR ze stacktrace na probe. Dodac backoff (10 s -> 5 min) albo limit prob z jednym koncowym ERROR.
+- **R4 — PII.** `TelephonyEventPublisherImpl.java:38-40` loguje pelne `from`/`to` na INFO przy kazdym zdarzeniu (takze `CALL_OUTBOUND` / `CALL_HANGUP` tej sciezki); `TwilioTelephonyAdapter.java:4143,4148` `phone=` (debug); `:638-639` `e.getMessage()` i stacktrace Twilio moga zawierac numer. `PhoneMasking` powiela 1:1 `maskPhone` w `ScheduledCallbackExecutor:406`, `DialerCallbackHandlerImpl:761`, `ProgressiveDialerServiceImpl:898` - zastapic.
+- **R5 — przepustowosc i lock.** 20 wpisow na przebieg co 10 s (ok. 2/s na cala platforme; kazde polaczenie MOBILE, takze odebrane, zajmuje slot). Petla do wyczerpania budzetu albo `unwatch` przy odebraniu. Budzet 15 s sprawdzany jest tylko przed wpisem; jeden `completeCall` na domyslnych timeoutach moze przekroczyc `lockAtMostFor=PT30S` i opoznia skan kontaktow `ASSIGNED`. Nakladanie instancji jest nieszkodliwe (CAS + SETNX).
+- **R6 — noga bez SID.** Pozny callback dla proby `ENDED/LOST` niesie `CallSid`; mozna nim zakonczyc dzwoniacy telefon (dzis ignorowany).
+- **R7 — runbook.** Reczne zamkniecie nie zamyka otwartych etapow `contact_event`; warto dopisac. Prog 4 h poprawny: kod nie ustawia `TimeLimit`, wiec obowiazuje domyslne 4 h Twilio. SQL sprawdzony statycznie, nie wykonany.
+
+#### Zweryfikowane
+- Wielo-instancyjnosc: ZSET wspolny, przezywa restart; `dueOutbound` po score (nieudane wpisy nie glodza nowych); wpis usuwany po odebraniu, rozstrzygnieciu lub wygasnieciu proby, wiec zbior nie rosnie bez granic. Blad jednej proby nie przerywa skanu; `TenantContext` ustawiany i czyszczony per wpis.
+- GUC w `updateContactStatusIfNotTerminal`: `set_config(..., TRUE)` jest lokalny dla transakcji (V023), bez wycieku do puli; `@Transactional` zapewnia to samo polaczenie; wywolujacy przekazuja wlasny tenant. Brak `assertSameTenant` (stan sprzed zmiany).
+- Mock `NOT_REACHED`: zgodne z semantyka Twilio; testy mocka przechodza, demo zmienia tylko status nieodebranych wychodzacych.
+
+#### Testy
+Zestaw z pierwszej rundy + `ContactAssignmentMonitor*Test`, `RedisAgentLegStoreTest`, `ContactRepositoryUpdateIfNotTerminalTest`, `SchedulerLockCoverageTest`, `*MockTelephony*Test`: 31 klas, 445 testow, 0 failures, 0 errors, 0 skipped. Pelny `mvn verify` nie uruchamiany. Sondy i mutacje na kopii w scratchpad (usunieta).
+
+### Re-review 2 (trzecia runda poprawek) — 2026-12-30
+
+**Ocena: 4,5/5.** R1 i R2 zamkniete, brak MUST-FIX. Zostaja dwa male SHOULD-FIX: waska sciezka podwojnej awarii przy znaczniku `call-abort-pending` i brak testu na glowna sciezke jego uzycia.
+
+#### Status R1-R7
+| Uwaga | Status |
+|---|---|
+| R1 skutki abort po `ENDED` | Zamkniete (noga klienta przed `CALL_HANGUP`, przywrocenie sesji, zwolnienie znacznika, ponowienia). Resztka: N1 |
+| R2 rozlaczenie odebranej nogi | Zamkniete; mutacja (bez warunku statusu) 1 czerwony |
+| R3 petla bledow | Zamkniete (10 s -> 5 min, stacktrace raz); bez `retryLater` 1 czerwony |
+| R4 PII | Zamkniete w opisanym zakresie; `TelephonyException` patrz nizej |
+| R5 przepustowosc | Zamkniete (partie w budzecie 10 s, unwatch przy odebraniu) |
+| R6 noga bez SID | Zamkniete i bezpieczne: podpis Twilio, tenant proby == tenant z URL, `attemptId` nieodgadywalny, klient i token tego tenanta; token tenanta pozwala dzialac tylko na wlasnym koncie |
+| R7 runbook | Zamkniete (SQL sprawdzony statycznie) |
+
+#### SHOULD-FIX
+- **N1 — `TwilioTelephonyAdapter.java:826-834` (`markAbortPending`) + `:729` + `:781`.** `setIfAbsent` nie podnosi wartosci `left` do `failed`. Sciezka: agent MOBILE konczy noge przed odebraniem przez klienta, anulowanie w Twilio sie nie udaje (znacznik `left`), klient odbiera, `handledByOutboundAgentLeg` wola `abort(true)` i Twilio znow zawodzi; ponowienie czyta `left`, wywoluje `abort(false)`, ktory konczy sie na `clientAnsweredAt != null`, a watch znika. Sonda: 2 wywolania `updater.update`, sesja `ACTIVE`, 0 publikacji, brak trzeciej proby: klient zostaje w pustej konferencji do rozlaczenia. Poprawka: przy `agentFailed == true` nadpisac wartosc z zachowaniem TTL (`SET ... XX KEEPTTL`); test jak w sondzie.
+- **T1 — `TwilioTelephonyAdapter.java:726`.** Mutacja `if (ended)` (bez odczytu znacznika) przechodzi wszystkie 48 testow obu klas. To jedyny warunek, dzieki ktoremu ponowienie dziala po webhooku klienta, ktory zapisal `ENDED`; bez niego `CALL_HANGUP` przepada. Atrapa sesji w testach zawsze zwraca zywa sesje. Test: sesja ze stanem (jak w `repeatedAbortIsANoOp`), nieudany abort, webhook `completed`, `retryPendingAbort`, dokladnie jedna publikacja.
+
+#### NIT / LOW
+- `:769` przywrocenie sesji: mutacja bez `saveSession(session)` przechodzi 48/48 (znacznik czyni je zbednym, gdy Redis dziala). Zapis starej migawki moze tez nadpisac `ENDED` / `clientAnsweredAt` z rownoleglego webhooka. Zostawic z testem dla "znacznik nie powstal" albo przywracac tylko, gdy `markAbortPending` sie nie udal.
+- Znacznik `failed` a rozlaczenie klienta: `CALL_HANGUP` jest tlumiony, dopoki ponowienie nie dojdzie do Twilio; po 2 h znacznik wygasa i watch znika po cichu (`RingFirstServiceImpl.java:941-944`). Agent nie zostaje BUSY, a kontakt jest `ERROR`, wiec blokady slotu nie ma; zostaje ewentualnie karta rozmowy w UI. Lepiej: w koncowym webhooku klienta przy `failed` od razu opublikowac `agent-leg-failed` i usunac znacznik (Twilio niepotrzebne). `left` nie tlumi zdarzen (poprawnie).
+- `:837-844`: blad odczytu Redis w `retryPendingAbort` wyglada jak "nic nie czeka" i usuwa watch; przepuscic wyjatek w tej sciezce.
+- `RingFirstServiceImpl.java:343`: `endOrphanedLeg` ignoruje `false` z `endAgentLeg`; ponawia dopiero kolejny callback.
+- Brak testu dla 21220 / 404 jako "juz zakonczone" w `completeCustomerLegOfAbort`.
+- Klient z krotkim timeoutem to istniejacy `resolveLiveCallClient` (2 s / 3 s, jedna proba, DCL na `volatile`, zamykany w `@PreDestroy`), wspolny z narzedziami bota. Timeout propaguje sie (ponowienie), 20404/404/21220 = polaczenie zakonczone. Poprawne.
+- R5 przy awarii Twilio: ok. 2 wpisy na przebieg, najstarsze pierwsze, z backoffem; bez zaglodzenia. Skan `ASSIGNED` dzieli ten sam lock 30 s.
+
+#### PII w `TelephonyException` (`TwilioTelephonyAdapter.java:660`) — ticket, nie blokuje
+Komunikat istnial przed BE-360. Odpowiedz API (404 `detail`, dialer 409) trafia do agenta, ktory i tak zna numer. Wiekszy problem to logi: `GlobalExceptionHandler` (WARN z `ex.getMessage()`), `ScheduledCallbackExecutor.java:197` (ze stacktrace), `ProgressiveDialerServiceImpl.java:401`. Poprawka: w komunikacie tylko `e.getCode()`, bez `e.getMessage()` i przyczyny w logach. Do tego samego ticketu: `TwilioWebhookController.java:211,234` loguje pelne numery przychodzace. Luka "Redis niedostepny = brak znacznika" jest akceptowalna.
+
+#### Testy
+Zestaw 31 klas z poprzedniej rundy + `ScheduledCallback*`, `DialerCallbackHandler*`, `ProgressiveDialer*`: 34 klasy, 482 testy, 0 failures, 0 errors, 0 skipped. Mutacje (kopia w scratchpad, usunieta; dwie klasy BE-360, 48 testow): czerwone: brak rethrow (3), publikacja przed rozlaczeniem (3), brak zwolnienia znacznika (1), brak tlumienia przy pending (1), R2 (1), brak `retryLater` (1); przezyly: przywrocenie sesji, odczyt znacznika w `:726`. Pelny `mvn verify` nie uruchamiany.

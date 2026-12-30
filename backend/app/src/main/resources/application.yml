@@ -510,6 +510,10 @@ telephony:
   ring-first:
     # FALLBACK ring time (seconds) when the tenant's own tenant.mobile_ring_timeout_seconds (10-60) is unavailable
     ring-timeout-seconds: ${TELEPHONY_RING_FIRST_RING_TIMEOUT_SECONDS:30}
+    # BE-360: how long the leg of an OUTBOUND call (intent=outbound, auto-accepted by the app) may stay unanswered before
+    # the call is given up; 0 (default, owner decision) = the tenant's mobile_ring_timeout_seconds, a positive value
+    # overrides it for all tenants (Twilio adds about 5 s to this timeout)
+    outbound-answer-timeout-seconds: ${TELEPHONY_RING_FIRST_OUTBOUND_ANSWER_TIMEOUT_SECONDS:0}
     # margin after the attempt's ring time during which ContactAssignmentMonitor leaves the contact alone; after it the
     # leg is reconciled with the provider before the contact is released
     monitor-skip-grace: ${TELEPHONY_RING_FIRST_MONITOR_SKIP_GRACE:PT15S}

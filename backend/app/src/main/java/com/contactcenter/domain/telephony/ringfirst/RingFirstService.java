@@ -60,6 +60,16 @@ public interface RingFirstService {
     Decision onContactAssigned(UUID tenantId, UUID contactId, UUID agentId, String channel, String queueName,
                                String customerNumber);
 
+    /**
+     * BE-360 (ADR-20): the agent placed an outbound call and the customer is being dialled; for an agent on the MOBILE
+     * channel rings the phone in parallel with an {@code intent=outbound} leg. An unanswered leg ends the customer's
+     * call ({@code TelephonyAdapter#abortOutboundCall}); the contact is never re-queued. Never throws.
+     *
+     * @return {@link Decision#NOT_APPLICABLE} for a WEB agent; {@code NOT_CREATED} / {@code NO_DIAL_TARGET} /
+     *         {@code TENANT_BLOCKED} mean no leg exists and the caller must give the call up
+     */
+    Decision onOutboundCall(UUID tenantId, UUID contactId, UUID agentId, String customerNumber);
+
     /** Applies a status callback of an agent leg. Idempotent: a repeated or late callback changes nothing. */
     CallbackResult onAgentLegStatus(AgentLegCallback callback);
 
@@ -104,6 +114,17 @@ public interface RingFirstService {
      * step of an unanswered end that failed. The caller runs with the tenant's {@code TenantContext}.
      */
     ReconcileResult reconcileExpiredLeg(UUID tenantId, UUID contactId);
+
+    /**
+     * BE-360: settles the legs of outbound calls whose ring time (plus the monitor grace) is over without a final
+     * callback. Their contacts are never {@code ASSIGNED}, so the assignment monitor's scan does not see them. An
+     * unanswered leg gives the customer's call up ({@code CALL_HANGUP agent-leg-failed}). Sets and clears the tenant
+     * context per attempt; never throws.
+     */
+    void reconcileOutboundLegs();
+
+    /** BE-360: giving an outbound call up failed outside a leg's own disposition - retry it from the reconciliation. */
+    void watchAbortRetry(UUID tenantId, UUID contactId);
 
     /** The latest attempt of the contact (for BE-357 / diagnostics). */
     Optional<AgentLeg> findCurrentAttempt(UUID tenantId, UUID contactId);

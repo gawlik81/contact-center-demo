@@ -7,11 +7,17 @@ import com.contactcenter.api.telephony.dto.TransferCallRequest;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactAccessPolicy;
 import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.exception.BusinessValidationException;
+import com.contactcenter.domain.idempotency.IdempotencyScope;
+import com.contactcenter.domain.idempotency.IdempotencyService;
+import com.contactcenter.domain.idempotency.RequestFingerprint;
+import com.contactcenter.domain.telephony.outbound.OutboundCallService;
 import com.contactcenter.domain.tenant.TenantTwilioConfigService;
 import com.contactcenter.domain.telephony.CallAccessGuard;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.infrastructure.config.TwilioProperties;
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -29,6 +35,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -63,6 +70,12 @@ public class AgentCallController {
     private final TenantTwilioConfigService tenantTwilioConfigService;
     private final TwilioProperties twilioProperties;
     private final CallAccessGuard callAccessGuard;
+    private final OutboundCallService outboundCallService;
+    private final IdempotencyService idempotencyService;
+
+    static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    static final String IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed";
+    private static final String OPERATION_CALL_OUTBOUND = "CALL_OUTBOUND";
 
     // =========================================================================
     // Initiate outbound call (ad hoc – without campaign)
@@ -72,7 +85,7 @@ public class AgentCallController {
      * Agent initiates an outbound call to an arbitrary phone number.
      *
      * <p>The call is ad hoc – not linked to any campaign or scheduled callback.
-     * A new contact record is created by the telephony adapter with direction=OUTBOUND.
+     * The contact (direction=OUTBOUND) is created under the agent's exclusivity gate, see {@code OutboundCallService}.
      *
      * <p>Resolves the "from" number in the following priority:
      * <ol>
@@ -91,6 +104,9 @@ public class AgentCallController {
             description = """
                     Agent initiates an outbound call to the given phone number.
                     The call is not tied to any campaign or scheduled callback.
+                    A MOBILE agent's phone is rung in parallel (intent=outbound).
+                    Optional header Idempotency-Key (1-255 printable ASCII): repeating the same request returns the
+                    first result without a second call (response header Idempotent-Replayed: true).
 
                     The response contains:
                     - contactId: UUID of the newly created contact record in the database.
@@ -101,41 +117,63 @@ public class AgentCallController {
                     @ApiResponse(responseCode = "400", description = "Invalid phone number format (not E.164)"),
                     @ApiResponse(responseCode = "401", description = "Missing or invalid JWT token"),
                     @ApiResponse(responseCode = "403", description = "Insufficient role"),
+                    @ApiResponse(responseCode = "404", description = "customerId unknown in the tenant"),
+                    @ApiResponse(responseCode = "409", description = "error=AGENT_BUSY / AGENT_LEG_FAILED, code=NO_DIAL_TARGET, "
+                            + "or an Idempotency-Key conflict"),
+                    @ApiResponse(responseCode = "503", description = "AGENT_LOCK_TIMEOUT, retry"),
                     @ApiResponse(responseCode = "500", description = "Telephony adapter error"),
                     @ApiResponse(responseCode = "502", description = "Twilio did not answer (code CALL_OUTCOME_UNKNOWN): the call may exist, do not redial blindly")
             }
     )
     public ResponseEntity<OutboundCallResponse> initiateOutboundCall(
+            @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             @Valid @RequestBody OutboundCallRequest request
     ) {
         UUID tenantId = TenantContext.getTenantId();
         UUID agentId  = TenantContext.getUserId();
 
+        if (idempotencyKey == null) {
+            return ResponseEntity.ok(placeOutbound(tenantId, agentId, request));
+        }
+
+        IdempotencyService.Outcome<OutboundCallResponse> outcome = idempotencyService.execute(
+                idempotencyScope(tenantId, agentId, idempotencyKey, request),
+                () -> placeOutbound(tenantId, agentId, request),
+                placed -> Map.of("contactId", placed.contactId().toString(), "callId", placed.callId()),
+                ref -> Optional.of(new OutboundCallResponse(UUID.fromString(ref.get("contactId")), ref.get("callId"))),
+                OutboundCallService::certainlyNoCall);
+
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (outcome.replayed()) {
+            response.header(IDEMPOTENT_REPLAYED_HEADER, "true");
+        }
+        return response.body(outcome.value());
+    }
+
+    private OutboundCallResponse placeOutbound(UUID tenantId, UUID agentId, OutboundCallRequest request) {
         String resolvedFromNumber = resolveFromNumber(tenantId);
 
         log.info("[AgentCallController] OUTBOUND: to={}, agentId={}, tenant={}, from={}",
-                request.phoneNumber(), agentId, tenantId, maskPhone(resolvedFromNumber));
+                PhoneMasking.mask(request.phoneNumber()), agentId, tenantId, PhoneMasking.mask(resolvedFromNumber));
 
-        CallSession session;
-        try {
-            session = telephonyAdapter.initiateCall(
-                    tenantId,
-                    resolvedFromNumber,
-                    request.phoneNumber(),
-                    agentId,
-                    null,  // campaignId – not applicable for ad hoc calls
-                    null   // callbackId – not a scheduled callback
-            );
-        } catch (com.twilio.exception.ApiConnectionException e) {
-            // BE-311: no answer from Twilio and the call was not found - it may exist (502 CALL_OUTCOME_UNKNOWN)
-            throw new com.contactcenter.domain.exception.CallOutcomeUnknownException(
-                    "Wynik inicjowania połączenia nieznany", e);
-        }
+        CallSession session = outboundCallService.placeAdHocCall(
+                tenantId, agentId, resolvedFromNumber, request.phoneNumber(), request.customerId());
 
         log.info("[AgentCallController] Połączenie wychodzące zainicjowane: callId={}, contactId={}, agentId={}",
                 session.getCallId(), session.getContactId(), agentId);
 
-        return ResponseEntity.ok(new OutboundCallResponse(session.getContactId(), session.getCallId()));
+        return new OutboundCallResponse(session.getContactId(), session.getCallId());
+    }
+
+    private IdempotencyScope idempotencyScope(UUID tenantId, UUID agentId, String key, OutboundCallRequest request) {
+        try {
+            return new IdempotencyScope(tenantId, agentId, OPERATION_CALL_OUTBOUND, key,
+                    RequestFingerprint.of("call-outbound/1")
+                            .add(request.phoneNumber()).add(request.customerId()).hex());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessValidationException("Nagłówek Idempotency-Key musi mieć od 1 do "
+                    + IdempotencyScope.MAX_KEY_LENGTH + " drukowalnych znaków ASCII bez spacji");
+        }
     }
 
     // =========================================================================
@@ -562,7 +600,7 @@ public class AgentCallController {
                     .orElse(null);
             if (perTenantNumber != null) {
                 log.debug("[AgentCallController] Używam numeru per-tenant: {}, tenant={}",
-                        maskPhone(perTenantNumber), tenantId);
+                        PhoneMasking.mask(perTenantNumber), tenantId);
                 return perTenantNumber;
             }
         } catch (Exception e) {
@@ -573,29 +611,13 @@ public class AgentCallController {
         String globalNumber = twilioProperties.getPhoneNumber();
         if (StringUtils.hasText(globalNumber)) {
             log.debug("[AgentCallController] Używam globalnego numeru Twilio: {}, tenant={}",
-                    maskPhone(globalNumber), tenantId);
+                    PhoneMasking.mask(globalNumber), tenantId);
             return globalNumber;
         }
 
         log.debug("[AgentCallController] Brak skonfigurowanego numeru from – używam pustego (mock), tenant={}", tenantId);
         return "";
     }
-
-    /**
-     * Masks a phone number for log output (last 4 digits visible).
-     *
-     * @param phone raw phone number
-     * @return masked phone number (e.g. "+48****5678")
-     */
-    private String maskPhone(String phone) {
-        if (phone == null || phone.length() <= 4) {
-            return "****";
-        }
-        return phone.substring(0, phone.length() - 4).replaceAll("\\d", "*")
-                + phone.substring(phone.length() - 4);
-    }
-
-
 
     /** AGENT is restricted to their own calls; SUPERVISOR/ADMIN keep tenant-wide access (BE-361). */
     private boolean currentUserIsAgent() {

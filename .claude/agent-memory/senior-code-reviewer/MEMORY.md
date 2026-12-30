@@ -68,4 +68,5 @@
 - [FE-219 mobile settings review](project_fe219_review.md) — 4.5/5 after fixes (2026-12-29): Tenant full-row UPDATE race = BE-465
 - [BE-465 tenant lost update review](project_be465_tenant_lock_review.md) — 4.5/5 (2026-12-30): test gaps (limits lock, email PUT), config exposes email_password
 - [FE-222 guard race review](project_fe222_guard_race_review.md) — 4/5, re-review 4.5/5 (2026-12-30): only test NITs open
+- [BE-360 outbound review](project_be360_outbound_review.md) — 3.5, 4, then 4.5/5 (2026-12-30): open marker upgrade (N1) and ENDED-retry test (T1)
 - [FE-221 call action failures review](project_fe221_call_action_failures_review.md) — 3.5 -> 4 -> 4.5/5 (2026-12-30): open tickets BE consult-cancel notify, FE alert dismiss

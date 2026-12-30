@@ -70,6 +70,8 @@ class AgentCallControllerAccessMvcTest {
 
     @Autowired private MockMvc mockMvc;
 
+    @MockitoBean private com.contactcenter.domain.telephony.outbound.OutboundCallService outboundCallService;
+    @MockitoBean private com.contactcenter.domain.idempotency.IdempotencyService idempotencyService;
     @MockitoBean private TelephonyAdapter telephonyAdapter;
     @MockitoBean private ContactService contactService;
     @MockitoBean private TenantTwilioConfigService tenantTwilioConfigService;
@@ -312,8 +314,9 @@ class AgentCallControllerAccessMvcTest {
     void outboundWithUnknownOutcomeIs502() throws Exception {
         when(tenantTwilioConfigService.getDecryptedConfig(any())).thenReturn(Optional.empty());
         when(twilioProperties.getPhoneNumber()).thenReturn("+48111000111");
-        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
-                .thenThrow(new com.twilio.exception.ApiConnectionException("timeout"));
+        when(outboundCallService.placeAdHocCall(any(), any(), any(), any(), any()))
+                .thenThrow(new com.contactcenter.domain.exception.CallOutcomeUnknownException("unknown",
+                        new com.twilio.exception.ApiConnectionException("timeout")));
 
         mockMvc.perform(post("/api/telephony/calls/outbound")
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)

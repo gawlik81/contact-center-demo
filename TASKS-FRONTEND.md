@@ -58,13 +58,13 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 13 | 0 | 4 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29) | 2 | 0 | 4 | 0 | 6 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29; nowy FE-225 ⬜ 2026-12-30) | 2 | 0 | 5 | 0 | 7 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜) | 1 | 0 | 7 | 0 | 8 | 🔧 W toku |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30) | 2 | 0 | 8 | 0 | 10 | 🔧 W toku |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29; FE-222 ✅ 2026-12-30) | 2 | 0 | 2 | 0 | 4 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **187** | **1** | **37** | **1** | **226** |
+| **Razem** | | **189** | **1** | **38** | **1** | **229** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -164,6 +164,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 - FE-218 – Powód przerwy po nieodebranym połączeniu na telefonie (agent i supervisor) (Should Have, S; zależy od BE-357 ✅) — ✅ (Zrobione 2026-12-29)
 - FE-219 – Panel administratora: ustawienia aplikacji mobilnej — czas dzwonienia i limit ciszy (Should Have, S; zależy od BE-357 ✅, BE-358 ✅, BE-359 ✅) — ✅ (Zrobione 2026-12-29)
+- FE-225 – Podwójne i nieprzetłumaczone toasty dla nowych kodów 409 z BE-360 (Should Have, S; po BE-360) — ⬜ (założony 2026-12-30)
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -180,14 +181,16 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-216 – Panel: podsumowanie AI dostępne tylko, gdy jest treść do streszczenia (Should Have, S; po BE-440) — ⬜ (założony 2026-12-28)
 - FE-217 – Panel: „Odrzuć” zwraca telefon do kolejki, z komunikatem o wyniku (Must Have, S; po BE-443) — ⬜ (założony 2026-12-28)
 - FE-220 – Dane pluginu przy połączeniu: panel nie pokazuje `pluginDisplayData` i `pluginWarning` (Should Have, M) — ⬜ (założony 2026-12-28)
-- FE-221 – Softphone: pozostałe połknięte błędy akcji rozmowy (zakończenie i anulowanie transferu, rozłączenie, odrzucenie, token, wstrzymanie, wyciszenie) (Should Have, M; zależy od FE-210 ✅) — ⬜ (założony 2026-12-28)
+- FE-221 – Softphone: pozostałe połknięte błędy akcji rozmowy (zakończenie i anulowanie transferu, rozłączenie, odrzucenie, token, wstrzymanie, wyciszenie) (Should Have, M; zależy od FE-210 ✅) — ✅ (Zrobione 2026-12-30)
+- FE-223 – Odbieranie połączenia: błąd sieci lub 5xx traktowany jak odebranie (Should Have, S) — ⬜ (założony 2026-12-30)
+- FE-224 – Żądania transferu bez limitu czasu (Could Have, S) — ⬜ (założony 2026-12-30)
 
 **Bez epiku – Logowanie web i reset hasła**
 
 - FE-209 – Logowanie web: obsługa 429 z `tenants-by-email` przy wyborze organizacji (Should Have, S) — ✅ (Zrobione 2026-12-25; zależy od BE-414 ✅)
 - FE-212 – Logowanie web: czytelny komunikat po zbyt wielu próbach hasła (429) (Should Have, XS) — ⬜ (założony 2026-12-27)
 - FE-213 – Reset hasła: nieprawdziwy tekst o sesji i zły komunikat błędu (Should Have, XS) — ⬜ (założony 2026-12-27)
-- FE-222 – Twarde przeładowanie strony przenosi na /forbidden (wyścig roleGuard z cichym odświeżeniem sesji) (Must Have, S) — ⬜ (założony 2026-12-29)
+- FE-222 – Twarde przeładowanie strony przenosi na /forbidden (wyścig roleGuard z cichym odświeżeniem sesji) (Must Have, S) — ✅ (Zrobione 2026-12-30)
 
 **Bez epiku – RODO w panelu supervisora**
 
@@ -9801,8 +9804,8 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Priorytet:** Should Have
 **Złożoność:** M
 **Zależy od:** FE-210 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-28, z przeglądu `catchError` przy FE-210; zatwierdzony przez właściciela 2026-12-28: jeden ticket, priorytety w opisie)
-**Blokuje:** brak; powiązane: MOB-011, FE-210 ✅
+**Status:** ✅ Zrobione (2026-12-30; założony 2026-12-28, z przeglądu `catchError` przy FE-210; zatwierdzony przez właściciela 2026-12-28: jeden ticket, priorytety w opisie; gałąź `fix/fe221-softphone-swallowed-errors`; CR 3,5/5 → 4/5 → 4,5/5, `CR-FRONTEND.md`)
+**Blokuje:** brak; powiązane: MOB-011, FE-210 ✅, BE-466, BE-467, BE-468, FE-223, FE-224
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
 
@@ -9814,18 +9817,35 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 4. **Niski:** `rejectCall` nie zgłasza błędu (kontakt może zostać przypisany lub nadal dzwonić); nieudane odświeżenie tokenu daje tylko ostrzeżenie w konsoli; `toggleHold` i `toggleMute` cofają stan bez komunikatu.
 
 **Kryteria akceptacji:**
-- [ ] `completeAttendedTransfer`: po odmowie lub błędzie sieci rozmowa nie przechodzi na `ENDED`, stan UI zgadza się z serwerem, agent widzi jeden czytelny komunikat i może ponowić albo anulować
-- [ ] `cancelTransfer`: nieudane rozłączenie drugiej nogi jest widoczne; anulowanie przed odpowiedzią na transfer nie zostawia dzwoniącej nogi; spóźniony sukces z konsultacją nie zmienia sesji `ACTIVE`; spóźniony sukces bez konsultacji odzwierciedla przeniesienie klienta przez serwer
-- [ ] `hangupCall`: po błędzie UI nie pokazuje fałszywego `ENDED`; agent widzi komunikat i może ponowić rozłączenie
-- [ ] `rejectCall`, odświeżenie tokenu, `toggleHold`, `toggleMute`: stan UI zgadza się z serwerem, a błąd daje jeden czytelny komunikat
-- [ ] Każda akcja: jeden komunikat (bez dodatkowego globalnego toastu), w czterech językach (`pl`, `en`, `de`, `uk`)
-- [ ] Testy Vitest dla każdej akcji: sukces, odmowa i błąd sieci
+- [x] `completeAttendedTransfer`: po odmowie lub błędzie sieci rozmowa nie przechodzi na `ENDED`, stan UI zgadza się z serwerem, agent widzi jeden czytelny komunikat i może ponowić albo anulować
+- [x] `cancelTransfer`: nieudane rozłączenie drugiej nogi jest widoczne; anulowanie przed odpowiedzią na transfer nie zostawia dzwoniącej nogi; spóźniony sukces z konsultacją nie zmienia sesji `ACTIVE`; spóźniony sukces bez konsultacji odzwierciedla przeniesienie klienta przez serwer
+- [x] `hangupCall`: po błędzie UI nie pokazuje fałszywego `ENDED`; agent widzi komunikat i może ponowić rozłączenie
+- [x] `rejectCall`, odświeżenie tokenu, `toggleHold`, `toggleMute`: stan UI zgadza się z serwerem, a błąd daje jeden czytelny komunikat
+- [x] Każda akcja: jeden komunikat (bez dodatkowego globalnego toastu), w czterech językach (`pl`, `en`, `de`, `uk`)
+- [x] Testy Vitest dla każdej akcji: sukces, odmowa i błąd sieci
+
+**Wynik (2026-12-30, gałąź `fix/fe221-softphone-swallowed-errors`):**
+- **Rozłączenie:** panel czeka na potwierdzenie serwera (limit 30 s, przycisk zajęty, status „Rozłączanie…”). Po błędzie rozmowa zostaje i można ponowić; 404 liczy się jako zakończona; ACW startuje dopiero po potwierdzeniu.
+- **Odrzucenie:** błąd jest zgłaszany, 404 jest ciche.
+- **Wstrzymanie, wznowienie, wyciszenie, odciszenie:** cofnięcie stanu z konkretnym komunikatem, jedno żądanie naraz, osobne teksty dla odmowy i braku potwierdzenia.
+- **Dokończenie transferu z konsultacją (bridge):** po błędzie zostaje `TRANSFERRING`. Po utraconej odpowiedzi stan „bridge niepotwierdzony”; wtedy 409 przy ponowieniu albo 403 spoza MFA przy anulowaniu znaczy „prawdopodobnie przekazano” (toast ostrzegawczy). 404 nie oznacza przekazania. Dopóki bridge jest niepotwierdzony, przycisk zamknięcia karty i klawisz Delete są zablokowane (z wyjaśnieniem) i nie jest wysyłane rozłączenie oryginalnego kontaktu.
+- **Anulowanie transferu:** spóźniona noga jest rozłączana; `droppedLegs` jest aktualizowane przed żądaniem; 404 znaczy, że nogi już nie ma.
+- **Odświeżanie tokenu:** 3 ponowienia co 30 s, bez ponowień przy 401/403/404, limit żądania 30 s, potem baner lub toast; zatrzymuje się po wylogowaniu.
+- **Noga konsultacyjna:** stan czyszczony po końcu rozmowy i przy `incomingCall`; `attendedConnected` jest zerowane.
+- **Zakres rozszerzony decyzją właściciela 2026-12-30 (błędy starsze, naprawione w tej gałęzi):**
+  - po `CALL_CONSULT_CANCELLED` inicjator zachowuje kartę klienta i szkice i wraca do `ACTIVE` z toastem „Konsultacja zakończona lub nieodebrana. Rozmowa z klientem trwa.”; kartę konsultacji zamyka tylko strona konsultowana. Rolę rozpoznaje się po karcie konsultacji; usunięty fallback „zamknij dowolną kartę PHONE”;
+  - `incoming-call-alert` chowa tylko alert samej konsultacji, więc inne alerty zostają.
+- **i18n:** `pl`, `en`, `de`, `uk`; DE i UK niesprawdzone przez native speakera.
+- **Testy:** nowe specy `services/softphone.call-actions.spec.ts`, `services/call-action-error-message.spec.ts`, `components/softphone/softphone.call-actions.spec.ts`; dopiski w `call-lifecycle.service.spec.ts`, `agent-desktop.tabs.spec.ts`, `incoming-call-alert.service.spec.ts`. Na starym kodzie nie przechodzi 46 testów zachowania. Pełny `npm test`: 2404/2404, lint 0 błędów, format czysty, build OK.
+- **Code review:** 3,5/5 → 4/5 → 4,5/5; wszystkie MUST-FIX i SHOULD-FIX poprawione.
+- **Znane ograniczenia:** rozpoznanie „przekazano” to heurystyka do czasu BE-466; stan „bridge niepotwierdzony” nie przetrwa przeładowania; `softphone.component.scss` przekracza budżet (na `develop` już 14,72 kB, teraz 15,12 kB z 12 kB); pominięte 3 NIT-y: udane odświeżenie tokenu nie przywraca nadpisanego błędu urządzenia, błąd mute/hold u Agent2 po zmianie `contactId` jest ignorowany, „Anuluj” przez 1,5 s po przekazaniu wygląda na aktywny.
+- **Niezweryfikowane w przeglądarce.**
 
 **Testy:** Vitest (`SoftphoneService`, `CallLifecycleService`, komponent softphone); `npm run lint`, `npm run format:check`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` FE-210 ✅; `Blokuje` brak (powiązane MOB-011).
+**Zależności po realizacji:** `Zależy od` FE-210 ✅; `Blokuje` brak (powiązane MOB-011, BE-466, BE-467, BE-468, FE-223, FE-224).
 
 ---
 
@@ -9866,6 +9886,87 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### FE-223 – Odbieranie połączenia: błąd sieci lub 5xx jest traktowany jak odebranie
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
+**Blokuje:** brak; powiązane: FE-221 ✅, BE-447
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
+
+**Opis:** Błąd sieci lub odpowiedź 5xx przy odbieraniu połączenia jest liczony jako odebranie; agent widzi tylko globalny toast. Obsłużyć tak jak akcje z FE-221 (jeden komunikat, stan UI zgodny z serwerem).
+
+**Kryteria akceptacji:**
+- [ ] Po błędzie sieci, timeoucie lub 5xx panel nie pokazuje rozmowy jako odebranej bez potwierdzenia
+- [ ] Agent widzi jeden czytelny komunikat (bez dodatkowego globalnego toastu) i może ponowić
+- [ ] Komunikaty w `pl`, `en`, `de`, `uk`
+- [ ] Ścieżki 401 i niedokończonego MFA bez zmian
+
+**Testy:** Vitest: sukces, odmowa, błąd sieci, 5xx; `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### FE-224 – Transfer: żądania transferu (bez konsultacji i start konsultacji) nie mają limitu czasu
+
+**Typ:** Improvement
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
+**Blokuje:** brak; powiązane: FE-221 ✅, FE-210 ✅
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
+
+**Opis:** Żądania transferu bez konsultacji i startu transferu z konsultacją nie mają timeoutu. Dodać limit czasu; po jego przekroczeniu pokazać komunikat „brak potwierdzenia” (serwer mógł wykonać transfer), spójnie z FE-221.
+
+**Kryteria akceptacji:**
+- [ ] Oba żądania mają limit czasu
+- [ ] Po timeoucie agent widzi komunikat o braku potwierdzenia, inny niż przy odmowie, i może anulować lub ponowić
+- [ ] Spóźniona odpowiedź nie zmienia stanu nowej próby ani nowej rozmowy
+- [ ] Komunikaty w `pl`, `en`, `de`, `uk`
+
+**Testy:** Vitest z fałszywym zegarem: timeout obu żądań, spóźniona odpowiedź; `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### FE-225 – Połączenie wychodzące: podwójne i nieprzetłumaczone toasty dla nowych kodów 409 z BE-360
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-360 ⬜ (w toku, gałąź `feature/epic36-mobile-outbound`)
+**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
+**Blokuje:** brak; powiązane: BE-360, FE-180 ✅
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
+
+**Opis:** Zakładka klientów (`features/agent/pages/customers/agent-customers-tab.component.ts`, `onInitiateCall`) nie używa `SKIP_ERROR_TOAST`, więc dla `AGENT_BUSY`, `AGENT_LEG_FAILED` i `NO_DIAL_TARGET` pojawiają się dwa toasty, z czego jeden z polskim tekstem serwera także w wersji EN i DE. Dialer obsługuje tylko `AGENT_BUSY` (mapowanie w `shared/utils/manual-call-error.util.ts`).
+
+**Kryteria akceptacji:**
+- [ ] Zakładka klientów: dokładnie jeden przetłumaczony komunikat dla `AGENT_BUSY`, `AGENT_LEG_FAILED` i `NO_DIAL_TARGET`, bez globalnego toastu i bez tekstu serwera
+- [ ] Dialer: przetłumaczony komunikat dla każdego z trzech kodów
+- [ ] Pozostałe błędy nadal dają dokładnie jeden komunikat
+- [ ] Komunikaty w `pl`, `en`, `de`, `uk`
+
+**Testy:** Vitest: mapowanie trzech kodów i jeden toast w zakładce klientów i w dialerze; `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-360 ⬜ (w toku, gałąź `feature/epic36-mobile-outbound`); `Blokuje` brak.
 
 ---
 

@@ -18,6 +18,7 @@ import {
   CallOutboundPayload,
   CallTransferConsultPayload,
   ContactAssignedPayload,
+  CallConsultCancelledPayload,
 } from '../models/ws-event.model';
 
 /**
@@ -162,8 +163,10 @@ export class IncomingCallAlertService implements OnDestroy {
         } else if (event.eventType === 'CALL_TRANSFER_CONSULT') {
           this.handleCallTransferConsult(event.payload as CallTransferConsultPayload);
         } else if (event.eventType === 'CALL_CONSULT_CANCELLED') {
-          // Agent1 anulował konsultację – wyczyść banner i audio (jeśli alert nadal aktywny)
-          this.dismissAlert();
+          // Only the consultation's own alert: an e-mail alert or the IN_CALL indicator of
+          // another contact stays.
+          const { callId } = event.payload as CallConsultCancelledPayload;
+          if (this.pendingAlert()?.contactId === callId) this.dismissAlert();
         } else if (event.eventType === 'CONTACT_ASSIGNED') {
           const payload = event.payload as ContactAssignedPayload;
           if (payload.type === 'PHONE') {

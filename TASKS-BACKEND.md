@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28) | 18 | 0 | 56 | 0 | 74 | — |
-| **RAZEM** | | **327** | **2** | **137** | **3** | **469** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28; nowe BE-466, BE-467, BE-468 ⬜ 2026-12-30) | 18 | 0 | 59 | 0 | 77 | — |
+| **RAZEM** | | **327** | **2** | **140** | **3** | **472** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -361,6 +361,9 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-462 | Zdarzenia dla pluginów wychodzą przed zatwierdzeniem transakcji (Should Have) | ⬜ Do zrobienia |
 | BE-463 | Usługa AI (`voicebot`, port 8001) jest dostępna z sieci bez uwierzytelnienia (Must Have) | ⬜ Do zrobienia |
 | BE-464 | Redis z `allkeys-lru` może usunąć unieważnione tokeny, limity MFA i sesje rozmów (Should Have) | ⬜ Do zrobienia |
+| BE-466 | Transfer z konsultacją: bridge wykonany w połowie i brak potwierdzenia przekazania (Must Have) | ⬜ Do zrobienia |
+| BE-467 | Inicjator nie dowiaduje się o odrzuceniu lub rozłączeniu konsultacji przez cel (Should Have) | ⬜ Do zrobienia |
+| BE-468 | Rozłączenie klienta w trakcie konsultacji nie kończy nogi konsultacyjnej (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -19726,3 +19729,84 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 - **Znane ograniczenie:** dwa zapisy tego samego pola to nadal „ostatni wygrywa”.
 
 **Zależności po realizacji:** `Zależy od` brak; `Blokuje` brak; powiązane FE-219 ✅, BE-357 ✅, BE-358 ✅, BE-359 ✅.
+
+---
+
+### BE-466 – Transfer z konsultacją: bridge wykonany w połowie zostawia stan pośredni; brak potwierdzenia przekazania dla inicjatora
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
+**Blokuje:** brak; powiązane: FE-221 ✅, BE-417
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `TwilioTelephonyAdapter.bridgeCalls` oznacza kontakt jako `TRANSFERRED` i przekierowuje konsultowanego agenta przed przekierowaniem klienta, więc błąd w środku (np. nieudane przekierowanie klienta) zostawia serwer w stanie pośrednim. Po udanym bridge inicjator nie dostaje żadnego zdarzenia WS, więc przy utraconej odpowiedzi panel nie wie, czy rozmowę przekazano. FE-221 obchodzi to heurystyką (409 przy ponowieniu albo 403 spoza MFA przy anulowaniu = „prawdopodobnie przekazano”), którą to zdarzenie ma zastąpić.
+
+**Kryteria akceptacji:**
+- [ ] Błąd w dowolnym kroku bridge zostawia stan spójny: kontakt, sesje rozmów i nogi Twilio zgadzają się ze sobą; przy nieudanym przekierowaniu klienta kontakt nie zostaje `TRANSFERRED`
+- [ ] Ponowienie bridge po błędzie lub utraconej odpowiedzi jest bezpieczne (idempotentne): udany wcześniej bridge zwraca sukces, a nie 409
+- [ ] Po udanym przekazaniu inicjator dostaje zdarzenie WS z identyfikatorem oryginalnego kontaktu
+- [ ] Panel inicjatora używa tego zdarzenia zamiast heurystyki (w tym tickecie albo w osobnym tickecie FE)
+- [ ] Brak regresji w transferze z konsultacją, w tym łańcuch kolejnych przekazań
+
+**Testy:** jednostkowe adaptera z błędem Twilio na każdym kroku; ponowienie po sukcesie i po błędzie; publikacja zdarzenia do inicjatora.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-467 – Konsultacja: inicjator nie dowiaduje się, że konsultowany agent ją odrzucił lub rozłączył w aplikacji
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
+**Blokuje:** brak; powiązane: FE-221 ✅
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `hangupCall` wysyła `CALL_CONSULT_CANCELLED` tylko do celu konsultacji. Gdy cel odrzuci lub rozłączy konsultację w aplikacji, inicjator zostaje w stanie `TRANSFERRING`, aż sam kliknie „Anuluj”. Dodatkowo cel, który sam się rozłączył, widzi komunikat „Konsultacja anulowana przez agenta inicjującego”. Wniosek z odczytu kodu (re-review 2 FE-221).
+
+**Kryteria akceptacji:**
+- [ ] Odrzucenie i rozłączenie konsultacji przez cel w aplikacji wysyła zdarzenie także do inicjatora, który wraca do rozmowy z klientem
+- [ ] Cel, który sam zakończył konsultację, nie widzi komunikatu o anulowaniu przez inicjatora
+- [ ] Anulowanie przez inicjatora i zakończenie przez webhook (brak odpowiedzi, zajęty) działają jak dotąd; inicjator nie dostaje dwóch komunikatów
+
+**Testy:** jednostkowe adaptera: odbiorcy i treść zdarzenia dla każdej strony kończącej; Vitest, jeśli zmieni się obsługa zdarzenia w panelu.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-468 – Rozłączenie klienta w trakcie konsultacji nie kończy nogi konsultacyjnej
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
+**Blokuje:** brak; powiązane: FE-221 ✅, BE-466
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert` (po analizie ewentualnie także `angular-frontend-expert`)
+
+**Opis:** Gdy klient rozłączy się w trakcie konsultacji, noga konsultacyjna zostaje aktywna. Najpierw ustalić, czy poprawka należy do backendu, czy frontendu; domyślnym właścicielem jest backend.
+
+**Kryteria akceptacji:**
+- [ ] Notatka z analizy: gdzie leży przyczyna i dlaczego tam jest poprawka
+- [ ] Po rozłączeniu klienta noga konsultacyjna (dzwoniąca albo odebrana) jest kończona
+- [ ] Konsultowany agent i inicjator wracają do spójnego stanu (status, karty, ACW inicjatora), bez fałszywego błędu
+- [ ] Test obejmuje rozłączenie przed odebraniem konsultacji i po odebraniu
+
+**Testy:** jednostkowe backendu (webhook rozłączenia klienta przy aktywnej konsultacji); Vitest, jeśli zmieni się panel.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.

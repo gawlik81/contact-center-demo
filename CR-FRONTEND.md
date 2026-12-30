@@ -5634,3 +5634,93 @@ _Brak._
 - `npx ng test --watch=false --include src/app/core/guards/session-restore.guards.spec.ts` — 7 × 25/25.
 - `npx ng test --watch=false --include 'src/app/core/**/*.spec.ts'` — 3 × 23/23 plików.
 - `eslint` i `prettier --check` na `core/guards`, `tsc --noEmit` dla `tsconfig.app.json` i `tsconfig.spec.json` — czyste. Żaden inny spec nie odwołuje się do strażników ani `app.routes`. Pełnego zestawu i builda nie uruchamiałem.
+
+---
+
+## Review: FE-221 — połknięte błędy akcji rozmowy (`softphone.service.ts`, `call-action-error-message.ts`, `call-lifecycle.service.ts`, `softphone.component.*`, i18n; branch fix/fe221-softphone-swallowed-errors, niezacommitowane, baza develop) — 2026-12-30
+
+**Ocena: 3,5/5.** Kierunek dobry (hangup po potwierdzeniu, guardy na spóźnione odpowiedzi, jeden toast). Jedna ścieżka, na której panel utyka w TRANSFERRING z niebezpiecznym wyjściem.
+
+### MUST-FIX
+- **M1 `softphone.service.ts:806-809` (bridge `onError`) i `:840-846` (cancel `onError`) — bridge wykonany na serwerze, odpowiedź utracona (status 0 / timeout 30 s) = brak wyjścia.** Inicjator nie dostaje żadnego eventu WS (`call.bridge_complete` idzie do Agent2; `TwilioTelephonyAdapter.bridgeCalls` publikuje dla inicjatora tylko `publishTransferred`, którego relay nie obsługuje). Ponowne "Przekaż": druga noga nie jest już `CONSULTATION`, więc z odczytu kodu 409 i toast "Nie przekazano. Konsultacja nadal trwa" (nieprawda). "Anuluj": noga należy do Agent2, `CallAccessGuard` daje 403, panel zostaje w TRANSFERRING. `CALL_HANGUP` klienta niesie nowy `contactId` i jest ignorowany. Jedyne wyjście to × na karcie (`closeKindOf` daje `HANGUP`), które wysyła hangup na oryginalny kontakt, a jego SID to SID klienta (`session1`), więc z odczytu kodu rozłącza klienta rozmawiającego już z Agent2. Stan FE potwierdzony sondą na kopii (`TRANSFERRING` po 0 → 409 → 403), odpowiedzi backendu z odczytu kodu. Przed zmianą sesja przechodziła w ENDED.
+  Fix: zapamiętać `unconfirmedBridge = contactId` po błędzie 0/5xx; wtedy 409/404 z ponownego bridge albo 403/404 z cancel traktować jak przekazanie (`endCall()` + ostrzeżenie "Połączenie zostało już przekazane"), a hangup w tym stanie nie może wysyłać POST na oryginalny kontakt bez ostrzeżenia. Dodać spec. Docelowo ticket BE: bridge idempotentny i event do inicjatora.
+
+### SHOULD-FIX
+- **S1 `softphone.service.ts:650-656` (`restoreToActiveAfterConsultCancel`) i `:818` (`cancelTransfer`)** — `CALL_CONSULT_CANCELLED` przed odpowiedzią cancel zeruje `secondLegCallId`, a noga trafia do `droppedLegs` dopiero w `dropped()`. W tym oknie `CALL_HANGUP` nogi (z `contactId` rozmowy) zakończyłby rozmowę z klientem (sonda: `leg=null, dropped=false`). Obecny backend raczej takiej pary nie wysyła, ale fix jest tani: `droppedLegs.add(leg)` przed wysłaniem żądania i w `restoreToActiveAfterConsultCancel` przed wyzerowaniem.
+- **S2 `softphone.service.ts:446-460`, `:559-612`, `:1194` (`incomingCall` / `remoteHangup` / `endCall`)** — `secondLegCallId` przeżywa rozłączenie klienta w trakcie konsultacji i przechodzi na następną rozmowę (sonda: `leg-2` przy `c-9`). Następne "Anuluj" w trakcie żądania transferu uderza w starą nogę i może dostać 403 oraz fałszywy toast. Fix: `this.secondLegCallId = null` w `incomingCall` (obok `handedOverContactId = null`).
+- **S3 `softphone.component.html:218-235`, `:491-508`** — hangup czeka do 30 s, a jedyny sygnał to `opacity: 0.7` i kursor; `aria-busy` na przycisku nie jest odczytywane. Fix: przy `isPending('hangup')` tekst "Rozłączanie…" (klucz w 4 językach) i komunikat w regionie `role="status"`.
+- **S4 `softphone.component.html:530`** — "Przekaż" ma natywne `disabled` przez `isTransferring()`, więc w trakcie bridge focus spada na `body`; po błędzie (teraz stan TRANSFERRING zostaje) agent klawiatury musi go szukać. Fix: `aria-disabled` + `aria-busy` jak na pozostałych; guard już jest w `completeAttended()`.
+- **S5 `softphone.component.ts:129-133`, `:187-215`** — `attendedConnected` nie jest zerowane po `CALL_CONSULT_CANCELLED`, więc następna konsultacja od razu pokazuje "Przekaż" przed odebraniem. Błąd starszy, fix to jedna linia (np. zerowanie w `submitTransfer` i `onAgentSelected`).
+
+### NIT
+- `softphone.service.ts:1100-1130` — `retry` ponawia też 401/403/404; 404 (brak konfiguracji Twilio) przy starcie jest cichy, a przy odświeżaniu daje baner. Fix: funkcja `delay`, która dla 4xx rzuca od razu; 401 bez toasta. Żądanie tokenu nie ma `timeout`. Sukces odświeżenia nie przywraca błędu `device`, który `tokenRefresh` nadpisał.
+- `softphone.service.ts:1220` — `release()` zeruje klucz bez sprawdzenia, czy nadal należy do tego `contactId`; spóźniona odpowiedź starej rozmowy odblokuje przycisk nowej.
+- `softphone.service.ts:419-434`, `:678-690` — po `updateContactId` / `updateSessionAfterBridge` (Agent2) błąd mute/hold w locie jest ignorowany (inne `contactId`): UI może pokazywać wyciszenie, którego nie ma.
+- `softphone.component.html:549` — przez 1,5 s po `handOver` "Anuluj" wygląda na aktywny, a nic nie robi.
+- Testy: brak przypadku, że `resetForLogout()` przerywa ponowienia tokenu (z kodu przerywa, subskrypcja jest zdejmowana), brak WS `CALL_HANGUP` przed odpowiedzią HTTP na poziomie lifecycle (jeden ACW), brak `CALL_CONSULT_CANCELLED` w trakcie cancel.
+
+### Zweryfikowane jako poprawne
+- Rozłączenie przez klienta w trakcie hangup / transferu / bridge kończy rozmowę; spóźnione odpowiedzi nie ożywiają sesji.
+- WS `CALL_HANGUP` przed odpowiedzią HTTP: `remoteHangup()` daje ENDED, ACW startuje, sukces HTTP jest no-opem, spinner zwolniony. Hangup nieoptymistyczny jest akceptowalny (błąd 502 zostawia żywe połączenie z możliwością ponowienia), z zastrzeżeniem S3.
+- Ponowienia tokenu i timery: `destroyTwilioDevice` zdejmuje subskrypcję (razem z opóźnieniem `retry`) przy logout i destroy; serwis jest `root`, zniszczenie komponentu ich nie dotyczy.
+- `SKIP_ERROR_TOAST` na hangup, hold, mute, bridge, transfer i refresh; `answer` celowo zostaje przy globalnym toaście. 401 i niedokończone MFA są ciche.
+- Aktywacja z klawiatury przy `aria-disabled` jest blokowana w serwisie (`isPending`).
+- i18n: 3282 klucze w pl/en/de/uk, bez różnic; brak numerów telefonów poza placeholderami.
+- SCSS 14,93 kB przy budżecie 12 kB; na develop już 14,72 kB (FE-138).
+
+### Poza zakresem — werdykty
+- `bridgeCalls` oznacza TRANSFERRED przed przekierowaniem klienta: **ticket BE, Must** (potwierdzone w kodzie; razem z idempotencją i eventem do inicjatora z M1).
+- Błąd sieci / 5xx na answer liczony jako odebrane: **ticket FE, Should**.
+- Transfer bez timeoutu: **ticket, Could** (jest "Anuluj"; timeout musi dawać komunikat "niepotwierdzone").
+- `attendedConnected`: **naprawić w tej gałęzi** (S5).
+- Dodatkowo: rozłączenie klienta w trakcie konsultacji nie rozłącza nogi konsultacyjnej: **ticket, Should**.
+
+### Testy
+- `npx ng test --watch=false --include 'src/app/features/agent/**/*.spec.ts'` (z 4 specami FE-221) — 66 plików, 1002/1002.
+- Te 4 specy na kopii ze starym kodem (z zaślepkami brakujących symboli) — 46 czerwonych, 44 zielonych.
+- `eslint src/app/features/agent` — 0 błędów, 6 starych ostrzeżeń `no-console`; `prettier --check` na zmienionych plikach — czysto; `ng build` — OK, ostrzeżenia budżetów.
+
+### Re-review (runda poprawek, 2026-12-30)
+
+**Ocena: 4/5.** Pierwotne M1 i S1-S5 naprawione. Został jeden MUST-FIX w nowej heurystyce (dwa warunki do usunięcia).
+
+**Status:** M1 — naprawione częściowo (patrz M1a); S1, S2, S3, S4, S5 — naprawione; NIT retry 4xx + timeout tokenu, `release()`, brakujące testy — naprawione. Pominięte NIT (błąd `device` po udanym odświeżeniu, mute/hold Agent2 po zmianie `contactId`, "Anuluj" przez 1,5 s) — akceptowalne.
+
+#### MUST-FIX
+- **M1a `softphone.service.ts:847` i `:887` — 404 nie oznacza, że przekazanie się udało.** Po udanym bridge ponowny bridge daje 409 (druga noga nie ma już `direction=CONSULTATION`, `ContactServiceImpl.bridgeCalls`), a cancel daje 403 (noga należy do Agent2 / nikogo). 404 to `TelephonyException` (nieudany redirect klienta, noga konsultacji w stanie ENDED przy `validateBridgeable`, błąd Twilio API przy hangup), czyli przekazania nie było. Scenariusz: żądanie ginie w sieci (WS też, więc `CALL_CONSULT_CANCELLED` przepada), cel odkłada, ponowne "Przekaż" → 404 → `endCall()`. `endCall()` nie rozłącza nogi Twilio, a po 2 s zeruje `session` i `activeCall`: klient i agent nadal się słyszą, UI nie ma żadnych przycisków, status przechodzi w ACW. Sonda (bridge 404 i cancel 404): `ENDED`, `session=null`, `disconnectAll=0`, `disconnect=0`.
+  Fix: w `:847` zostawić samo `error.status === 409`; w `:887` `gone` = tylko 403 spoza MFA (404 wraca do istniejącej gałęzi `dropped()`). Poprawić specy, dodać "0 potem 404 nie kończy rozmowy". Opcjonalnie dodatkowe potwierdzenie przez `GET /telephony/calls/{contactId}/session` (`status === 'TRANSFERRED'`).
+
+#### Utknięcie w stanie niepotwierdzonym
+Brak ścieżki trwałego zablokowania: ponowne "Przekaż" (204/409), "Anuluj" (sukces/403), `CALL_HANGUP` klienta (gdy bridge się nie odbył), `CALL_CONSULT_CANCELLED`, nowe połączenie, logout. Przy trwałym braku sieci lub 5xx karta czeka na powrót serwera (zostaje przeładowanie z ostrzeżeniem). Ręczne "potwierdzam przekazanie" nie jest potrzebne.
+
+#### Błąd starszy (poza tą gałęzią): ticket Must
+- **`call-lifecycle.service.ts:392-416` — `CALL_CONSULT_CANCELLED` u inicjatora zamyka kartę PHONE, choć rozmowa wraca do ACTIVE.** Sonda: `state ACTIVE, tabs []`. Dopasowanie `t.contactId === payload.contactId` trafia w kartę klienta (nie tylko fallback). Skutek z odczytu kodu: `closeTab` czyści szkice (notatkę), a po rozłączeniu `endedEffect` nie znajduje karty, więc nie ma formularza ACW przy statusie AFTER_CONTACT; toast mówi o anulowaniu "przez agenta inicjującego". Występuje, gdy cel nie odbiera / jest zajęty / rozłącza się. Ten sam kod jest na develop, gałąź go nie pogarsza. Fix (kilka linii, można dołożyć tutaj): zamykanie karty i toast przenieść do gałęzi `else` (cel konsultacji).
+
+#### NIT
+- `agent.desktop.tabClose.transferUnconfirmed` pokazuje się też w trakcie bridge (wtedy "Przekaż"/"Anuluj" są nieaktywne, a przekazanie nie jest jeszcze "niepotwierdzone"); copy do zniesienia.
+
+#### Weryfikacja
+- 5 speców FE-221 (w tym `agent-desktop.tabs`) 3× — 5 plików, 170/170 za każdym razem.
+- `eslint src/app/features/agent` — 0 błędów, 6 ostrzeżeń; `prettier --check` zmienionych plików — czysto; i18n pl/en/de/uk po 3287 kluczy, bez różnic.
+- Sondy na kopii w scratchpadzie (M1a, `CALL_CONSULT_CANCELLED`) — potwierdzone; kod w worktree bez zmian.
+
+### Re-review 2 (2026-12-30)
+
+**Ocena: 4,5/5.** Brak MUST-FIX i SHOULD-FIX dla tej gałęzi.
+
+**Status:** M1a — naprawione (bridge: tylko 409 przy ponowieniu; cancel: tylko 403 spoza MFA, 404 wraca do `dropped()`; spec "0 then 404" jest). `CALL_CONSULT_CANCELLED` u inicjatora — naprawione (karta i szkic zostają, ACTIVE, `consultEnded`). NIT `transferInProgress` — naprawione.
+
+**Rozpoznanie roli po karcie konsultacji — poprawne.** Cel bez karty (po przeładowaniu lub przy odmowie limitu) nie ma też sesji, więc nic nie utyka (sonda). Przy kilku kartach PHONE zamyka się tylko karta konsultacji (sonda). Usunięty fallback nie obsługiwał żadnego prawidłowego przypadku: `payload.callId` to zawsze `contactId` karty konsultacji. Ignorowanie zdarzenia poza TRANSFERRING nie zostawia stanu: `secondLegCallId` jest wtedy zawsze `null`, a `attendedConnected` zeruje się przy następnym transferze.
+
+#### NIT
+- `call-lifecycle.service.ts:353` — gałąź inicjatora nie sprawdza, czy zdarzenie dotyczy jego rozmowy; zdarzenie z obcymi `contactId`/`callId` przywraca ACTIVE (sonda). Osiągalne tylko teoretycznie (konsultacja do agenta w trakcie własnego transferu, której karta została odrzucona limitem). Fix: `if (session?.state !== 'TRANSFERRING' || (payload.contactId !== session.contactId && payload.callId !== this.softphoneService.getSecondLegCallId())) return;`.
+- `call-lifecycle.service.ts:351-352, 474-476` — komentarze niezgodne z backendem: po własnym "Anuluj" zdarzenie idzie do celu (`agentId` nogi konsultacji), do inicjatora trafia tylko ścieżką webhooka (no-answer / busy / rozłączenie telefonu; ewentualnie wyścig webhooka z `saveSession`). Poprawić opis.
+
+#### Poza zakresem — tickety
+- **Ticket FE, Should:** `incoming-call-alert.service.ts:164-166` — `dismissAlert()` przy każdym `CALL_CONSULT_CANCELLED` chowa niezwiązany alert (u inicjatora poza pulpitem znika baner e-mail; sonda: `pendingAlert` = null), także wskaźnik IN_CALL. Tak samo na develop, gałąź nie zwiększa częstości. Fix: `if (this.pendingAlert()?.contactId === payload.callId) this.dismissAlert();`.
+- **Ticket BE, Should:** `TwilioTelephonyAdapter.hangupCall` (ok. `:1580-1598`) wysyła `CALL_CONSULT_CANCELLED` tylko do `agentId` nogi, czyli celu. Gdy cel odrzuci lub rozłączy konsultację w aplikacji, inicjator nie dostaje nic (webhook pomijany przez guard `endedAt`) i zostaje w TRANSFERRING do kliknięcia "Anuluj". Z odczytu kodu. Ten sam ticket: cel po własnym rozłączeniu widzi "anulowana przez agenta inicjującego".
+
+#### Weryfikacja
+- 5 speców FE-221 3× — 5 plików, 174/174 za każdym razem; `agent/**/*.spec.ts` raz — 66 plików, 1028/1028.
+- `eslint src/app/features/agent` — 0 błędów, 6 starych ostrzeżeń; `prettier --check` zmienionych plików — czysto.
+- Sondy na kopii w scratchpadzie (kopia usunięta); kod w worktree bez zmian.

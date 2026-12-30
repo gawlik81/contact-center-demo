@@ -117,6 +117,7 @@ export class SoftphoneComponent implements OnInit, OnDestroy {
 
   private holdTickInterval: ReturnType<typeof setInterval> | null = null;
   private consultAnsweredSub: Subscription | null = null;
+  private consultCancelledSub: Subscription | null = null;
 
   ngOnInit(): void {
     // Force re-render of hold timer tick
@@ -131,6 +132,9 @@ export class SoftphoneComponent implements OnInit, OnDestroy {
     this.consultAnsweredSub = this.softphone.consultAnswered$.subscribe(() => {
       this.attendedConnected.set(true);
     });
+    this.consultCancelledSub = this.softphone.consultCancelled$.subscribe(() => {
+      this.attendedConnected.set(false);
+    });
   }
 
   ngOnDestroy(): void {
@@ -138,6 +142,7 @@ export class SoftphoneComponent implements OnInit, OnDestroy {
       clearInterval(this.holdTickInterval);
     }
     this.consultAnsweredSub?.unsubscribe();
+    this.consultCancelledSub?.unsubscribe();
   }
 
   // auxiliary tick to force hold-timer re-evaluation in OnPush
@@ -188,6 +193,7 @@ export class SoftphoneComponent implements OnInit, OnDestroy {
     const target = this.transferTarget();
     if (!this.transferTargetValid() || this.isTransferring()) return;
     this.isTransferring.set(true);
+    this.attendedConnected.set(false);
     if (this.transferMode() === 'BLIND') {
       this.softphone.initiateBlindTransfer(target, () => this.isTransferring.set(false));
     } else {
@@ -204,7 +210,11 @@ export class SoftphoneComponent implements OnInit, OnDestroy {
   }
 
   protected cancelTransfer(): void {
-    this.softphone.cancelTransfer();
+    // The panel resets only once the consultation is really down (see cancelTransfer in service).
+    this.softphone.cancelTransfer(() => this.resetAfterCancel());
+  }
+
+  private resetAfterCancel(): void {
     this.transferTarget.set('');
     this.attendedConnected.set(false);
     this.isTransferring.set(false);
@@ -304,6 +314,7 @@ export class SoftphoneComponent implements OnInit, OnDestroy {
     const session = this.session();
     if (!session || this.isTransferring()) return;
     this.isTransferring.set(true);
+    this.attendedConnected.set(false);
     if (event.mode === 'BLIND') {
       this.softphone.initiateBlindTransferToAgent(
         session.contactId,
@@ -327,6 +338,7 @@ export class SoftphoneComponent implements OnInit, OnDestroy {
     const session = this.session();
     if (!session || this.isTransferring()) return;
     this.isTransferring.set(true);
+    this.attendedConnected.set(false);
     this.softphone.initiateBlindTransferToQueue(
       session.contactId,
       event.queueId,

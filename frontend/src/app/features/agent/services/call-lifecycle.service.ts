@@ -11,7 +11,8 @@ import { AgentStatus } from '../models/agent-status.model';
 import { AgentStatusService } from './agent-status.service';
 import { ContactTabStore } from './contact-tab.store';
 import { IncomingCallAlertService } from './incoming-call-alert.service';
-import { SoftphoneService, TransferFailure } from './softphone.service';
+import { CallActionFailure, SoftphoneService, TransferFailure } from './softphone.service';
+import { callActionErrorMessage } from './call-action-error-message';
 import { transferErrorMessage } from './transfer-error-message';
 import {
   WsEvent,
@@ -134,6 +135,21 @@ export class CallLifecycleService {
     this.softphoneService.transferFailed$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((failure) => this.notifyTransferFailed(failure));
+    this.softphoneService.actionFailed$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((failure) => this.notifyActionFailed(failure));
+  }
+
+  private notifyActionFailed({ action, error }: CallActionFailure): void {
+    if (action === 'tokenRefresh') {
+      // The desktop shows the telephony banner with a retry button; elsewhere a toast is all there is.
+      if (!this.isOnDesktop()) {
+        this.notifications.warning(this.transloco.translate('agent.softphone.errors.tokenRefresh'));
+      }
+      return;
+    }
+    const message = callActionErrorMessage(action, error);
+    if (message) this.notifications[message.severity](this.transloco.translate(message.key));
   }
 
   private notifyTransferFailed({ targetType, error }: TransferFailure): void {
@@ -231,6 +247,40 @@ export class CallLifecycleService {
     return true;
   }
 
+  private onConsultCancelled(payload: CallConsultCancelledPayload): void {
+    const session = this.softphoneService.session();
+    // Only the consulted side has a consultation tab: it carries the second leg's call id and
+    // remembers the original contact.
+    const consultTab = this.tabStore
+      .tabs()
+      .find(
+        (t) =>
+          t.type === 'PHONE' &&
+          t.originalContactId !== undefined &&
+          (t.contactId === payload.callId || t.originalContactId === payload.contactId),
+      );
+
+    if (consultTab) {
+      // No customer on this side: no ACW. The backend has already made the agent available.
+      if (session?.contactId === consultTab.contactId) this.softphoneService.cancelConsultSession();
+      this.tabStore.closeTab(consultTab.id);
+      this.notifications.info(this.transloco.translate('agent.desktop.consultCancelled'));
+      return;
+    }
+
+    // Initiator: the customer is still on the line, so the tab and its drafts stay. Nothing to do
+    // when the call is no longer transferring, or the event is about another call.
+    if (
+      session?.state !== 'TRANSFERRING' ||
+      (payload.contactId !== session.contactId &&
+        payload.callId !== this.softphoneService.getSecondLegCallId())
+    ) {
+      return;
+    }
+    this.softphoneService.restoreToActiveAfterConsultCancel();
+    this.notifications.info(this.transloco.translate('agent.desktop.consultEnded'));
+  }
+
   private isOnDesktop(): boolean {
     return this.url().startsWith('/agent/desktop');
   }
@@ -263,7 +313,10 @@ export class CallLifecycleService {
         // BUG #2 fix: jeśli CALL_HANGUP dotyczy nogi konsultacji (np. busy/unavailable),
         // NIE kończymy głównej sesji agenta – tylko odrzucamy ten event.
         const secondLegId = this.softphoneService.getSecondLegCallId();
-        if (secondLegId && hangup.callId === secondLegId) {
+        if (
+          (secondLegId && hangup.callId === secondLegId) ||
+          this.softphoneService.isDroppedConsultLeg(hangup.callId)
+        ) {
           console.warn(
             '[CallLifecycle] CALL_HANGUP dla nogi konsultacji (transfer nieudany) – zachowuję główną sesję:',
             hangup.callId,
@@ -344,9 +397,10 @@ export class CallLifecycleService {
         }
       });
 
-    // Agent1 anulował konsultację (attended transfer) przed wykonaniem bridge.
-    // Agent2 powinien wrócić do stanu AVAILABLE bez ekranu dyspozycji (ACW).
-    // Backend już ustawia status Agent2 na AVAILABLE – frontend NIE wywołuje API zmiany statusu.
+    // The consultation of an attended transfer ended before the bridge. When the consult leg is
+    // hung up in the app, the backend sends this to the leg's `agentId`, the consulted agent (also
+    // after the initiator's own cancel). The initiator gets it only through the Twilio webhook
+    // (no answer / busy / phone disconnect), or when that webhook wins a race.
     this.ws.events$
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -354,45 +408,8 @@ export class CallLifecycleService {
       )
       .subscribe((e: WsEvent) => {
         const payload = e.payload as CallConsultCancelledPayload;
-        console.warn('[CallLifecycle] CALL_CONSULT_CANCELLED – anulowanie konsultacji:', payload);
-
-        // Wybierz strategię w zależności od roli agenta w konsultacji:
-        //   TRANSFERRING → jesteśmy inicjatorem; cel był niedostępny (busy/no-answer).
-        //     Noga konsultacyjna zakończona server-side — NIE rozłączamy urządzenia,
-        //     bo agent nadal uczestniczy w konferencji z klientem.
-        //   Inne stany → jesteśmy celem konsultacji; inicjator anulował przed bridge.
-        //     Brak aktywnego połączenia z klientem — czyścimy sesję bez ACW.
-        const currentSession = this.softphoneService.session();
-        if (currentSession?.state === 'TRANSFERRING') {
-          this.softphoneService.restoreToActiveAfterConsultCancel();
-        } else {
-          this.softphoneService.cancelConsultSession();
-        }
-
-        // Zamknij zakładkę PHONE reprezentującą konsultację.
-        // Identyfikujemy ją po contactId = secondLegCallId (CA_...) lub originalContactId.
-        const consultTab = this.tabStore
-          .tabs()
-          .find(
-            (t) =>
-              t.type === 'PHONE' &&
-              (t.contactId === payload.callId ||
-                t.contactId === payload.contactId ||
-                t.originalContactId !== undefined),
-          );
-
-        if (consultTab) {
-          this.tabStore.closeTab(consultTab.id);
-        } else {
-          // Fallback: zamknij dowolną zakładkę PHONE jeśli match nie znaleziony
-          const phoneTab = this.tabStore.tabs().find((t) => t.type === 'PHONE');
-          if (phoneTab) {
-            this.tabStore.closeTab(phoneTab.id);
-          }
-        }
-
-        // Krótkie powiadomienie dla agenta.
-        this.notifications.info(this.transloco.translate('agent.desktop.consultCancelled'));
+        console.warn('[CallLifecycle] CALL_CONSULT_CANCELLED:', payload);
+        this.onConsultCancelled(payload);
       });
 
     // Cel konsultacji odebrał połączenie — odblokuj przycisk "Przekaż" u inicjatora.

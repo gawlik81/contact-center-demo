@@ -456,6 +456,51 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
     });
   });
 
+  describe('closing a PHONE tab after a lost bridge response (FE-221)', () => {
+    it('blocks the close button and Delete, explains why and sends no hang-up', async () => {
+      const hangup = vi.spyOn(softphone, 'hangupCall');
+      const hangupHttp = vi.spyOn(softphone, 'hangupCallHttp');
+      open('p', 'PHONE');
+      softphone.session.set(session('c-p', 'TRANSFERRING'));
+      await settle();
+      closeBtn('tab-p').click();
+      await settle();
+      expect(dialog()).not.toBeNull();
+
+      vi.spyOn(softphone, 'isHangupBlocked').mockReturnValue(true);
+      softphone.session.set(session('c-p', 'TRANSFERRING'));
+      await settle();
+      expect(dialog()).toBeNull();
+
+      const btn = closeBtn('tab-p');
+      expect(btn.getAttribute('aria-disabled')).toBe('true');
+      expect(btn.getAttribute('title')).toBe(pl.agent.desktop.tabClose.transferUnconfirmed);
+      btn.click();
+      key(tabEl('tab-p'), 'Delete');
+      await settle();
+
+      expect(live()).toContain(pl.agent.desktop.tabClose.transferUnconfirmed);
+      expect(dialog()).toBeNull();
+      expect(hangup).not.toHaveBeenCalled();
+      expect(hangupHttp).not.toHaveBeenCalled();
+      expect(store.tabs()).toHaveLength(1);
+    });
+  });
+
+  describe('close reason while the bridge is still in flight', () => {
+    it('does not tell the agent to press the inactive buttons', async () => {
+      open('p', 'PHONE');
+      softphone.session.set(session('c-p', 'TRANSFERRING'));
+      vi.spyOn(softphone, 'isHangupBlocked').mockReturnValue(true);
+      vi.spyOn(softphone, 'isPending').mockImplementation((action) => action === 'bridge');
+      await settle();
+
+      expect(closeBtn('tab-p').getAttribute('title')).toBe(
+        pl.agent.desktop.tabClose.transferInProgress,
+      );
+    });
+  });
+
   describe('returning EMAIL/SOCIAL contacts to the queue', () => {
     it('calls releaseContact (never abandon), removes the tab and toasts success; no dialog without draft', async () => {
       open('a', 'EMAIL');

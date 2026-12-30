@@ -399,6 +399,11 @@
         filter: brightness(0.96);
       }
     }
+
+    &[aria-disabled='true'] {
+      cursor: progress;
+      opacity: 0.7;
+    }
   }
 
   // ── Hangup ───────────────────────────────────────────────
@@ -440,6 +445,23 @@
       outline: 2px solid var(--danger);
       outline-offset: 2px;
     }
+
+    &[aria-disabled='true'] {
+      cursor: progress;
+      opacity: 0.7;
+    }
+  }
+
+  &__hangup-status,
+  &__transferring-warning {
+    margin: 0;
+    font-size: 0.8125rem;
+    text-align: center;
+    color: var(--text-2);
+  }
+
+  &__transferring-warning {
+    color: var(--warning-text);
   }
 
   // ── Hold ────────────────────────────────────────────────
@@ -619,6 +641,11 @@
       &:hover {
         opacity: 0.88;
       }
+    }
+
+    &[aria-disabled='true'] {
+      cursor: progress;
+      opacity: 0.7;
     }
   }
 

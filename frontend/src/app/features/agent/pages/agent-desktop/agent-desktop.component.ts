@@ -612,6 +612,20 @@ export class AgentDesktopComponent implements OnInit {
     }
   }
 
+  /** The hang-up this close would send could drop a customer already handed over. */
+  private isCloseBlockedByTransfer(tab: ContactTab): boolean {
+    return this.callStateOf(tab) !== null && this.softphoneService.isHangupBlocked();
+  }
+
+  /** Why the close is blocked: in flight there is nothing to press yet, afterwards there is. */
+  private blockedCloseReason(): string {
+    return this.transloco.translate(
+      this.softphoneService.isPending('bridge')
+        ? 'agent.desktop.tabClose.transferInProgress'
+        : 'agent.desktop.tabClose.transferUnconfirmed',
+    );
+  }
+
   private isCloseStillValid(
     kind: PendingTabClose['kind'],
     tab: ContactTab,
@@ -624,6 +638,7 @@ export class AgentDesktopComponent implements OnInit {
         return tab.status !== 'WRAPPING' && state === 'RINGING';
       case 'HANGUP':
         return (
+          !this.isCloseBlockedByTransfer(tab) &&
           tab.status !== 'WRAPPING' &&
           (state === 'ACTIVE' || state === 'ON_HOLD' || state === 'TRANSFERRING')
         );
@@ -633,7 +648,9 @@ export class AgentDesktopComponent implements OnInit {
   /** A WRAPPING (ACW) call tab is closed by saving the disposition, never by the close button. */
   protected isCloseDisabled(tab: ContactTab): boolean {
     return (
-      (tab.type === 'PHONE' && tab.status === 'WRAPPING') || this.returningTabIds().has(tab.id)
+      (tab.type === 'PHONE' && tab.status === 'WRAPPING') ||
+      this.returningTabIds().has(tab.id) ||
+      this.isCloseBlockedByTransfer(tab)
     );
   }
 
@@ -652,7 +669,7 @@ export class AgentDesktopComponent implements OnInit {
         key = 'closeReject';
         break;
       case 'HANGUP':
-        key = 'closePhone';
+        key = this.isCloseBlockedByTransfer(tab) ? 'closeTransferUnconfirmed' : 'closePhone';
         break;
       case 'STALE':
         key = tab.callNotRestored ? 'closeNotRestored' : 'closeStale';
@@ -670,6 +687,9 @@ export class AgentDesktopComponent implements OnInit {
     }
     if (tab.type === 'PHONE' && tab.status === 'WRAPPING') {
       return this.transloco.translate('agent.desktop.tabClose.wrapping');
+    }
+    if (this.isCloseBlockedByTransfer(tab)) {
+      return this.blockedCloseReason();
     }
     return null;
   }
@@ -706,6 +726,10 @@ export class AgentDesktopComponent implements OnInit {
     if (this.pendingClose() || this.returningTabIds().has(tab.id)) return;
 
     const kind = this.closeKindOf(tab);
+    if (this.isCloseBlockedByTransfer(tab)) {
+      this.announce(this.blockedCloseReason());
+      return;
+    }
     if (kind === null) {
       this.announce(this.transloco.translate('agent.desktop.tabClose.wrapping'));
       return;

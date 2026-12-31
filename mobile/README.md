@@ -131,12 +131,12 @@ a przy PR nowszy przebieg anuluje starszy (pushe do `develop`/`main` zawsze koń
 gdy joby mobilne zakończyły się sukcesem albo zostały pominięte (`mobile=false`), i nie przechodzi, gdy któryś
 zakończył się błędem lub został anulowany. Ustawienie zmienia właściciel w GitHub (Settings → Branches).
 
-| Job                             | Co robi                                                                                                                                                                                             |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Mobile (lint, types, tests)`   | `npm ci`, ESLint, `tsc --noEmit`, Prettier `--check`, Jest, `npx expo-doctor@1.21.9` (przypięty, podbijać razem z SDK; sieć), `npm audit` tylko jako raport (ostrzeżenie, nigdy błąd)               |
-| `Mobile (Android debug APK)`    | `scripts/build-apk.sh Debug` z `CC_ANDROID_ARCHS=arm64-v8a,x86_64`, JDK 17 (Temurin), cache Gradle (zapis tylko z pushy do `develop`/`main`), kontrola ABI, artefakt `mobile-dev-debug-apk` (7 dni) |
-| `Mobile (emulator start check)` | pobiera APK, emulator x86_64 (API 35, `google_apis`, KVM), `scripts/ci-emulator-smoke.sh`; artefakt `mobile-emulator-start-check` (logcat, zrzut ekranu, `window.xml`, 7 dni)                       |
-| `Mobile (gate)`                 | zbiera wyniki powyższych (`if: always()`); jedyny check mobilny do branch protection                                                                                                                |
+| Job                             | Co robi                                                                                                                                                                                                                                                           |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Mobile (lint, types, tests)`   | `npm ci`, ESLint, `tsc --noEmit`, Prettier `--check`, Jest, `npx expo-doctor@1.21.9` (przypięty, podbijać razem z SDK; sieć), `npm audit` tylko jako raport (ostrzeżenie, nigdy błąd)                                                                             |
+| `Mobile (Android debug APK)`    | `scripts/build-apk.sh Debug` z `CC_ANDROID_ARCHS=arm64-v8a,x86_64`, JDK 17 (Temurin), cache Gradle z wynikami zadań i ccache dla C++ (zapis tylko z pushy do `develop`/`main`), moduły budowane równolegle, kontrola ABI, artefakt `mobile-dev-debug-apk` (7 dni) |
+| `Mobile (emulator start check)` | pobiera APK, emulator x86_64 (API 35, `google_apis`, KVM), `scripts/ci-emulator-smoke.sh`; artefakt `mobile-emulator-start-check` (logcat, zrzut ekranu, `window.xml`, 7 dni)                                                                                     |
+| `Mobile (gate)`                 | zbiera wyniki powyższych (`if: always()`); jedyny check mobilny do branch protection                                                                                                                                                                              |
 
 Kontrola startu (`scripts/ci-emulator-smoke.sh`): instalacja, `am start` aktywności
 `com.kmncontactcenter.agent.dev/.MainActivity`, po 20 s (`CC_SMOKE_WAIT_SECONDS`) błąd, gdy proces nie żyje,

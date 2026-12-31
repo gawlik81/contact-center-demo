@@ -1,0 +1,1558 @@
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/AndroidManifest.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/AndroidManifest.xml
+index 0a729bd..9db1963 100644
+--- a/node_modules/@twilio/voice-react-native-sdk/android/src/main/AndroidManifest.xml
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/AndroidManifest.xml
+@@ -6,6 +6,7 @@
+   <uses-permission android:name="android.permission.INTERNET" />
+   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+   <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
++  <uses-permission android:name="android.permission.VIBRATE" />
+   <uses-permission android:name="android.permission.WAKE_LOCK" />
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+@@ -27,23 +28,18 @@
+       android:name=".VoiceService"
+       android:foregroundServiceType="microphone"
+       android:exported="false" />
++    <!-- MOB-024: the only activity of the app that shows above the lock screen. -->
+     <activity
+-      android:name=".NotificationTrampolineActivity"
++      android:name=".CallScreenActivity"
+       android:exported="false"
+-      android:theme="@android:style/Theme.Translucent.NoTitleBar"
++      android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density"
+       android:excludeFromRecents="true"
+-      android:noHistory="true"
+-      android:taskAffinity="" />
+-    <!-- Only the full-screen intent shows when locked. SystemUI asks for the unlock before a tap
+-      starts NotificationTrampolineActivity. -->
+-    <activity
+-      android:name=".NotificationFullScreenTrampolineActivity"
+-      android:exported="false"
+-      android:theme="@android:style/Theme.Translucent.NoTitleBar"
+-      android:excludeFromRecents="true"
+-      android:noHistory="true"
+-      android:taskAffinity=""
++      android:launchMode="singleInstance"
++      android:screenOrientation="portrait"
+       android:showWhenLocked="true"
++      android:taskAffinity=""
++      android:theme="@style/CcCallScreen"
++      android:turnScreenOn="true"
+       tools:targetApi="27" />
+ 
+     <provider
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallListenerProxy.java b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallListenerProxy.java
+index c88a234..8cde24a 100644
+--- a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallListenerProxy.java
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallListenerProxy.java
+@@ -51,6 +51,7 @@ class CallListenerProxy implements Call.Listener {
+   @Override
+   public void onConnectFailure(@NonNull Call call, @NonNull CallException callException) {
+     debug("onConnectFailure");
++    IncomingCallRinger.stop(uuid);
+ 
+     // stop sound and routing
+     getMediaPlayerManager().stop();
+@@ -94,6 +95,7 @@ class CallListenerProxy implements Call.Listener {
+   @Override
+   public void onConnected(@NonNull Call call) {
+     debug("onConnected");
++    IncomingCallRinger.stop(uuid);
+ 
+     // find call record
+     CallRecord callRecord = Objects.requireNonNull(getCallRecordDatabase().get(new CallRecord(uuid)));
+@@ -140,6 +142,7 @@ class CallListenerProxy implements Call.Listener {
+   @Override
+   public void onDisconnected(@NonNull Call call, @Nullable CallException callException) {
+     debug("onDisconnected");
++    IncomingCallRinger.stop(uuid);
+ 
+     // find & remove call record
+     CallRecord callRecord = Objects.requireNonNull(getCallRecordDatabase().remove(new CallRecord(uuid)));
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallScreenActivity.java b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallScreenActivity.java
+new file mode 100644
+index 0000000..27b7c4d
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallScreenActivity.java
+@@ -0,0 +1,323 @@
++package com.twiliovoicereactnative;
++
++import static com.twiliovoicereactnative.VoiceApplicationProxy.getCallRecordDatabase;
++
++import android.app.Activity;
++import android.app.KeyguardManager;
++import android.content.Context;
++import android.content.Intent;
++import android.media.AudioManager;
++import android.os.Build;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.PowerManager;
++import android.view.KeyEvent;
++import android.view.View;
++import android.view.WindowManager;
++import android.widget.Button;
++import android.widget.TextView;
++
++import androidx.annotation.NonNull;
++
++import com.twilio.voice.Call;
++import com.twilio.audioswitch.AudioDevice;
++import com.twilio.voice.CallInvite;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.UUID;
++
++/**
++ * The call screen, the only screen of the app that shows above the lock screen (patch of the contact
++ * center app, mobile/patches, MOB-024). The React Native activity never does
++ * (launcherWindowFlags: false), so the system keeps everything else behind the unlock: deep links,
++ * back, recents and restored screens included.
++ * <p>
++ * It shows the queue name and the masked number only, whether the phone is locked or not, and never
++ * the caller id or another parameter of the call. Native, because a push may start the process and
++ * JavaScript is not running then. It reads the call records of the SDK and sends the same intents to
++ * VoiceService as the notification buttons; it closes when no call is left.
++ */
++public final class CallScreenActivity extends Activity {
++  private static final String LABEL_PARAMETER = "label";
++  private static final long REFRESH_MS = 300;
++  // An answer or decline that has not settled the call by then failed; the buttons work again.
++  private static final long SETTLE_TIMEOUT_MS = 3_000;
++
++  private final Handler main = new Handler(Looper.getMainLooper());
++  private final Runnable refresh = new Runnable() {
++    @Override
++    public void run() {
++      render();
++      if (!isFinishing()) {
++        main.postDelayed(this, REFRESH_MS);
++      }
++    }
++  };
++
++  private UUID requested = null;
++  private UUID shown = null;
++  // The call an answer or a decline was already sent for, so a second tap sends nothing.
++  private UUID answered = null;
++  private final Runnable retry = () -> {
++    answered = null;
++    render();
++  };
++  private PowerManager.WakeLock proximity = null;
++
++  private TextView status;
++  private TextView label;
++  private Button answer;
++  private Button decline;
++  private Button mute;
++  private Button hangUp;
++
++  @Override
++  @SuppressWarnings("deprecation")
++  protected void onCreate(Bundle savedInstanceState) {
++    super.onCreate(savedInstanceState);
++    VoiceInitializer.ensureInitialized(this, "CallScreenActivity");
++    // The manifest attributes cover API 27 and later.
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) {
++      getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
++        | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
++    }
++    setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
++    final PowerManager power = (PowerManager) getSystemService(Context.POWER_SERVICE);
++    if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
++      proximity = power.newWakeLock(
++        PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "CallScreenActivity:proximity");
++      proximity.setReferenceCounted(false);
++    }
++    setContentView(R.layout.cc_call_screen);
++    status = findViewById(R.id.cc_call_status);
++    label = findViewById(R.id.cc_call_label);
++    answer = findViewById(R.id.cc_call_answer);
++    decline = findViewById(R.id.cc_call_decline);
++    mute = findViewById(R.id.cc_call_mute);
++    hangUp = findViewById(R.id.cc_call_hang_up);
++    answer.setOnClickListener(view -> settle(shown, Constants.ACTION_ACCEPT_CALL));
++    decline.setOnClickListener(view -> settle(shown, Constants.ACTION_REJECT_CALL));
++    mute.setOnClickListener(view -> toggleMute());
++    hangUp.setOnClickListener(view -> {
++      if (null != shown) {
++        send(shown, Constants.ACTION_CALL_DISCONNECT);
++      }
++    });
++    findViewById(R.id.cc_call_open_app).setOnClickListener(view -> openApp());
++    // A recreated activity must not answer again.
++    handle(getIntent(), null == savedInstanceState);
++  }
++
++  @Override
++  protected void onNewIntent(Intent intent) {
++    super.onNewIntent(intent);
++    setIntent(intent);
++    handle(intent, true);
++  }
++
++  // Started to stopped, not resumed to paused: the proximity lock must be released by the same
++  // refresh that sees the call end, also while something covers a part of the screen.
++  @Override
++  protected void onStart() {
++    super.onStart();
++    main.removeCallbacks(refresh);
++    refresh.run();
++  }
++
++  @Override
++  protected void onStop() {
++    main.removeCallbacks(refresh);
++    blankNearFace(false);
++    super.onStop();
++  }
++
++  @Override
++  protected void onDestroy() {
++    main.removeCallbacks(refresh);
++    main.removeCallbacks(retry);
++    blankNearFace(false);
++    super.onDestroy();
++  }
++
++  @Override
++  @SuppressWarnings("deprecation")
++  public void onBackPressed() {
++    // Back does not leave a call; the screen closes when the call ends.
++  }
++
++  // A volume button silences whatever rings; the invite stays.
++  @Override
++  public boolean onKeyDown(int keyCode, KeyEvent event) {
++    final boolean volume = (keyCode == KeyEvent.KEYCODE_VOLUME_UP)
++      || (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
++      || (keyCode == KeyEvent.KEYCODE_VOLUME_MUTE);
++    if (volume && answer.getVisibility() == View.VISIBLE) {
++      IncomingCallRinger.stopAll();
++      return true;
++    }
++    return super.onKeyDown(keyCode, event);
++  }
++
++  private void handle(Intent intent, boolean mayAnswer) {
++    final Object uuid = (null == intent) ? null : intent.getSerializableExtra(Constants.MSG_KEY_UUID);
++    requested = (uuid instanceof UUID) ? (UUID) uuid : null;
++    // The Accept button of the notification. The service also takes down the notification of a call
++    // that is gone.
++    if (mayAnswer && null != requested && Constants.ACTION_ACCEPT_CALL.equals(intent.getAction())) {
++      final Intent forward = new Intent(intent);
++      forward.setClass(getApplicationContext(), VoiceService.class);
++      forward.setFlags(0);
++      awaitSettle(requested);
++      getApplicationContext().startService(forward);
++    }
++    render();
++  }
++
++  private void settle(UUID uuid, String action) {
++    if (null == uuid || uuid.equals(answered)) {
++      return;
++    }
++    awaitSettle(uuid);
++    send(uuid, action);
++    render();
++  }
++
++  private void awaitSettle(UUID uuid) {
++    answered = uuid;
++    main.removeCallbacks(retry);
++    main.postDelayed(retry, SETTLE_TIMEOUT_MS);
++  }
++
++  private void send(@NonNull UUID uuid, @NonNull String action) {
++    getApplicationContext().startService(VoiceService.constructMessage(
++      getApplicationContext(), action, VoiceService.class, uuid));
++  }
++
++  private void toggleMute() {
++    final CallRecordDatabase.CallRecord record = record(shown);
++    final Call call = (null == record) ? null : record.getVoiceCall();
++    if (null != call) {
++      call.mute(!call.isMuted());
++      render();
++    }
++  }
++
++  private void render() {
++    if (isFinishing()) {
++      return;
++    }
++    final List<CallScreenRules.Candidate> candidates = new ArrayList<>();
++    for (final CallRecordDatabase.CallRecord record
++      : new ArrayList<>(getCallRecordDatabase().getCollection())) {
++      if (null != record.getUuid()) {
++        candidates.add(new CallScreenRules.Candidate(record.getUuid(), phaseOf(record)));
++      }
++    }
++    final CallScreenRules.Candidate selected = CallScreenRules.select(requested, candidates);
++    if (null == selected) {
++      shown = null;
++      blankNearFace(false);
++      getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++      finishAndRemoveTask();
++      return;
++    }
++    shown = selected.uuid;
++    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++
++    final CallRecordDatabase.CallRecord record = record(shown);
++    final boolean ringing = selected.phase == CallScreenRules.Phase.RINGING;
++    final Call call = (null == record) ? null : record.getVoiceCall();
++    blankNearFace(CallScreenRules.blankNearFace(selected.phase, isOnEarpiece()));
++    final String masked = CallScreenRules.maskedLabel(labelOf(record));
++    label.setText(null == masked ? "" : masked);
++    if (ringing) {
++      status.setText(R.string.cc_call_incoming);
++    } else if (null != call && Call.State.RECONNECTING == call.getState()) {
++      status.setText(R.string.cc_call_reconnecting);
++    } else if (null != call && Call.State.CONNECTED == call.getState()) {
++      status.setText(R.string.cc_call_connected);
++    } else {
++      status.setText(R.string.cc_call_connecting);
++    }
++    final boolean pending = ringing && shown.equals(answered);
++    answer.setVisibility(ringing ? View.VISIBLE : View.GONE);
++    decline.setVisibility(ringing ? View.VISIBLE : View.GONE);
++    answer.setEnabled(!pending);
++    decline.setEnabled(!pending);
++    mute.setVisibility(ringing ? View.GONE : View.VISIBLE);
++    hangUp.setVisibility(ringing ? View.GONE : View.VISIBLE);
++    final boolean muted = null != call && call.isMuted();
++    mute.setText(muted ? R.string.cc_call_unmute : R.string.cc_call_mute);
++    mute.setSelected(muted);
++  }
++
++  private static boolean isOnEarpiece() {
++    return VoiceApplicationProxy.getAudioSwitchManager().getSelectedAudioDevice()
++      instanceof AudioDevice.Earpiece;
++  }
++
++  private void blankNearFace(boolean on) {
++    if (null == proximity) {
++      return;
++    }
++    if (on && !proximity.isHeld()) {
++      proximity.acquire();
++    } else if (!on && proximity.isHeld()) {
++      // The screen stays off until the phone leaves the cheek.
++      proximity.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY);
++    }
++  }
++
++  private static CallRecordDatabase.CallRecord record(UUID uuid) {
++    return (null == uuid)
++      ? null
++      : getCallRecordDatabase().get(new CallRecordDatabase.CallRecord(uuid));
++  }
++
++  private static CallScreenRules.Phase phaseOf(CallRecordDatabase.CallRecord record) {
++    final Call call = record.getVoiceCall();
++    if (null != call) {
++      return Call.State.DISCONNECTED == call.getState()
++        ? CallScreenRules.Phase.ENDED
++        : CallScreenRules.Phase.IN_CALL;
++    }
++    return (null != record.getCallInvite()
++      && CallRecordDatabase.CallRecord.CallInviteState.ACTIVE == record.getCallInviteState())
++      ? CallScreenRules.Phase.RINGING
++      : CallScreenRules.Phase.ENDED;
++  }
++
++  private static String labelOf(CallRecordDatabase.CallRecord record) {
++    if (null == record) {
++      return null;
++    }
++    final CallInvite invite = record.getCallInvite();
++    final Map<String, String> parameters = (null == invite) ? null : invite.getCustomParameters();
++    return (null == parameters) ? null : parameters.get(LABEL_PARAMETER);
++  }
++
++  // The rest of the app is behind the unlock: the system asks for it, then the app opens.
++  private void openApp() {
++    final Class<?> launcher = VoiceApplicationProxy.getMainActivityClass();
++    if (null == launcher) {
++      return;
++    }
++    final Runnable start = () ->
++      startActivity(new Intent(this, launcher).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
++    final KeyguardManager keyguard = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !keyguard.isKeyguardLocked()) {
++      // Behind a keyguard the activity stays hidden until the unlock.
++      start.run();
++      return;
++    }
++    keyguard.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
++      @Override
++      public void onDismissSucceeded() {
++        start.run();
++      }
++    });
++  }
++}
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallScreenRules.java b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallScreenRules.java
+new file mode 100644
+index 0000000..6cc980d
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/CallScreenRules.java
+@@ -0,0 +1,73 @@
++package com.twiliovoicereactnative;
++
++import java.util.List;
++import java.util.UUID;
++import java.util.regex.Pattern;
++
++/**
++ * What {@link CallScreenActivity}, the only screen of the app above the lock screen, may show (patch
++ * of the contact center app, mobile/patches, MOB-024). Plain Java: tested on a JVM.
++ */
++final class CallScreenRules {
++  enum Phase { RINGING, IN_CALL, ENDED }
++
++  /** A call record of the SDK, reduced to what the choice needs. */
++  static final class Candidate {
++    final UUID uuid;
++    final Phase phase;
++
++    Candidate(UUID uuid, Phase phase) {
++      this.uuid = uuid;
++      this.phase = phase;
++    }
++  }
++
++  // The only two forms the backend's CallerLabel builds: "<queue> · ••• ••• 789" and the number
++  // alone ("••• ••• 789", or "•••" for a missing or short one). The queue name has at most 40.
++  private static final Pattern MASKED_LABEL = Pattern.compile(
++    "(?:[^\\p{Cntrl}]{1,40} \u00b7 )?(?:\u2022{3} \u2022{3} [0-9]{3}|\u2022{3})");
++
++  private CallScreenRules() {}
++
++  /**
++   * The call the screen is about, or null when there is none and the screen must close. A call in
++   * progress wins over a ringing invite, so a second invite never takes the hang-up button away.
++   * Within a phase the requested call wins.
++   */
++  static Candidate select(UUID requested, List<Candidate> candidates) {
++    for (final Phase phase : new Phase[] {Phase.IN_CALL, Phase.RINGING}) {
++      Candidate first = null;
++      for (final Candidate candidate : candidates) {
++        if (candidate.phase != phase) {
++          continue;
++        }
++        if (candidate.uuid.equals(requested)) {
++          return candidate;
++        }
++        if (null == first) {
++          first = candidate;
++        }
++      }
++      if (null != first) {
++        return first;
++      }
++    }
++    return null;
++  }
++
++  /**
++   * Whether the screen must go off near the face, so a cheek cannot press mute or hang up: only
++   * during a call that is heard on the earpiece.
++   */
++  static boolean blankNearFace(Phase phase, boolean earpiece) {
++    return Phase.IN_CALL == phase && earpiece;
++  }
++
++  /**
++   * The label when it has the masked form, else null: anything else (a name, a full number) is not
++   * shown.
++   */
++  static String maskedLabel(String label) {
++    return (null != label) && MASKED_LABEL.matcher(label).matches() ? label : null;
++  }
++}
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/Constants.java b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/Constants.java
+index 0c75186..99217c2 100644
+--- a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/Constants.java
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/Constants.java
+@@ -10,6 +10,7 @@ class Constants {
+   public static final String ACTION_CANCEL_ACTIVE_CALL_NOTIFICATION = "ACTION_CANCEL_ACTIVE_CALL_NOTIFICATION";
+   public static final String ACTION_INCOMING_CALL = "ACTION_INCOMING_CALL";
+   public static final String ACTION_CANCEL_CALL = "ACTION_CANCEL_CALL";
++  public static final String ACTION_DISMISS_INCOMING_CALL_NOTIFICATION = "ACTION_DISMISS_INCOMING_CALL_NOTIFICATION";
+   public static final String ACTION_CALL_DISCONNECT = "ACTION_CALL_DISCONNECT";
+   public static final String ACTION_RAISE_OUTGOING_CALL_NOTIFICATION = "ACTION_RAISE_OUTGOING_CALL_NOTIFICATION";
+   public static final String ACTION_PUSH_APP_TO_FOREGROUND = "ACTION_PUSH_APP_TO_FOREGROUND";
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/IncomingCallRinger.java b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/IncomingCallRinger.java
+new file mode 100644
+index 0000000..cb643b4
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/IncomingCallRinger.java
+@@ -0,0 +1,341 @@
++package com.twiliovoicereactnative;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.media.AudioAttributes;
++import android.media.AudioFocusRequest;
++import android.media.AudioManager;
++import android.media.MediaPlayer;
++import android.media.RingtoneManager;
++import android.media.ToneGenerator;
++import android.media.session.MediaSession;
++import android.media.session.PlaybackState;
++import android.media.VolumeProvider;
++import android.net.Uri;
++import android.os.Build;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.PowerManager;
++import android.os.VibrationAttributes;
++import android.os.VibrationEffect;
++import android.os.Vibrator;
++
++import androidx.annotation.NonNull;
++import androidx.core.content.ContextCompat;
++
++import java.util.UUID;
++
++/**
++ * The ringer of incoming calls (patch of the contact center app, mobile/patches, ADR-24). It plays
++ * the default ringtone of the phone on the ring stream and vibrates, following the ringer mode; it
++ * does not bypass Do Not Disturb. Native, because JavaScript does not run when a push starts the
++ * process. The rules are in {@link RingerController}.
++ */
++final class IncomingCallRinger implements RingerController.Device, RingerController.Timer {
++  private static final SDKLog logger = new SDKLog(IncomingCallRinger.class);
++  private static final long[] VIBRATION_PATTERN = {0, 1000, 1000};
++  private static final long ONCE_MS = 400;
++  private static final int TONE_MS = 600;
++  private static final int TONE_VOLUME = 80;
++  // Sent by the system when a volume changes; not part of the public SDK.
++  private static final String VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";
++  private static final String VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";
++  private static final Handler main = new Handler(Looper.getMainLooper());
++  private static RingerController controller = null;
++
++  private final Context context;
++  private final AudioManager audioManager;
++  private MediaPlayer player = null;
++  private Vibrator vibrator = null;
++  private AudioFocusRequest focusRequest = null;
++  private MediaSession mediaSession = null;
++  private BroadcastReceiver receiver = null;
++  private PowerManager.WakeLock wakeLock = null;
++
++  private IncomingCallRinger(@NonNull Context context) {
++    this.context = context.getApplicationContext();
++    this.audioManager = (AudioManager) this.context.getSystemService(Context.AUDIO_SERVICE);
++  }
++
++  static void start(@NonNull Context context, @NonNull UUID invite, boolean callActive) {
++    onMain(() -> {
++      if (null == controller) {
++        final IncomingCallRinger ringer = new IncomingCallRinger(context);
++        controller = new RingerController(ringer, ringer);
++      }
++      controller.start(invite, callActive);
++    });
++  }
++
++  static void stop(@NonNull UUID invite) {
++    onMain(() -> {
++      if (null != controller) {
++        controller.stop(invite);
++      }
++    });
++  }
++
++  static void stopAll() {
++    onMain(() -> {
++      if (null != controller) {
++        controller.stopAll();
++      }
++    });
++  }
++
++  // Pushes arrive on a background thread and notification actions on the main thread.
++  private static void onMain(Runnable task) {
++    if (Looper.getMainLooper() == Looper.myLooper()) {
++      task.run();
++    } else {
++      main.post(task);
++    }
++  }
++
++  @Override
++  public int ringerMode() {
++    return audioManager.getRingerMode();
++  }
++
++  @Override
++  public void schedule(Runnable task, long delayMs) {
++    main.postDelayed(task, delayMs);
++  }
++
++  @Override
++  public void cancel(Runnable task) {
++    main.removeCallbacks(task);
++  }
++
++  @Override
++  public boolean hasRingtone() {
++    try {
++      // Null is what the system reports for "None".
++      return null != RingtoneManager.getActualDefaultRingtoneUri(
++        context, RingtoneManager.TYPE_RINGTONE);
++    } catch (RuntimeException e) {
++      logger.warning(e, "Cannot read the ringtone setting");
++      return true;
++    }
++  }
++
++  @Override
++  public void startSound() {
++    requestFocus();
++    final Uri[] candidates = {
++      RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
++      RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE),
++      new Uri.Builder()
++        .scheme("android.resource")
++        .authority(context.getPackageName())
++        .appendPath(String.valueOf(R.raw.incoming))
++        .build()
++    };
++    play(candidates, 0);
++  }
++
++  // Prepared off the main thread. A candidate that cannot be played gives way to the next one.
++  private void play(@NonNull Uri[] candidates, int index) {
++    if (index >= candidates.length) {
++      logger.error("No ringtone could be played");
++      return;
++    }
++    final Uri uri = candidates[index];
++    if (null == uri) {
++      play(candidates, index + 1);
++      return;
++    }
++    final MediaPlayer candidate = new MediaPlayer();
++    try {
++      candidate.setAudioAttributes(ringtoneAttributes());
++      candidate.setDataSource(context, uri);
++      candidate.setLooping(true);
++      // Both run on the main thread; a released ringer no longer has this player.
++      candidate.setOnPreparedListener(prepared -> {
++        if (player == prepared) {
++          prepared.start();
++        }
++      });
++      candidate.setOnErrorListener((failed, what, extra) -> {
++        if (player == failed) {
++          player = null;
++          failed.release();
++          play(candidates, index + 1);
++        }
++        return true;
++      });
++      player = candidate;
++      candidate.prepareAsync();
++    } catch (Exception e) {
++      logger.warning(e, "Cannot play the ringtone " + uri);
++      player = null;
++      candidate.release();
++      play(candidates, index + 1);
++    }
++  }
++
++  @Override
++  public void playWaitingTone() {
++    try {
++      final ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_VOICE_CALL, TONE_VOLUME);
++      tone.startTone(ToneGenerator.TONE_SUP_CALL_WAITING, TONE_MS);
++      main.postDelayed(tone::release, TONE_MS * 2L);
++    } catch (RuntimeException e) {
++      logger.warning(e, "Cannot play the call waiting tone");
++    }
++  }
++
++  @Override
++  @SuppressWarnings("deprecation")
++  public void vibrateOnce() {
++    final Vibrator once = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
++    if ((null == once) || !once.hasVibrator()) {
++      return;
++    }
++    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++      once.vibrate(VibrationEffect.createOneShot(ONCE_MS, VibrationEffect.DEFAULT_AMPLITUDE));
++    } else {
++      once.vibrate(ONCE_MS);
++    }
++  }
++
++  private static AudioAttributes ringtoneAttributes() {
++    return new AudioAttributes.Builder()
++      .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
++      .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
++      .build();
++  }
++
++  // The result is ignored on purpose: Android 15+ and HyperOS refuse the focus to an app in the
++  // background, and the ringtone plays anyway.
++  private void requestFocus() {
++    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++      focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
++        .setAudioAttributes(ringtoneAttributes())
++        .build();
++      audioManager.requestAudioFocus(focusRequest);
++    } else {
++      audioManager.requestAudioFocus(
++        null, AudioManager.STREAM_RING, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
++    }
++  }
++
++  @Override
++  @SuppressWarnings("deprecation")
++  public void startVibration() {
++    vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
++    if ((null == vibrator) || !vibrator.hasVibrator()) {
++      return;
++    }
++    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++      vibrator.vibrate(
++        VibrationEffect.createWaveform(VIBRATION_PATTERN, 0),
++        VibrationAttributes.createForUsage(VibrationAttributes.USAGE_RINGTONE));
++    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++      vibrator.vibrate(
++        VibrationEffect.createWaveform(VIBRATION_PATTERN, 0), ringtoneAttributes());
++    } else {
++      vibrator.vibrate(VIBRATION_PATTERN, 0, ringtoneAttributes());
++    }
++  }
++
++  @Override
++  public void startSilenceTriggers(Runnable onSilence) {
++    keepScreenOn();
++    listenForSystemEvents(onSilence);
++    captureVolumeKeys(onSilence);
++  }
++
++  // Without this the screen timeout would look like a press of the power button. The lock does not
++  // turn the screen on (VoiceFirebaseMessagingService does that).
++  @SuppressWarnings("deprecation")
++  private void keepScreenOn() {
++    final PowerManager powerManager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
++    wakeLock = powerManager.newWakeLock(
++      PowerManager.SCREEN_DIM_WAKE_LOCK, "IncomingCallRinger:ringing");
++    wakeLock.acquire(RingerController.SAFETY_TIMEOUT_MS);
++  }
++
++  // Power button: the screen goes off. Volume button: the ring volume or the ringer mode changes.
++  private void listenForSystemEvents(Runnable onSilence) {
++    receiver = new BroadcastReceiver() {
++      @Override
++      public void onReceive(Context unused, Intent intent) {
++        if (VOLUME_CHANGED.equals(intent.getAction())
++          && (AudioManager.STREAM_RING != intent.getIntExtra(VOLUME_STREAM_TYPE, -1))) {
++          return;
++        }
++        // The last ringer mode change is delivered at registration; it is not a button press.
++        if (isInitialStickyBroadcast()) {
++          return;
++        }
++        onSilence.run();
++      }
++    };
++    final IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
++    filter.addAction(VOLUME_CHANGED);
++    filter.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
++    ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
++  }
++
++  // At the end of the volume range a key press changes nothing, so the keys are also taken through
++  // a media session with a remote volume.
++  private void captureVolumeKeys(Runnable onSilence) {
++    try {
++      mediaSession = new MediaSession(context, "IncomingCallRinger");
++      mediaSession.setCallback(new MediaSession.Callback() { }, main);
++      mediaSession.setPlaybackToRemote(
++        new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 1, 0) {
++          @Override
++          public void onAdjustVolume(int direction) {
++            // 0 is the release of the key.
++            if (0 != direction) {
++              main.post(onSilence);
++            }
++          }
++        });
++      mediaSession.setPlaybackState(new PlaybackState.Builder()
++        .setState(PlaybackState.STATE_PLAYING, 0, 1f)
++        .build());
++      mediaSession.setActive(true);
++    } catch (RuntimeException e) {
++      logger.warning(e, "Cannot capture the volume keys");
++    }
++  }
++
++  @Override
++  public void release() {
++    if (null != receiver) {
++      context.unregisterReceiver(receiver);
++      receiver = null;
++    }
++    if (null != mediaSession) {
++      mediaSession.release();
++      mediaSession = null;
++    }
++    if (null != player) {
++      player.release();
++      player = null;
++    }
++    if (null != vibrator) {
++      vibrator.cancel();
++      vibrator = null;
++    }
++    if (null != focusRequest) {
++      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++        audioManager.abandonAudioFocusRequest(focusRequest);
++      }
++      focusRequest = null;
++    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
++      audioManager.abandonAudioFocus(null);
++    }
++    if (null != wakeLock) {
++      if (wakeLock.isHeld()) {
++        wakeLock.release();
++      }
++      wakeLock = null;
++    }
++  }
++}
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/NotificationUtility.java b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/NotificationUtility.java
+index 1abd6f3..096065e 100644
+--- a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/NotificationUtility.java
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/NotificationUtility.java
+@@ -89,18 +89,13 @@ class NotificationUtility {
+ 
+     private String resolveName() {
+       if (this.callRecord.getDirection() == CallRecord.Direction.INCOMING) {
+-        final String template = ConfigurationProperties.getIncomingCallContactHandleTemplate(ctx);
+-        if (template != null) {
+-          final String processedTemplate =
+-            templateDisplayName(template, this.callRecord.getCustomParameters());
+-          if (!processedTemplate.isEmpty()) {
+-            return processedTemplate;
+-          }
+-        }
+-
++        // Only the masked label of the backend, never the caller id or another parameter: the
++        // notification is read on the lock screen (MOB-024).
+         final CallInvite callInvite = this.callRecord.getCallInvite();
+-        final String from = null != callInvite ? getDisplayName(callInvite) : "";
+-        return this.getContentText().replace("${from}", from);
++        final String label = (null == callInvite)
++          ? null
++          : CallScreenRules.maskedLabel(callInvite.getCustomParameters().get("label"));
++        return null != label ? label : this.ctx.getString(R.string.cc_call_unknown_caller);
+       }
+ 
+       // this.callRecord.Direction == CallRecord.Direction.OUTGOING
+@@ -122,31 +117,6 @@ class NotificationUtility {
+     private int getTextResourceId(String id) {
+       return ctx.getResources().getIdentifier(id, "string", ctx.getPackageName());
+     }
+-
+-    private static String getDisplayName(@NonNull CallInvite callInvite) {
+-      final String title = callInvite.getFrom();
+-      if (title == null) {
+-        return "";
+-      }
+-      if (title.startsWith("client:")) {
+-        return title.replaceFirst("client:", "");
+-      }
+-      return title;
+-    }
+-
+-    private static String templateDisplayName(final String template, final Map<String, String> twimlParams) {
+-      String processedTemplate = template;
+-
+-      for (Map.Entry<String, String> e : twimlParams.entrySet()) {
+-        // The native SDK stores null for an empty value, and replace() throws on null.
+-        final String paramValue = e.getValue();
+-        processedTemplate = processedTemplate.replace(
+-          "${" + e.getKey() + "}",
+-          null != paramValue ? paramValue : "");
+-      }
+-
+-      return processedTemplate;
+-    }
+   }
+ 
+   public static int createNotificationIdentifier() {
+@@ -165,21 +135,15 @@ class NotificationUtility {
+       .setName(notificationResource.getName())
+       .build();
+ 
++    // The tap and the full-screen intent open the call screen, the only screen that shows above the
++    // lock screen (MOB-024).
+     Intent foregroundIntent = constructMessage(
+       context,
+-      Constants.ACTION_FOREGROUND_AND_DEPRIORITIZE_INCOMING_CALL_NOTIFICATION,
+-      NotificationTrampolineActivity.class,
++      Constants.ACTION_PUSH_APP_TO_FOREGROUND,
++      CallScreenActivity.class,
+       callRecord.getUuid());
+     PendingIntent piForegroundIntent = constructPendingIntentForTrampoline(
+       context, callRecord, foregroundIntent);
+-    // Only the full-screen intent shows when locked. A tap on the lock screen asks for the unlock.
+-    Intent fullScreenIntent = constructMessage(
+-      context,
+-      Constants.ACTION_FOREGROUND_AND_DEPRIORITIZE_INCOMING_CALL_NOTIFICATION,
+-      NotificationFullScreenTrampolineActivity.class,
+-      callRecord.getUuid());
+-    PendingIntent piFullScreenIntent = constructPendingIntentForTrampoline(
+-      context, callRecord, fullScreenIntent);
+ 
+     // Carry the id so the service can still dismiss the notification after the call record is
+     // evicted (for example, after process death); otherwise the accept/reject button lingers forever.
+@@ -192,24 +156,35 @@ class NotificationUtility {
+     PendingIntent piRejectIntent = constructPendingIntentForService(
+       context, callRecord, rejectIntent);
+ 
+-    // Accept targets the trampoline activity, not VoiceService, because a service cannot start
+-    // activities on Android 12 and later. The trampoline forwards Accept to VoiceService with the
+-    // notification id extra, and then starts the launcher activity.
++    // Accept targets the call screen activity, not VoiceService, because a service cannot start
++    // activities on Android 12 and later. It forwards Accept to VoiceService with the notification
++    // id extra and shows the call, without asking for the unlock (MOB-024).
+     Intent acceptIntent = constructMessage(
+       context,
+       Constants.ACTION_ACCEPT_CALL,
+-      NotificationTrampolineActivity.class,
++      CallScreenActivity.class,
+       callRecord.getUuid());
+     acceptIntent.putExtra(Constants.MSG_KEY_NOTIFICATION_ID, callRecord.getNotificationId());
+     PendingIntent piAcceptIntent = constructPendingIntentForTrampoline(
+       context, callRecord, acceptIntent);
+ 
++    // A swipe removes the notification, so it also ends the ringer.
++    Intent dismissIntent = constructMessage(
++      context,
++      Constants.ACTION_DISMISS_INCOMING_CALL_NOTIFICATION,
++      VoiceService.class,
++      callRecord.getUuid());
++    PendingIntent piDismissIntent = constructPendingIntentForService(
++      context, callRecord, dismissIntent);
++
+     return constructNotificationBuilder(context, channelImportance)
+       .setSmallIcon(notificationResource.getSmallIconId())
++      .setDeleteIntent(piDismissIntent)
+       .setCategory(Notification.CATEGORY_CALL)
+-      .setAutoCancel(true)
++      // A tap must not remove the only way back to a ringing call.
++      .setAutoCancel(false)
+       .setContentIntent(piForegroundIntent)
+-      .setFullScreenIntent(piFullScreenIntent, true)
++      .setFullScreenIntent(piForegroundIntent, true)
+       .addPerson(incomingCaller)
+       .setStyle(NotificationCompat.CallStyle.forIncomingCall(
+         incomingCaller, piRejectIntent, piAcceptIntent))
+@@ -230,7 +205,7 @@ class NotificationUtility {
+     Intent foregroundIntent = constructMessage(
+       context,
+       Constants.ACTION_PUSH_APP_TO_FOREGROUND,
+-      Objects.requireNonNull(VoiceApplicationProxy.getMainActivityClass()),
++      CallScreenActivity.class,
+       callRecord.getUuid());
+     PendingIntent piForegroundIntent = constructPendingIntentForActivity(
+       context, callRecord, foregroundIntent);
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/RingerController.java b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/RingerController.java
+new file mode 100644
+index 0000000..9c38fd8
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/RingerController.java
+@@ -0,0 +1,132 @@
++package com.twiliovoicereactnative;
++
++import java.util.LinkedHashSet;
++import java.util.Map;
++import java.util.Set;
++import java.util.UUID;
++
++/**
++ * State of the incoming call ringer (patch of the contact center app, mobile/patches, ADR-24):
++ * which invite rings, what it plays and every way it stops. No Android types, so it is unit tested
++ * on a plain JVM (mobile/native-tests). Not thread safe: {@link IncomingCallRinger} calls it on the
++ * main thread only.
++ */
++final class RingerController {
++  /** Stops a ringer that no other path stopped, for example when the cancel push is lost. */
++  static final long SAFETY_TIMEOUT_MS = 120_000;
++
++  // The values of AudioManager.RINGER_MODE_*.
++  static final int MODE_SILENT = 0;
++  static final int MODE_VIBRATE = 1;
++  static final int MODE_NORMAL = 2;
++
++  private static final int SETTLED_LIMIT = 16;
++
++  /** The sound, vibration and listeners of the phone. */
++  interface Device {
++    int ringerMode();
++    /** False when the user chose "None" as the ringtone of the phone. */
++    boolean hasRingtone();
++    void startSound();
++    void startVibration();
++    /** A short tone on the voice call stream, once. */
++    void playWaitingTone();
++    void vibrateOnce();
++    /** Calls onSilence when the user presses a volume button or the power button. */
++    void startSilenceTriggers(Runnable onSilence);
++    /** Ends everything the start methods started; safe when nothing was started. */
++    void release();
++  }
++
++  interface Timer {
++    void schedule(Runnable task, long delayMs);
++    void cancel(Runnable task);
++  }
++
++  private final Device device;
++  private final Timer timer;
++  private final Runnable silence = this::silence;
++  // Invites that were answered or ended; a start that arrives late for one of them is ignored.
++  private final Set<UUID> settled = new LinkedHashSet<>();
++  private UUID current = null;
++
++  RingerController(Device device, Timer timer) {
++    this.device = device;
++    this.timer = timer;
++  }
++
++  /** An outbound leg is the agent's own call (ADR-20): the phone must not ring or vibrate. */
++  static boolean shouldRing(Map<String, String> customParameters) {
++    return (null == customParameters) || !"outbound".equals(customParameters.get("intent"));
++  }
++
++  /**
++   * Whether an invite may ring at all: without its notification there is no screen to answer or
++   * silence it with.
++   */
++  static boolean canRing(Map<String, String> customParameters, boolean notificationShown) {
++    return notificationShown && shouldRing(customParameters);
++  }
++
++  /**
++   * Rings for an invite; a ringer that is already on is silenced first. During a call the invite
++   * only gets one short signal, never the looping ringer.
++   */
++  void start(UUID invite, boolean callActive) {
++    if (settled.contains(invite)) {
++      return;
++    }
++    silence();
++    current = invite;
++    // Silent mode, which is also what Do Not Disturb reports on many phones: nothing at all.
++    final int mode = device.ringerMode();
++    if (MODE_SILENT == mode) {
++      return;
++    }
++    if (callActive) {
++      if (MODE_NORMAL == mode) {
++        device.playWaitingTone();
++      } else {
++        device.vibrateOnce();
++      }
++      return;
++    }
++    timer.schedule(silence, SAFETY_TIMEOUT_MS);
++    device.startSilenceTriggers(silence);
++    if (MODE_NORMAL == mode && device.hasRingtone()) {
++      device.startSound();
++    }
++    device.startVibration();
++  }
++
++  /** The invite was answered or ended. The ringer of another invite stays on. */
++  void stop(UUID invite) {
++    settle(invite);
++    if (invite.equals(current)) {
++      silence();
++      current = null;
++    }
++  }
++
++  /** The agent answered a call, or the service is destroyed: nothing may ring any more. */
++  void stopAll() {
++    if (null != current) {
++      settle(current);
++    }
++    silence();
++    current = null;
++  }
++
++  /** Quiet, while the invite itself stays open. */
++  private void silence() {
++    timer.cancel(silence);
++    device.release();
++  }
++
++  private void settle(UUID invite) {
++    settled.add(invite);
++    if (settled.size() > SETTLED_LIMIT) {
++      settled.remove(settled.iterator().next());
++    }
++  }
++}
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/VoiceService.java b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/VoiceService.java
+index 2ebaf9f..407872f 100644
+--- a/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/VoiceService.java
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/java/com/twiliovoicereactnative/VoiceService.java
+@@ -16,6 +16,7 @@ import static com.twiliovoicereactnative.CommonConstants.VoiceEventTypeValueInco
+ import static com.twiliovoicereactnative.Constants.ACTION_ACCEPT_CALL;
+ import static com.twiliovoicereactnative.Constants.ACTION_CALL_DISCONNECT;
+ import static com.twiliovoicereactnative.Constants.ACTION_CANCEL_CALL;
++import static com.twiliovoicereactnative.Constants.ACTION_DISMISS_INCOMING_CALL_NOTIFICATION;
+ import static com.twiliovoicereactnative.Constants.ACTION_CANCEL_ACTIVE_CALL_NOTIFICATION;
+ import static com.twiliovoicereactnative.Constants.ACTION_FOREGROUND_AND_DEPRIORITIZE_INCOMING_CALL_NOTIFICATION;
+ import static com.twiliovoicereactnative.Constants.ACTION_INCOMING_CALL;
+@@ -50,6 +51,8 @@ import android.util.Pair;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.core.app.ActivityCompat;
++import androidx.core.app.NotificationChannelCompat;
++import androidx.core.app.NotificationManagerCompat;
+ import androidx.core.app.ServiceCompat;
+ 
+ import com.facebook.react.bridge.WritableMap;
+@@ -130,6 +133,9 @@ public class VoiceService extends Service {
+       if (CallRecordDatabase.CallRecord.INVALID_NOTIFICATION_ID != notificationId) {
+         removeNotification(notificationId);
+       }
++      if (null != messageUUID) {
++        IncomingCallRinger.stop(messageUUID);
++      }
+       return START_NOT_STICKY;
+     }
+ 
+@@ -153,6 +159,9 @@ public class VoiceService extends Service {
+           logger.warning(e, "Cannot accept call, lacking necessary permissions");
+         }
+         break;
++      case ACTION_DISMISS_INCOMING_CALL_NOTIFICATION:
++        IncomingCallRinger.stop(callRecord.getUuid());
++        break;
+       case ACTION_REJECT_CALL:
+         rejectCall(callRecord);
+         break;
+@@ -182,6 +191,12 @@ public class VoiceService extends Service {
+     return START_NOT_STICKY;
+   }
+ 
++  @Override
++  public void onDestroy() {
++    IncomingCallRinger.stopAll();
++    super.onDestroy();
++  }
++
+   @Override
+   public IBinder onBind(Intent intent) {
+     return new VoiceServiceAPI();
+@@ -229,9 +244,11 @@ public class VoiceService extends Service {
+ 
+ 
+ 
+-    // play ringer sound
+-    VoiceApplicationProxy.getAudioSwitchManager().getAudioSwitch().activate();
+-    VoiceApplicationProxy.getMediaPlayerManager().play(MediaPlayerManager.SoundTable.INCOMING);
++    // ring; the audio switch is activated on accept, so the ringer is not routed to the earpiece
++    if (RingerController.canRing(
++      callRecord.getCustomParameters(), isShown(VOICE_CHANNEL_HIGH_IMPORTANCE))) {
++      IncomingCallRinger.start(this, callRecord.getUuid(), isCallActive());
++    }
+ 
+     // trigger JS layer
+     sendJSEvent(
+@@ -240,9 +257,26 @@ public class VoiceService extends Service {
+         new Pair<>(VoiceEventType, VoiceEventTypeValueIncomingCallInvite),
+         new Pair<>(JS_EVENT_KEY_CALL_INVITE_INFO, serializeCallInvite(callRecord))));
+   }
++  // False when the user denied notifications or blocked the channel of incoming calls.
++  private boolean isShown(final String channelId) {
++    final NotificationManagerCompat manager = NotificationManagerCompat.from(this);
++    final NotificationChannelCompat channel = manager.getNotificationChannelCompat(channelId);
++    return manager.areNotificationsEnabled()
++      && ((null == channel) || (NotificationManagerCompat.IMPORTANCE_NONE != channel.getImportance()));
++  }
++  private static boolean isCallActive() {
++    for (final CallRecordDatabase.CallRecord record : getCallRecordDatabase().getCollection()) {
++      final Call call = record.getVoiceCall();
++      if ((null != call) && (Call.State.DISCONNECTED != call.getState())) {
++        return true;
++      }
++    }
++    return false;
++  }
+   private void acceptCall(final CallRecordDatabase.CallRecord callRecord) {
+     logger.debug("acceptCall: " + callRecord.getUuid());
+     NotificationTrampoline.cancelDeferredDeprioritize(callRecord.getUuid());
++    IncomingCallRinger.stopAll();
+ 
+     // verify that mic permissions have been granted and if not, throw a error
+     if (ActivityCompat.checkSelfPermission(VoiceService.this,
+@@ -252,7 +286,6 @@ public class VoiceService extends Service {
+ 
+       // stop ringer sound
+       VoiceApplicationProxy.getMediaPlayerManager().stop();
+-      VoiceApplicationProxy.getAudioSwitchManager().getAudioSwitch().deactivate();
+ 
+       // report an error to JS layer
+       sendPermissionsError();
+@@ -271,6 +304,9 @@ public class VoiceService extends Service {
+     // stop ringer sound
+     VoiceApplicationProxy.getMediaPlayerManager().stop();
+ 
++    // route the call audio
++    VoiceApplicationProxy.getAudioSwitchManager().getAudioSwitch().activate();
++
+     // accept call
+     final AcceptOptions.Builder acceptOptionsBuilder = new AcceptOptions.Builder()
+       .enableDscp(true)
+@@ -314,8 +350,8 @@ public class VoiceService extends Service {
+     removeNotification(callRecord.getNotificationId());
+ 
+     // stop ringer sound
++    IncomingCallRinger.stop(callRecord.getUuid());
+     VoiceApplicationProxy.getMediaPlayerManager().stop();
+-    VoiceApplicationProxy.getAudioSwitchManager().getAudioSwitch().deactivate();
+ 
+     // reject call
+     callRecord.getCallInvite().reject(VoiceService.this);
+@@ -342,8 +378,8 @@ public class VoiceService extends Service {
+     removeNotification(callRecord.getNotificationId());
+ 
+     // stop ringer sound
++    IncomingCallRinger.stop(callRecord.getUuid());
+     VoiceApplicationProxy.getMediaPlayerManager().stop();
+-    VoiceApplicationProxy.getAudioSwitchManager().getAudioSwitch().deactivate();
+ 
+     // notify JS layer
+     sendJSEvent(
+@@ -397,6 +433,7 @@ public class VoiceService extends Service {
+     logger.debug("cancelNotification");
+     // only take down notification & stop any active sounds if one is active
+     if (null != callRecord) {
++      IncomingCallRinger.stop(callRecord.getUuid());
+       VoiceApplicationProxy.getMediaPlayerManager().stop();
+       removeForegroundNotification();
+     }
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/drawable/cc_call_button_accept.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/drawable/cc_call_button_accept.xml
+new file mode 100644
+index 0000000..9774d92
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/drawable/cc_call_button_accept.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++  <item>
++    <shape android:shape="rectangle">
++      <solid android:color="@color/cc_call_accept" />
++      <corners android:radius="12dp" />
++    </shape>
++  </item>
++</selector>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/drawable/cc_call_button_end.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/drawable/cc_call_button_end.xml
+new file mode 100644
+index 0000000..377a025
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/drawable/cc_call_button_end.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++  <item>
++    <shape android:shape="rectangle">
++      <solid android:color="@color/cc_call_end" />
++      <corners android:radius="12dp" />
++    </shape>
++  </item>
++</selector>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/drawable/cc_call_button_neutral.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/drawable/cc_call_button_neutral.xml
+new file mode 100644
+index 0000000..3cff93d
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/drawable/cc_call_button_neutral.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++  <item android:state_selected="true">
++    <shape android:shape="rectangle">
++      <solid android:color="@color/cc_call_neutral_selected" />
++      <corners android:radius="12dp" />
++    </shape>
++  </item>
++  <item>
++    <shape android:shape="rectangle">
++      <solid android:color="@color/cc_call_neutral" />
++      <corners android:radius="12dp" />
++    </shape>
++  </item>
++</selector>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/layout/cc_call_screen.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/layout/cc_call_screen.xml
+new file mode 100644
+index 0000000..2f4b891
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/layout/cc_call_screen.xml
+@@ -0,0 +1,94 @@
++<?xml version="1.0" encoding="utf-8"?>
++<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
++  android:layout_width="match_parent"
++  android:layout_height="match_parent"
++  android:fillViewport="true"
++  android:fitsSystemWindows="true">
++
++  <LinearLayout
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:orientation="vertical"
++    android:padding="24dp">
++
++    <TextView
++      android:id="@+id/cc_call_status"
++      android:layout_width="match_parent"
++      android:layout_height="wrap_content"
++      android:layout_marginTop="48dp"
++      android:accessibilityLiveRegion="polite"
++      android:gravity="center"
++      android:textColor="@color/cc_call_text_muted"
++      android:textSize="16sp" />
++
++    <TextView
++      android:id="@+id/cc_call_label"
++      android:layout_width="match_parent"
++      android:layout_height="wrap_content"
++      android:layout_marginTop="12dp"
++      android:gravity="center"
++      android:textColor="@color/cc_call_text"
++      android:textSize="26sp" />
++
++    <Space
++      android:layout_width="match_parent"
++      android:layout_height="0dp"
++      android:layout_weight="1" />
++
++  <Button
++    android:id="@+id/cc_call_mute"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:layout_marginTop="12dp"
++    android:background="@drawable/cc_call_button_neutral"
++    android:minHeight="56dp"
++    android:text="@string/cc_call_mute"
++    android:textAllCaps="false"
++    android:textColor="@color/cc_call_text"
++    android:textSize="18sp" />
++  <Button
++    android:id="@+id/cc_call_answer"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:layout_marginTop="12dp"
++    android:background="@drawable/cc_call_button_accept"
++    android:minHeight="56dp"
++    android:text="@string/cc_call_answer"
++    android:textAllCaps="false"
++    android:textColor="@color/cc_call_on_action"
++    android:textSize="18sp" />
++  <Button
++    android:id="@+id/cc_call_decline"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:layout_marginTop="12dp"
++    android:background="@drawable/cc_call_button_end"
++    android:minHeight="56dp"
++    android:text="@string/cc_call_decline"
++    android:textAllCaps="false"
++    android:textColor="@color/cc_call_on_action"
++    android:textSize="18sp" />
++  <Button
++    android:id="@+id/cc_call_hang_up"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:layout_marginTop="12dp"
++    android:background="@drawable/cc_call_button_end"
++    android:minHeight="56dp"
++    android:text="@string/cc_call_hang_up"
++    android:textAllCaps="false"
++    android:textColor="@color/cc_call_on_action"
++    android:textSize="18sp" />
++  <Button
++    android:id="@+id/cc_call_open_app"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:layout_marginTop="12dp"
++    android:background="@drawable/cc_call_button_neutral"
++    android:minHeight="56dp"
++    android:text="@string/cc_call_open_app"
++    android:textAllCaps="false"
++    android:textColor="@color/cc_call_text"
++    android:textSize="18sp" />
++  </LinearLayout>
++</ScrollView>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-de/cc_call_strings.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-de/cc_call_strings.xml
+new file mode 100644
+index 0000000..4804460
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-de/cc_call_strings.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++  <string name="cc_call_incoming">Eingehender Anruf</string>
++  <string name="cc_call_connecting">Verbindung wird hergestellt…</string>
++  <string name="cc_call_connected">Im Gespräch</string>
++  <string name="cc_call_reconnecting">Verbindung wird wiederhergestellt…</string>
++  <string name="cc_call_answer">Annehmen</string>
++  <string name="cc_call_decline">Ablehnen</string>
++  <string name="cc_call_mute">Stumm</string>
++  <string name="cc_call_unmute">Stummschaltung aufheben</string>
++  <string name="cc_call_hang_up">Auflegen</string>
++  <string name="cc_call_open_app">App öffnen</string>
++  <string name="cc_call_unknown_caller">Unbekannter Anrufer</string>
++</resources>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-night/cc_call_bools.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-night/cc_call_bools.xml
+new file mode 100644
+index 0000000..4f06a0b
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-night/cc_call_bools.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++  <bool name="cc_call_light_bars">false</bool>
++</resources>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-night/cc_call_colors.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-night/cc_call_colors.xml
+new file mode 100644
+index 0000000..174a0ac
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-night/cc_call_colors.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++  <color name="cc_call_surface">#0E1217</color>
++  <color name="cc_call_text">#E1E5EA</color>
++  <color name="cc_call_text_muted">#95999D</color>
++  <color name="cc_call_accept">#88D1A2</color>
++  <color name="cc_call_end">#EF6661</color>
++  <color name="cc_call_neutral">#25292F</color>
++  <color name="cc_call_neutral_selected">#132E50</color>
++  <color name="cc_call_on_action">#0E1217</color>
++</resources>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-pl/cc_call_strings.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-pl/cc_call_strings.xml
+new file mode 100644
+index 0000000..00eded2
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-pl/cc_call_strings.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++  <string name="cc_call_incoming">Połączenie przychodzące</string>
++  <string name="cc_call_connecting">Łączenie…</string>
++  <string name="cc_call_connected">Trwa rozmowa</string>
++  <string name="cc_call_reconnecting">Ponowne łączenie…</string>
++  <string name="cc_call_answer">Odbierz</string>
++  <string name="cc_call_decline">Odrzuć</string>
++  <string name="cc_call_mute">Wycisz</string>
++  <string name="cc_call_unmute">Włącz mikrofon</string>
++  <string name="cc_call_hang_up">Rozłącz</string>
++  <string name="cc_call_open_app">Otwórz aplikację</string>
++  <string name="cc_call_unknown_caller">Nieznany rozmówca</string>
++</resources>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-uk/cc_call_strings.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-uk/cc_call_strings.xml
+new file mode 100644
+index 0000000..0391189
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values-uk/cc_call_strings.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++  <string name="cc_call_incoming">Вхідний дзвінок</string>
++  <string name="cc_call_connecting">З’єднання…</string>
++  <string name="cc_call_connected">Триває розмова</string>
++  <string name="cc_call_reconnecting">Повторне з’єднання…</string>
++  <string name="cc_call_answer">Відповісти</string>
++  <string name="cc_call_decline">Відхилити</string>
++  <string name="cc_call_mute">Вимкнути мікрофон</string>
++  <string name="cc_call_unmute">Увімкнути мікрофон</string>
++  <string name="cc_call_hang_up">Завершити</string>
++  <string name="cc_call_open_app">Відкрити застосунок</string>
++  <string name="cc_call_unknown_caller">Невідомий абонент</string>
++</resources>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_bools.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_bools.xml
+new file mode 100644
+index 0000000..99b1c99
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_bools.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++  <bool name="cc_call_light_bars">true</bool>
++</resources>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_colors.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_colors.xml
+new file mode 100644
+index 0000000..77ba742
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_colors.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++  <color name="cc_call_surface">#FAF8F5</color>
++  <color name="cc_call_text">#1B2025</color>
++  <color name="cc_call_text_muted">#61676D</color>
++  <color name="cc_call_accept">#005F2E</color>
++  <color name="cc_call_end">#C53637</color>
++  <color name="cc_call_neutral">#EEECE9</color>
++  <color name="cc_call_neutral_selected">#E0ECFC</color>
++  <color name="cc_call_on_action">#FFFFFF</color>
++</resources>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_strings.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_strings.xml
+new file mode 100644
+index 0000000..8f303c7
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_strings.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++  <string name="cc_call_incoming">Incoming call</string>
++  <string name="cc_call_connecting">Connecting…</string>
++  <string name="cc_call_connected">In call</string>
++  <string name="cc_call_reconnecting">Reconnecting…</string>
++  <string name="cc_call_answer">Answer</string>
++  <string name="cc_call_decline">Decline</string>
++  <string name="cc_call_mute">Mute</string>
++  <string name="cc_call_unmute">Unmute</string>
++  <string name="cc_call_hang_up">Hang up</string>
++  <string name="cc_call_open_app">Open app</string>
++  <string name="cc_call_unknown_caller">Unknown caller</string>
++</resources>
+diff --git a/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_styles.xml b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_styles.xml
+new file mode 100644
+index 0000000..238823e
+--- /dev/null
++++ b/node_modules/@twilio/voice-react-native-sdk/android/src/main/res/values/cc_call_styles.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources xmlns:tools="http://schemas.android.com/tools">
++  <style name="CcCallScreen" parent="@android:style/Theme.DeviceDefault.NoActionBar">
++    <item name="android:windowBackground">@color/cc_call_surface</item>
++    <item name="android:statusBarColor">@color/cc_call_surface</item>
++    <item name="android:navigationBarColor">@color/cc_call_surface</item>
++    <item name="android:windowLightStatusBar">@bool/cc_call_light_bars</item>
++    <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/cc_call_light_bars</item>
++  </style>
++</resources>

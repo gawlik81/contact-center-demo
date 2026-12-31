@@ -8,7 +8,7 @@ Plan: `EPIC-36-PLAN.md` (§6, §19), zadania: `TASKS-MOBILE.md`. Własny `packag
 | Expo / React Native / React       | 58.1.5 / 0.88.2 / 19.3.0                        | decyzja właściciela 2026-12-24; SDK Twilio 1.9.0 ma zweryfikowany build z Expo 52–58 (README paczki); Expo 59 / RN 0.89 psuje build SDK Twilio na Androidzie                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | compileSdk / targetSdk / minSdk   | 37 / 36 / 24                                    | compileSdk domyślny dla RN 0.88; targetSdk 36 jak w spike'u (zmiany Androida 17 dotyczą dopiero 37); minSdk 24 wymaga SDK Twilio                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `@react-native-community/netinfo` | 12.0.1 (`npx expo install`, wersja dla Expo 58) | MOB-007: powrót sieci = połączenie na żywo i odczyt statusu od razu; bez sieci aplikacja czeka spokojnie zamiast ponawiać. **Moduł natywny: zmiana wymaga nowego buildu APK** (sam bundle JS nie wystarczy). Używany tylko stan sieci z systemu (`isConnected`): bez sond osiągalności do zewnętrznego adresu (`reachabilityShouldRun: false`) i bez SSID Wi‑Fi. Manifest paczki dodaje `ACCESS_NETWORK_STATE` (zostaje) i `ACCESS_WIFI_STATE`. To drugie usuwa `blockedPermissions` w `app.config.ts`: aplikacja nie czyta szczegółów Wi‑Fi, a biblioteka sprawdza uprawnienie przed każdym użyciem |
-| `@twilio/voice-react-native-sdk`  | 1.9.0 (dokładnie, bez `^`; ADR-16)              | MOB-010: rejestracja Voice, przychodzące zaproszenia. Pierwszy build z Expo 58 / RN 0.88.2 przeszedł 2026-12-26 (compileSdk 37, New Architecture, bez `pickFirst` dla `libc++_shared.so`). **Moduł natywny: zmiana wymaga nowego buildu APK.** Config plugin paczki z `launcherPermissionPrompt: false` (uprawnienia prosi aplikacja) i domyślnym `launcherWindowFlags` (zawężenie ekranu blokady: MOB-024). Podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na Expo 58, na S24 i Redmi, przeniesiono do MOB-011 (wymaga ring-first, BE-355…358)                       |
+| `@twilio/voice-react-native-sdk`  | 1.9.0 (dokładnie, bez `^`; ADR-16)              | MOB-010: rejestracja Voice, przychodzące zaproszenia. Pierwszy build z Expo 58 / RN 0.88.2 przeszedł 2026-12-26 (compileSdk 37, New Architecture, bez `pickFirst` dla `libc++_shared.so`). **Moduł natywny: zmiana wymaga nowego buildu APK.** Config plugin paczki z `launcherPermissionPrompt: false` (uprawnienia prosi aplikacja) i `launcherWindowFlags: false` (ekran blokady: MOB-024). Podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na Expo 58, na S24 i Redmi, przeniesiono do MOB-011 (wymaga ring-first, BE-355…358)                                     |
 
 **Wybór daty i godziny:** `@react-native-community/datetimepicker` 9.2.1 (`npx expo install`, wersja dla Expo 58),
 MOB-009: termin oddzwonienia w natywnych oknach daty i godziny Androida (decyzja właściciela 2026-12-25), tylko API
@@ -133,7 +133,7 @@ zakończył się błędem lub został anulowany. Ustawienie zmienia właściciel
 
 | Job                             | Co robi                                                                                                                                                                                                                                                           |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Mobile (lint, types, tests)`   | `npm ci`, ESLint, `tsc --noEmit`, Prettier `--check`, Jest, `npx expo-doctor@1.21.9` (przypięty, podbijać razem z SDK; sieć), `npm audit` tylko jako raport (ostrzeżenie, nigdy błąd)                                                                             |
+| `Mobile (lint, types, tests)`   | `npm ci`, ESLint, `tsc --noEmit`, Prettier `--check`, Jest, `npm run test:native` (łatka SDK, MOB-021), `npx expo-doctor@1.21.9` (przypięty, podbijać razem z SDK; sieć), `npm audit` tylko jako raport (ostrzeżenie, nigdy błąd)                                 |
 | `Mobile (Android debug APK)`    | `scripts/build-apk.sh Debug` z `CC_ANDROID_ARCHS=arm64-v8a,x86_64`, JDK 17 (Temurin), cache Gradle z wynikami zadań i ccache dla C++ (zapis tylko z pushy do `develop`/`main`), moduły budowane równolegle, kontrola ABI, artefakt `mobile-dev-debug-apk` (7 dni) |
 | `Mobile (emulator start check)` | pobiera APK, emulator x86_64 (API 35, `google_apis`, KVM), `scripts/ci-emulator-smoke.sh`; artefakt `mobile-emulator-start-check` (logcat, zrzut ekranu, `window.xml`, 7 dni)                                                                                     |
 | `Mobile (gate)`                 | zbiera wyniki powyższych (`if: always()`); jedyny check mobilny do branch protection                                                                                                                                                                              |
@@ -339,9 +339,70 @@ CC_GOOGLE_SERVICES_FILE=/tmp/google-services.json CC_API_BASE_URL=http://localho
   niedokończone logowanie) `NoSessionInviteGuard` odrzuca każde przychodzące zaproszenie, także czekające od zimnego
   startu. Główną ochroną jest serwer: dzwoni tylko do aktywnego urządzenia żywej sesji (ADR-18).
 - Ograniczenia: przy zimnym starcie z push telefon dzwoni natywnie, zanim JS odrzuci zaproszenie (MOB-021);
-  sprawdzanie zgody na pełnoekranowe powiadomienia (Android 14+) to MOB-023; `launcherWindowFlags` SDK zostaje
-  domyślne do MOB-024. Testy ręczne (S24/Redmi): podzbiór MOB-026, SIP 480 po wylogowaniu, odrzucony refresh, tryb
+  sprawdzanie zgody na pełnoekranowe powiadomienia (Android 14+) to MOB-023. Testy ręczne (S24/Redmi): podzbiór MOB-026, SIP 480 po wylogowaniu, odrzucony refresh, tryb
   samolotowy przy wylogowaniu, wyłączona flaga w demo, TTL 30 dni, zmiana klucza JWT.
+
+## Dzwonek połączeń przychodzących: łatka SDK Twilio (MOB-021, ADR-24)
+
+SDK 1.9.0 na Androidzie nie ma użytecznego dzwonka (dźwięk w słuchawce, jeden sygnał, bez wibracji), więc aplikacja
+nakłada na nie łatkę: `patches/@twilio+voice-react-native-sdk+1.9.0.patch` (`patch-package`, `postinstall`). Kod
+natywny, bo po wybudzeniu z pusha JavaScript jeszcze nie działa. **Bez łatki aplikacja się buduje, ale nie dzwoni.**
+
+| Plik SDK (`android/src/main/…`)              | Zmiana                                                                                                                |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `RingerController.java` (nowy)               | zasady: kiedy dzwonić, co zatrzymuje, bezpiecznik 120 s; bez typów Androida (testy na JVM)                            |
+| `IncomingCallRinger.java` (nowy)             | dzwonek systemowy (`MediaPlayer`, strumień dzwonka, pętla), wibracja, przyciski, audio focus                          |
+| `VoiceService.java`                          | dzwonek zamiast `SoundPool`; `AudioSwitch.activate()` przy akceptacji, nie przy zaproszeniu; zatrzymania; `onDestroy` |
+| `CallListenerProxy.java`                     | zatrzymanie przy `onConnected` / `onConnectFailure` / `onDisconnected`                                                |
+| `NotificationUtility.java`, `Constants.java` | usunięcie powiadomienia przez użytkownika (swipe) wycisza dzwonek                                                     |
+| `AndroidManifest.xml`                        | uprawnienie `VIBRATE`                                                                                                 |
+
+Zachowanie: w trakcie rozmowy drugie zaproszenie daje tylko krótki ton (albo jedną wibrację); bez powiadomień
+(odmowa, zablokowany kanał) telefon nie dzwoni; dzwonek „Brak” = sama wibracja; tryb normalny = dźwięk i wibracja, wibracje = tylko wibracja, cichy = nic; „Nie przeszkadzać” nie jest
+omijane; zaproszenie `intent=outbound` nie dzwoni; przycisk głośności lub zasilania wycisza (zaproszenie zostaje);
+odmowa audio focus (Android 15+, HyperOS w tle) nie jest błędem, inne dźwięki mogą wtedy nie być wyciszone.
+
+**Testy:** `npm run test:native` (JDK z `javac`; zasady z `RingerController`), `__tests__/config/sdk-patch.test.ts`
+(wersja, `postinstall`, łatka nałożona). Dźwięk, wibracje i przyciski sprawdza się tylko ręcznie na telefonach.
+
+**Aktualizacja SDK** (wersja przypięta dokładnie; po każdej aktualizacji obowiązkowy test dzwonka, R36-16):
+
+1. Zmień wersję w `package.json` i uruchom `npm install --ignore-scripts` (stara łatka się nie nałoży).
+2. `npx patch-package --partial` nakłada to, co pasuje, a resztę zapisuje w `patch-package-errors.log` (nie commituj
+   go). Przenieś brakujące fragmenty ręcznie, według tabeli wyżej i nowych źródeł SDK (ścieżki dzwonka i zatrzymań
+   mogły się zmienić: szukaj `MediaPlayerManager` i `getAudioSwitch()`).
+3. Przed buildem Gradle: `npx patch-package @twilio/voice-react-native-sdk --include android/src`, usuń starą łatkę.
+4. `npm ci`, `npm run test:native`, `npm test`, build APK.
+5. Na telefonach z bramki (Samsung i Xiaomi): tło, zablokowany ekran, ubity proces, trzy tryby dzwonka, przyciski.
+
+`postinstall` ma `--error-on-fail --error-on-warn`: `npm ci` (lokalnie i w CI) kończy się błędem, gdy łatka się nie
+nakłada albo powstała dla innej wersji. Problem warto zgłosić do Twilio (brak opcji własnego dzwonka).
+
+## Ekran blokady: tylko ekran rozmowy (MOB-024, R36-06)
+
+`MainActivity` (cała aplikacja React Native) **nigdy** nie pokazuje się nad blokadą: `launcherWindowFlags: false`.
+Nie ma więc czego ukrywać w JS: linki, „Wstecz”, lista ostatnich i przywrócony ekran (np. karta klienta) czekają na
+odblokowanie po stronie systemu. Nad blokadą pokazuje się tylko natywny `CallScreenActivity` z łatki SDK (ta sama
+łatka co dzwonek; działa bez uruchomionego JS):
+
+| Plik SDK (`android/src/main/…`)        | Zmiana                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `CallScreenActivity.java` (nowy)       | ekran rozmowy: odbierz / odrzuć, wycisz / rozłącz, „Otwórz aplikację” (wymaga odblokowania) |
+| `CallScreenRules.java` (nowy)          | które połączenie pokazać i jaki tekst wolno pokazać; bez typów Androida (testy na JVM)      |
+| `NotificationUtility.java`             | pełny ekran, dotknięcie i „Odbierz” powiadomienia otwierają `CallScreenActivity`            |
+| `AndroidManifest.xml`, `res/cc_call_*` | deklaracja aktywności (`showWhenLocked`), układ, kolory, teksty (en, pl, de, uk)            |
+
+- Jedyne dane o połączeniu to etykieta z backendu (`label`: kolejka i zamaskowany numer). Gdy nie ma zamaskowanej
+  postaci, ekran nie pokazuje nic poza stanem rozmowy. Numeru dzwoniącego (`from`) nie pokazuje.
+- Powiadomienie (przychodzące i w trakcie) nazywa połączenie tą samą etykietą albo „Nieznany rozmówca”, nigdy
+  numerem dzwoniącego; dotknięcie nie usuwa powiadomienia o dzwoniącym połączeniu.
+- W rozmowie przez słuchawkę czujnik zbliżeniowy wygasza ekran (policzek nie naciśnie „Rozłącz”).
+- Ekran jest włączony tylko, gdy trwa dzwonienie lub rozmowa; po ostatnim połączeniu ekran rozmowy się zamyka.
+- Teksty idą za językiem telefonu, nie za językiem wybranym w aplikacji.
+- **Do MOB-011:** przy zimnym starcie z pełnego ekranu JS nie startuje, więc `NoSessionInviteGuard` działa dopiero po
+  otwarciu aplikacji (serwer i tak dzwoni tylko do urządzenia żywej sesji, ADR-18); wygląd wg `impeccable`;
+  `notificationTapped` nie jest już emitowane. **Do MOB-012:** hold, trasa audio, wyciszenie z
+  tego ekranu nie wysyła zdarzenia do JS.
 
 ## Znane ryzyka zależności (`npm audit`, 2026-12-24, Expo 58)
 

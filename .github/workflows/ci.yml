@@ -204,6 +204,12 @@ jobs:
       - name: Test
         run: npm test -- --ci
 
+      # The plain Java rules of the SDK patch (mobile/patches, MOB-021) on the runner's JDK. That the
+      # patch still applies to the pinned SDK is checked by `npm ci` above (postinstall), and that
+      # it compiles by the APK build of "Mobile (Android APK)".
+      - name: Test the SDK patch
+        run: npm run test:native
+
       # expo-doctor is not a dependency (package.json is left alone): pinned here so a new release
       # cannot fail unrelated PRs; bump with the Expo SDK. It checks against the SDK (network).
       - name: Expo doctor

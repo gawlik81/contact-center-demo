@@ -89,9 +89,9 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
           // The app asks for the microphone, notifications and Bluetooth itself, when the agent
           // chooses to take calls on the phone, with its own explanation (MOB-010).
           launcherPermissionPrompt: false,
-          // The SDK default: the app shows over the lock screen so a call can be answered there.
-          // MOB-024 narrows what is visible over the lock screen to the call screen.
-          launcherWindowFlags: true,
+          // Off (MOB-024): the app's own activity must never show above the lock screen. Only the
+          // native call screen of the SDK patch does.
+          launcherWindowFlags: false,
         },
       ],
       './plugins/withGoogleServicesFile.js',

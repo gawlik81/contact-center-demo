@@ -153,7 +153,10 @@ public class CallEvent {
         CALL_CONSULT_ANSWERED,
 
         /** Attended transfer zakończony przez bridge – druga noga stała się pełnym kontaktem Agent2. */
-        CALL_BRIDGE_COMPLETE;
+        CALL_BRIDGE_COMPLETE,
+
+        /** Potwierdzenie dla inicjatora konsultacji, że rozmowa została przekazana (BE-466). */
+        CALL_CONSULT_TRANSFERRED;
 
         /**
          * Zwraca segment routing key dla tego eventu.

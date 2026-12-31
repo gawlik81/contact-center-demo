@@ -414,6 +414,7 @@
       "transferring": "Transferring to",
       "connecting": "Connecting...",
       "hangingUp": "Hanging up…",
+      "bridgeConfirmed": "Transfer confirmed. The customer is with the other party, so the call was closed on your side.",
       "bridgeUnconfirmedHint": "The transfer was not confirmed. Select “Complete” to try again, or “Cancel” to end the consultation.",
       "callEnded": "Call ended",
       "callDurationLabel": "Duration:",
@@ -479,6 +480,7 @@
           "unmuteUnconfirmed": "Unmute was not confirmed. Check that the customer can hear you.",
           "bridge": "Not transferred. The consultation is still open. Try again or cancel the transfer.",
           "bridgeUnconfirmed": "The transfer was not confirmed. Check that the customer is on the line before you transfer again or cancel.",
+          "bridgeRetryNeeded": "Not disconnected, because the customer may already have been transferred. Select “Complete” to check.",
           "bridgeHandedOver": "The transfer probably went through, so the call was closed on your side. If in doubt, confirm with the person you transferred to.",
           "consultCancel": "The consultation was not ended. The other party may still be on the line. Try cancelling again.",
           "consultLeft": "The consultation was not ended. The other party may still be on the line."

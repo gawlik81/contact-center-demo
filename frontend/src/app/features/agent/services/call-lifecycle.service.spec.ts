@@ -585,6 +585,88 @@ describe('CallLifecycleService', () => {
       });
     });
 
+    describe('CALL_CONSULT_TRANSFERRED (BE-466)', () => {
+      const transferred = () => {
+        events$.next({
+          eventType: 'CALL_CONSULT_TRANSFERRED',
+          payload: { contactId: 'c-1', callId: 'CA-1', secondLegCallId: 'CA-leg' },
+        } as WsEvent);
+        TestBed.tick();
+      };
+      const bridging = async () => {
+        await setup('/agent/desktop');
+        ring();
+        service.answerRingingCall();
+        TestBed.tick();
+        softphone.initiateAttendedTransfer('+48XXXXXXXXX');
+        TestBed.inject(HttpTestingController)
+          .expectOne((r) => r.url.endsWith('/transfer'))
+          .flush({ secondLegCallId: 'CA-leg' });
+        softphone.completeAttendedTransfer();
+        return TestBed.inject(HttpTestingController).expectOne((r) => r.url.includes('/bridge/'));
+      };
+      const acwChanges = () =>
+        statusService.changeStatus.mock.calls.filter(([s]) => s === 'AFTER_CONTACT');
+
+      it('enters ACW exactly once when the event overtakes the response', async () => {
+        const bridge = await bridging();
+        transferred();
+        bridge.flush(null);
+        transferred();
+
+        expect(store.tabs()[0].status).toBe('WRAPPING');
+        expect(acwChanges()).toHaveLength(1);
+        expect(notifications.info).not.toHaveBeenCalled();
+        softphone.ngOnDestroy();
+      });
+
+      it('tells the agent when the event resolves a lost response', async () => {
+        const bridge = await bridging();
+        bridge.error(new ProgressEvent('error'));
+        transferred();
+
+        expect(store.tabs()[0].status).toBe('WRAPPING');
+        expect(acwChanges()).toHaveLength(1);
+        expect(notifications.info.mock.calls).toEqual([['agent.softphone.bridgeConfirmed']]);
+        softphone.ngOnDestroy();
+      });
+    });
+
+    describe('CALL_BRIDGE_COMPLETE delivered twice (BE-466)', () => {
+      const complete = () => {
+        events$.next({
+          eventType: 'CALL_BRIDGE_COMPLETE',
+          payload: { secondLegCallId: 'CA-leg', newContactId: 'c-new', queueName: 'Sprzedaz' },
+        } as WsEvent);
+        TestBed.tick();
+      };
+      const consulted = async () => {
+        await setup('/agent/desktop');
+        ring('CA-leg');
+        complete();
+      };
+
+      it('moves the consultation to the new contact once', async () => {
+        await consulted();
+        complete();
+
+        expect(softphone.session()?.contactId).toBe('c-new');
+        expect(store.tabs().map((t) => t.contactId)).toEqual(['c-new']);
+      });
+
+      it('leaves a newer call and consultation tab alone', async () => {
+        await consulted();
+        store.tabs.set([]);
+        softphone.session.set(null);
+        ring('CA-other');
+        store.tabs.update((tabs) => tabs.map((t) => ({ ...t, originalContactId: 'c-9' })));
+        complete();
+
+        expect(softphone.session()?.contactId).toBe('CA-other');
+        expect(store.tabs().map((t) => t.contactId)).toEqual(['CA-other']);
+      });
+    });
+
     it('a CALL_HANGUP for a ringing call closes its tab', async () => {
       await setup('/agent/customers');
       ring();

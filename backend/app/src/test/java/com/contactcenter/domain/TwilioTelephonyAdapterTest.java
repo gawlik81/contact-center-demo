@@ -1,5 +1,6 @@
 package com.contactcenter.domain;
 
+import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.mobiledevice.AgentVoiceAddress;
 import com.contactcenter.domain.mobiledevice.VoiceEndpoint;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegEndMode;
@@ -1132,6 +1133,397 @@ class TwilioTelephonyAdapterTest {
                 assertThatNoException().isThrownBy(
                         () -> adapter.bridgeCalls(CALL_SID, CALL_SID_2, NEW_CONTACT_ID));
             }
+        }
+    }
+
+    // =========================================================================
+    // bridgeCalls - failure at every step (BE-466)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("bridgeCalls() - bledy Twilio i ponowienia (BE-466)")
+    class BridgeFailures {
+
+        private static final String SECOND = "CAconsult234567890abcdef1234567890";
+        private static final UUID NEW_CONTACT = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        private static final String NEW_CONF = "contact-" + NEW_CONTACT;
+        private static final String OLD_CONF = "contact-" + CONTACT_ID;
+
+        private final Map<String, CallUpdater> updaters = new HashMap<>();
+        private final java.util.List<String> redirects = new java.util.ArrayList<>();
+        private final java.util.Set<String> participants = new java.util.HashSet<>();
+        private final Map<String, String> attemptMarkers = new HashMap<>();
+        private Call.Status customerStatus = Call.Status.IN_PROGRESS;
+        private MockedStatic<Call> call;
+        private MockedStatic<Conference> conference;
+        private MockedStatic<Participant> participant;
+
+        @BeforeEach
+        @SuppressWarnings("unchecked")
+        void prepare() {
+            StringRedisTemplate redis = (StringRedisTemplate)
+                    org.springframework.test.util.ReflectionTestUtils.getField(adapter, "stringRedisTemplate");
+            when(redis.hasKey(anyString())).thenAnswer(inv -> attemptMarkers.containsKey(inv.<String>getArgument(0)));
+            ValueOperations<String, String> ops = redis.opsForValue();
+            when(ops.get(anyString())).thenAnswer(inv -> attemptMarkers.get(inv.<String>getArgument(0)));
+            doAnswer(inv -> attemptMarkers.put(inv.getArgument(0), inv.getArgument(1)))
+                    .when(ops).set(org.mockito.ArgumentMatchers.startsWith("consult-bridge-attempt"),
+                            anyString(), any(Duration.class));
+            when(redis.delete(anyString())).thenAnswer(inv ->
+                    attemptMarkers.remove(inv.<String>getArgument(0)) != null);
+
+            Contact contact = Contact.builder().contactId(CONTACT_ID).tenantId(TENANT_ID).status("ACTIVE").build();
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+
+            putSessionIntoRedis(CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).agentId(AGENT_ID)
+                    .contactId(CONTACT_ID).from(FROM).to(TO).status(CallSession.CallStatus.ON_HOLD)
+                    .agentCallSid(AGENT_CALL_SID).customerCallSid(CALL_SID).build());
+            putSessionIntoRedis(CallSession.builder().callId(SECOND).tenantId(TENANT_ID).contactId(CONTACT_ID)
+                    .from(FROM).to(TO).status(CallSession.CallStatus.ACTIVE).direction("CONSULTATION")
+                    .conferenceName(OLD_CONF).customerCallSid(CALL_SID).build());
+
+            call = mockStatic(Call.class);
+            call.when(() -> Call.updater(anyString())).thenAnswer(inv -> updater(inv.getArgument(0)));
+            com.twilio.rest.api.v2010.account.CallFetcher fetcher =
+                    mock(com.twilio.rest.api.v2010.account.CallFetcher.class);
+            Call live = mock(Call.class);
+            when(live.getStatus()).thenAnswer(inv -> customerStatus);
+            when(fetcher.fetch(any(com.twilio.http.TwilioRestClient.class))).thenReturn(live);
+            call.when(() -> Call.fetcher(anyString())).thenReturn(fetcher);
+
+            // conference SID = friendly name; participants are "conference|callSid"
+            conference = mockStatic(Conference.class);
+            conference.when(Conference::reader).thenAnswer(inv -> {
+                ConferenceReader reader = mock(ConferenceReader.class);
+                Conference found = mock(Conference.class);
+                when(reader.setFriendlyName(anyString())).thenAnswer(n -> {
+                    when(found.getSid()).thenReturn(n.getArgument(0));
+                    return reader;
+                });
+                when(reader.setStatus(any())).thenReturn(reader);
+                when(reader.setPageSize(org.mockito.ArgumentMatchers.anyLong())).thenReturn(reader);
+                com.twilio.base.Page<Conference> page = mock(com.twilio.base.Page.class);
+                when(page.getRecords()).thenReturn(List.of(found));
+                when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class))).thenReturn(page);
+                return reader;
+            });
+            participant = mockStatic(Participant.class);
+            participant.when(() -> Participant.fetcher(anyString(), anyString())).thenAnswer(inv -> {
+                String key = inv.getArgument(0) + "|" + inv.getArgument(1);
+                var participantFetcher = mock(com.twilio.rest.api.v2010.account.conference.ParticipantFetcher.class);
+                when(participantFetcher.fetch(any(com.twilio.http.TwilioRestClient.class))).thenAnswer(x -> {
+                    if (participants.contains(key)) {
+                        return mock(Participant.class);
+                    }
+                    throw new ApiException("not found", 20404, "", 404, null);
+                });
+                return participantFetcher;
+            });
+        }
+
+        @org.junit.jupiter.api.AfterEach
+        void close() {
+            call.close();
+            conference.close();
+            participant.close();
+        }
+
+        private CallUpdater updater(String sid) {
+            return updaters.computeIfAbsent(sid, key -> {
+                CallUpdater updater = mock(CallUpdater.class);
+                when(updater.setTwiml(any(Twiml.class))).thenAnswer(inv -> {
+                    String twiml = inv.<Twiml>getArgument(0).toString();
+                    redirects.add(key + (twiml.contains(NEW_CONF) ? ">new" : ">old"));
+                    return updater;
+                });
+                when(updater.setStatus(any())).thenReturn(updater);
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenReturn(mock(Call.class));
+                return updater;
+            });
+        }
+
+        private void fails(String sid, RuntimeException... errors) {
+            CallUpdater target = updater(sid);
+            Call answered = mock(Call.class);
+            org.mockito.Mockito.doThrow(errors[0]).doReturn(answered)
+                    .when(target).update(any(com.twilio.http.TwilioRestClient.class));
+        }
+
+        private ApiException rejected() {
+            return new ApiException("rejected", 21220, "", 400, null);
+        }
+
+        private ApiException timeout() {
+            return new ApiException("Read timed out", new java.net.SocketTimeoutException("Read timed out"));
+        }
+
+        private void bridge() {
+            adapter.bridgeCalls(CALL_SID, SECOND, NEW_CONTACT);
+        }
+
+        private void assertNotTransferred(String restoredStatus) {
+            verify(contactService).releaseContactTransferMark(eq(CONTACT_ID), eq(TENANT_ID), eq(restoredStatus), any());
+            verify(contactService, never()).confirmContactTransfer(any(), any(), any());
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.ON_HOLD);
+            assertThat(adapter.getCallSession(SECOND).getDirection()).isEqualTo("CONSULTATION");
+            assertThat(adapter.getCallSession(SECOND).getContactId()).isEqualTo(CONTACT_ID);
+            verify(updater(AGENT_CALL_SID), never()).update(any(com.twilio.http.TwilioRestClient.class));
+            verify(eventPublisher, never()).publishTransferred(anyString(), any(), any(), any(), any(), any(), any());
+        }
+
+        private void assertHandedOver() {
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.TRANSFERRED);
+            assertThat(adapter.getCallSession(SECOND).getContactId()).isEqualTo(NEW_CONTACT);
+            assertThat(adapter.getCallSession(SECOND).getDirection()).isNull();
+            verify(contactService, never()).releaseContactTransferMark(any(), any(), any(), any());
+            verify(contactService).confirmContactTransfer(eq(CONTACT_ID), eq(TENANT_ID), any());
+            assertThat(attemptMarkers).isEmpty();
+        }
+
+        @Test
+        @DisplayName("sukces: Agent2, klient, potem noga Agent1")
+        void success() {
+            bridge();
+
+            assertThat(redirects).containsExactly(SECOND + ">new", CALL_SID + ">new");
+            assertHandedOver();
+        }
+
+        @Test
+        @DisplayName("nie udalo sie oznaczyc kontaktu: zadna noga nie rusza")
+        void markFails() {
+            org.mockito.Mockito.doThrow(new IllegalStateException("db"))
+                    .when(contactService).markContactTransferPending(any(), any(), any());
+
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.TelephonyException.class);
+
+            assertThat(redirects).isEmpty();
+        }
+
+        @Test
+        @DisplayName("redirect Agent2 odrzucony (4xx): klient nie rusza, kontakt przywrocony")
+        void agentRedirectRejected() {
+            fails(SECOND, rejected());
+
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.TelephonyException.class)
+                    .isNotInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+
+            assertThat(redirects).containsExactly(SECOND + ">new");
+            assertNotTransferred("ACTIVE");
+        }
+
+        @Test
+        @DisplayName("redirect Agent2 bez odpowiedzi: Agent2 wraca do konsultacji, klient nie rusza")
+        void agentRedirectTimesOut() {
+            fails(SECOND, timeout());
+
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+
+            assertThat(redirects).containsExactly(SECOND + ">new", SECOND + ">old");
+            assertNotTransferred("ACTIVE");
+        }
+
+        @Test
+        @DisplayName("redirect klienta odrzucony, klient na linii: Agent2 wraca, kontakt przywrocony")
+        void customerRedirectRejected() {
+            fails(CALL_SID, rejected());
+
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.TelephonyException.class);
+
+            assertThat(redirects).containsExactly(SECOND + ">new", CALL_SID + ">new", SECOND + ">old");
+            assertNotTransferred("ACTIVE");
+        }
+
+        @Test
+        @DisplayName("redirect klienta odrzucony, bo klient sie rozlaczyl: kontakt COMPLETED, nie ACTIVE")
+        void customerGone() {
+            fails(CALL_SID, rejected());
+            customerStatus = Call.Status.COMPLETED;
+
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.TelephonyException.class);
+
+            assertNotTransferred("COMPLETED");
+        }
+
+        @Test
+        @DisplayName("powrot Agent2 tez nieudany: blad oryginalny, kontakt i tak przywrocony")
+        void compensationFails() {
+            fails(CALL_SID, rejected());
+            CallUpdater agent2 = updater(SECOND);
+            Call answered = mock(Call.class);
+            org.mockito.Mockito.doReturn(answered).doThrow(timeout())
+                    .when(agent2).update(any(com.twilio.http.TwilioRestClient.class));
+
+            assertThatThrownBy(this::bridge).hasMessageContaining("klienta");
+
+            assertNotTransferred("ACTIVE");
+        }
+
+        @Test
+        @DisplayName("redirect klienta bez odpowiedzi, klient jest w nowej konferencji: sukces")
+        void customerTimeoutButApplied() {
+            fails(CALL_SID, timeout());
+            participants.add(NEW_CONF + "|" + CALL_SID);
+
+            bridge();
+
+            assertThat(redirects).containsExactly(SECOND + ">new", CALL_SID + ">new");
+            assertHandedOver();
+        }
+
+        @Test
+        @DisplayName("redirect klienta bez odpowiedzi, klient w starej konferencji: Agent2 wraca")
+        void customerTimeoutNotApplied() {
+            fails(CALL_SID, timeout());
+            participants.add(OLD_CONF + "|" + CALL_SID);
+
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+
+            assertThat(redirects).containsExactly(SECOND + ">new", CALL_SID + ">new", SECOND + ">old");
+            assertNotTransferred("ACTIVE");
+        }
+
+        @Test
+        @DisplayName("polozenie klienta nieznane: zadna noga nie jest ruszana, ponowienie bez dostepu tez nie")
+        void customerLocationUnknown() {
+            fails(CALL_SID, timeout());
+
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+            assertThat(redirects).containsExactly(SECOND + ">new", CALL_SID + ">new");
+            assertNotTransferred("ACTIVE");
+
+            redirects.clear();
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+            assertThat(redirects).isEmpty();
+        }
+
+        @Test
+        @DisplayName("ponowienie po nieznanym wyniku, klient juz w nowej konferencji: bez redirectu klienta")
+        void retryFindsCustomerMoved() {
+            fails(CALL_SID, timeout());
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+            redirects.clear();
+            participants.add(NEW_CONF + "|" + CALL_SID);
+            participants.add(NEW_CONF + "|" + SECOND);
+            org.mockito.Mockito.clearInvocations(contactService);
+
+            bridge();
+
+            assertThat(redirects).isEmpty();
+            assertHandedOver();
+        }
+
+        @Test
+        @DisplayName("ponowienie po odrzuconym redirectcie klienta: pelny bridge przechodzi")
+        void retryAfterFailure() {
+            fails(CALL_SID, rejected());
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.TelephonyException.class);
+            participants.add(OLD_CONF + "|" + CALL_SID);
+            org.mockito.Mockito.clearInvocations(contactService);
+
+            bridge();
+
+            assertHandedOver();
+        }
+
+        @Test
+        @DisplayName("anulowanie po nieznanym wyniku: nie rozlacza, dopoki klient moze byc w nowej konferencji")
+        void cancelAfterUnknownOutcomeIsRefused() {
+            fails(CALL_SID, timeout());
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+            participants.add(NEW_CONF + "|" + CALL_SID);
+            assertThatThrownBy(() -> adapter.requireCustomerNotHandedOver(SECOND))
+                    .isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+            // the initiator's main-call hangup would end the customer's leg, which sits in the new conference
+            assertThatThrownBy(() -> adapter.requireCustomerNotHandedOver(CALL_SID))
+                    .isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+        }
+
+        @Test
+        @DisplayName("rozlaczenie po nieznanym wyniku, klient jednak w starej konferencji: dozwolone")
+        void cancelAfterFailureWithCustomerStillThere() {
+            fails(CALL_SID, timeout());
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+            participants.add(OLD_CONF + "|" + CALL_SID);
+
+            assertThatNoException().isThrownBy(() -> adapter.requireCustomerNotHandedOver(SECOND));
+            assertThatNoException().isThrownBy(() -> adapter.requireCustomerNotHandedOver(CALL_SID));
+        }
+
+        @Test
+        @DisplayName("anulowana konsultacja przy kliencie w starej konferencji usuwa slady proby")
+        void cancelledConsultationClearsNotes() {
+            fails(CALL_SID, timeout());
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+            assertThat(attemptMarkers).hasSize(2);
+            participants.add(OLD_CONF + "|" + CALL_SID);
+
+            adapter.hangupCall(SECOND);
+
+            assertThat(attemptMarkers).isEmpty();
+        }
+
+        @Test
+        @DisplayName("rozlaczenie z UUID kontaktu (bez sip_call_id) tez jest chronione")
+        void guardResolvesContactUuid() {
+            fails(CALL_SID, timeout());
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+            StringRedisTemplate redis = (StringRedisTemplate)
+                    org.springframework.test.util.ReflectionTestUtils.getField(adapter, "stringRedisTemplate");
+            ValueOperations<String, String> ops = redis.opsForValue();
+            when(ops.get("contact-session-index:" + CONTACT_ID)).thenReturn(CALL_SID);
+
+            assertThatThrownBy(() -> adapter.requireCustomerNotHandedOver(CONTACT_ID.toString()))
+                    .isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+        }
+
+        private void customerSessionEnds() {
+            putSessionIntoRedis(adapter.getCallSession(CALL_SID).withStatus(CallSession.CallStatus.ENDED));
+        }
+
+        @Test
+        @DisplayName("klient rozlaczyl sie w trakcie, Twilio nie odpowiada o stanie: COMPLETED z sesji")
+        void customerGoneBySessionWhenTwilioCannotTell() {
+            CallUpdater customer = updater(CALL_SID);
+            org.mockito.Mockito.doAnswer(inv -> {
+                customerSessionEnds();
+                throw timeout();
+            }).when(customer).update(any(com.twilio.http.TwilioRestClient.class));
+            call.when(() -> Call.fetcher(anyString())).thenThrow(new IllegalStateException("unreachable"));
+
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+
+            verify(contactService).releaseContactTransferMark(eq(CONTACT_ID), eq(TENANT_ID), eq("COMPLETED"), any());
+        }
+
+        @Test
+        @DisplayName("nie udalo sie zapisac proby w Redis: pewny blad, klient nie ruszony")
+        void attemptNoteFails() {
+            StringRedisTemplate redis = (StringRedisTemplate)
+                    org.springframework.test.util.ReflectionTestUtils.getField(adapter, "stringRedisTemplate");
+            ValueOperations<String, String> ops = redis.opsForValue();
+            org.mockito.Mockito.doThrow(new IllegalStateException("redis")).when(ops).set(
+                    org.mockito.ArgumentMatchers.startsWith("consult-bridge-attempt"), anyString(), any(Duration.class));
+
+            assertThatThrownBy(this::bridge).isInstanceOf(TelephonyAdapter.TelephonyException.class)
+                    .isNotInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+
+            assertThat(redirects).containsExactly(SECOND + ">new", SECOND + ">old");
+            assertNotTransferred("ACTIVE");
+        }
+
+        @Test
+        @DisplayName("bledy po przekierowaniu klienta (noga Agent1, RabbitMQ, wtyczki) nie przerywaja przekazania")
+        void failuresAfterPointOfNoReturnAreSwallowed() {
+            fails(AGENT_CALL_SID, timeout());
+            org.mockito.Mockito.doThrow(new IllegalStateException("plugins"))
+                    .when(contactService).confirmContactTransfer(any(), any(), any());
+            org.mockito.Mockito.doThrow(new org.springframework.amqp.AmqpException("broker"))
+                    .when(eventPublisher).publishTransferred(anyString(), any(), any(), any(), any(), any(), any());
+
+            assertThatNoException().isThrownBy(this::bridge);
+
+            assertThat(adapter.getCallSession(SECOND).getContactId()).isEqualTo(NEW_CONTACT);
         }
     }
 

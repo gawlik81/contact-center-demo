@@ -224,4 +224,18 @@ class TelephonyEventPublisherImpl implements TelephonyEventPublisher {
                 .metadata(metadata)
                 .build());
     }
+
+    @Override
+    public void publishConsultTransferred(String callId, UUID tenantId, UUID initiatorAgentId,
+                                          UUID originalContactId, String secondLegCallId) {
+        publish(CallEvent.builder()
+                .eventType(CallEvent.EventType.CALL_CONSULT_TRANSFERRED)
+                .callId(callId)
+                .contactId(originalContactId)
+                .tenantId(tenantId)
+                .agentId(initiatorAgentId)
+                .timestamp(Instant.now())
+                .metadata(Map.of("secondLegCallId", secondLegCallId))
+                .build());
+    }
 }

@@ -163,6 +163,106 @@ class AgentCallControllerAccessMvcTest {
         verify(telephonyAdapter, never()).hangupCall(anyString());
     }
 
+    // --- BE-466: cancelling a consultation while it is being bridged --------------------------------
+
+    private CallSession consultationLeg() {
+        givenCall(ME, null, "ACTIVE");
+        CallSession leg = CallSession.builder().callId(SID).tenantId(TENANT).agentId(OTHER).contactId(CONTACT)
+                .direction("CONSULTATION").status(CallSession.CallStatus.ACTIVE).build();
+        when(telephonyAdapter.getSession(SID)).thenReturn(Optional.of(leg));
+        return leg;
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-466: hangup of a consultation leg that is being bridged -> 409, the leg is not touched")
+    void cancelDuringBridgeIsRefused() throws Exception {
+        consultationLeg();
+        org.mockito.Mockito.doThrow(new com.contactcenter.domain.exception.InvalidOperationException("in progress"))
+                .when(contactService).runUnlessBridging(org.mockito.ArgumentMatchers.eq(TENANT),
+                        org.mockito.ArgumentMatchers.eq(SID), org.mockito.ArgumentMatchers.any());
+
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isConflict());
+
+        verify(telephonyAdapter, never()).hangupCall(anyString());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-466: bridge finished between the check and the lock -> 403, Agent 2 is not cut off")
+    void cancelAfterBridgeIsForbidden() throws Exception {
+        CallSession leg = consultationLeg();
+        org.mockito.Mockito.doAnswer(inv -> {
+            when(telephonyAdapter.getSession(SID)).thenReturn(Optional.of(
+                    leg.withContactId(UUID.randomUUID()).withDirection(null)));
+            inv.<Runnable>getArgument(2).run();
+            return null;
+        }).when(contactService).runUnlessBridging(org.mockito.ArgumentMatchers.eq(TENANT),
+                org.mockito.ArgumentMatchers.eq(SID), org.mockito.ArgumentMatchers.any());
+
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isForbidden());
+
+        verify(telephonyAdapter, never()).hangupCall(anyString());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-466: cancelling a consultation with no bridge running hangs the leg up")
+    void cancelConsultationWorks() throws Exception {
+        consultationLeg();
+        org.mockito.Mockito.doAnswer(inv -> {
+            inv.<Runnable>getArgument(2).run();
+            return null;
+        }).when(contactService).runUnlessBridging(org.mockito.ArgumentMatchers.eq(TENANT),
+                org.mockito.ArgumentMatchers.eq(SID), org.mockito.ArgumentMatchers.any());
+
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isNoContent());
+
+        verify(telephonyAdapter).hangupCall(SID);
+    }
+
+    private void lockIsFree() {
+        org.mockito.Mockito.doAnswer(inv -> {
+            inv.<Runnable>getArgument(2).run();
+            return null;
+        }).when(contactService).runUnlessBridging(org.mockito.ArgumentMatchers.eq(TENANT),
+                org.mockito.ArgumentMatchers.eq(SID), org.mockito.ArgumentMatchers.any());
+    }
+
+    private void handoverOutcomeUnknown() {
+        org.mockito.Mockito.doThrow(new TelephonyAdapter.CallStateUnknownException(SID, "unknown", null))
+                .when(telephonyAdapter).requireCustomerNotHandedOver(SID);
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-466: unknown bridge outcome -> the initiator can end neither the main call nor the consultation")
+    void initiatorHangupIsGuardedWhileOutcomeUnknown() throws Exception {
+        givenCall(ME, null, "ACTIVE");
+        handoverOutcomeUnknown();
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isBadGateway());
+
+        consultationLeg();
+        lockIsFree();
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isBadGateway());
+
+        verify(telephonyAdapter, never()).hangupCall(anyString());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-466: the consulted agent ends their own leg normally, whatever the outcome")
+    void consultedAgentHangupIsNotGuarded() throws Exception {
+        CallSession leg = consultationLeg();
+        when(telephonyAdapter.getSession(SID)).thenReturn(Optional.of(leg.withAgentId(ME)));
+        lockIsFree();
+        handoverOutcomeUnknown();
+
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isNoContent());
+
+        verify(telephonyAdapter).hangupCall(SID);
+    }
+
     // --- BE-316: answer ----------------------------------------------------------------------------
 
     @Test

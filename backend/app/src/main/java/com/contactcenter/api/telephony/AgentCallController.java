@@ -306,6 +306,7 @@ public class AgentCallController {
             responses = {
                     @ApiResponse(responseCode = "204", description = "Call terminated"),
                     @ApiResponse(responseCode = "404", description = "Call session not found"),
+                    @ApiResponse(responseCode = "409", description = "Consultation leg is being bridged right now"),
                     @ApiResponse(responseCode = "502", description = "Twilio did not answer (code TELEPHONY_UNAVAILABLE): the call may still be live")
             }
     )
@@ -315,10 +316,29 @@ public class AgentCallController {
     ) {
         UUID agentId = TenantContext.getUserId();
         UUID tenantId = TenantContext.getTenantId();
-        String resolvedCallSid = callAccessGuard.authorize(callId, tenantId, agentId, currentUserIsAgent())
-                .resolvedCallSid();
+        CallAccessGuard.AuthorizedCall call =
+                callAccessGuard.authorize(callId, tenantId, agentId, currentUserIsAgent());
+        String resolvedCallSid = call.resolvedCallSid();
         log.info("[AgentCallController] HANGUP: callId={}, resolvedCallSid={}, agentId={}", callId, resolvedCallSid, agentId);
 
+        if (call.consultationLeg()) {
+            // BE-466: never cut a leg that is being bridged; a bridge finished meanwhile makes the initiator a 403
+            contactService.runUnlessBridging(tenantId, resolvedCallSid, () -> {
+                CallSession leg = callAccessGuard.authorize(callId, tenantId, agentId, currentUserIsAgent()).session();
+                // the consulted agent ending their own leg is a normal hangup
+                if (leg == null || !agentId.equals(leg.getAgentId())) {
+                    telephonyAdapter.requireCustomerNotHandedOver(resolvedCallSid);
+                }
+                hangup(callId, resolvedCallSid);
+            });
+        } else {
+            telephonyAdapter.requireCustomerNotHandedOver(resolvedCallSid);
+            hangup(callId, resolvedCallSid);
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    private void hangup(String callId, String resolvedCallSid) {
         try {
             telephonyAdapter.hangupCall(resolvedCallSid);
         } catch (TelephonyAdapter.CallStateUnknownException e) {
@@ -330,7 +350,6 @@ public class AgentCallController {
             // Idempotent – session may already be gone (call already ended)
             log.warn("[AgentCallController] hangupCall failed for callId={}: {}", callId, e.getMessage());
         }
-        return ResponseEntity.noContent().build();
     }
 
     // =========================================================================
@@ -511,6 +530,10 @@ public class AgentCallController {
                     - Second leg (secondCallId) transitions to ACTIVE.
                     - CONSULTING and ON_HOLD stages are closed in contact history.
                     - A TRANSFER event is recorded.
+                    - The caller receives the CALL_CONSULT_TRANSFERRED WebSocket event.
+
+                    Repeating a successful bridge returns 204 again (and re-sends the event) without any side effect.
+                    A failed bridge leaves the call with the caller; it may be repeated.
 
                     Validation:
                     - Caller must be the assigned agent of callId (403).
@@ -521,7 +544,8 @@ public class AgentCallController {
                     @ApiResponse(responseCode = "204", description = "Bridge executed, calls connected"),
                     @ApiResponse(responseCode = "403", description = "Agent is not the owner of callId or cross-tenant access"),
                     @ApiResponse(responseCode = "404", description = "Contact or call session not found for this callId"),
-                    @ApiResponse(responseCode = "409", description = "Call sessions not in bridgeable state (ACTIVE or ON_HOLD)")
+                    @ApiResponse(responseCode = "409", description = "Second leg is not the consultation of this call, or a bridge of it is already in progress"),
+                    @ApiResponse(responseCode = "502", description = "No answer from the telephony provider; the request may be repeated")
             }
     )
     public void bridgeCalls(

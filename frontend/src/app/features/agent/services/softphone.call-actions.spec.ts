@@ -21,6 +21,7 @@ describe('SoftphoneService call action failures (FE-221)', () => {
   let service: SoftphoneService;
   let http: HttpTestingController;
   let failures: CallActionFailure[];
+  let confirmed: ReturnType<typeof vi.fn<() => void>>;
 
   const req = (suffix: string) => http.expectOne((r) => r.url.endsWith(suffix));
   const fail = (suffix: string, status: number) => {
@@ -51,6 +52,8 @@ describe('SoftphoneService call action failures (FE-221)', () => {
     http = TestBed.inject(HttpTestingController);
     failures = [];
     service.actionFailed$?.subscribe((f) => failures.push(f));
+    confirmed = vi.fn<() => void>();
+    service.handoverConfirmed$.subscribe(confirmed);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     ring();
@@ -298,18 +301,56 @@ describe('SoftphoneService call action failures (FE-221)', () => {
 
     beforeEach(() => consult());
 
-    it('reads 409 on the retry as handed over', () => {
+    it('completes on the idempotent 204 of the retry', () => {
+      loseBridge();
+      service.completeAttendedTransfer();
+      req(bridge).flush(null, { status: 204, statusText: 'No Content' });
+
+      expect(service.session()?.state).toBe('ENDED');
+      expect(actions()).toEqual(['bridge']);
+    });
+
+    it('no longer reads 409 on the retry as handed over', () => {
       loseBridge();
       service.completeAttendedTransfer();
       fail(bridge, 409);
-      expectHandedOver();
+
+      expect(service.session()?.state).toBe('TRANSFERRING');
+      expect(service.isBridgeUnconfirmed()).toBe(true);
+      expect(actions()).toEqual(['bridge', 'bridgeUnconfirmed']);
     });
 
-    it('reads 403 on cancel as handed over', () => {
+    it('asks the bridge again when the cancel answers 403, and completes on 204', () => {
       loseBridge(502);
       service.cancelTransfer();
       fail('/calls/leg-2/hangup', 403);
+      expect(service.session()?.state).toBe('TRANSFERRING');
+      req(bridge).flush(null);
+
+      expect(service.session()?.state).toBe('ENDED');
+      expect(confirmed).toHaveBeenCalledOnce();
+      expect(actions()).toEqual(['bridge']);
+      service.hangupCall();
+      http.expectNone((r) => r.url.endsWith('/calls/c-1/hangup'));
+    });
+
+    it('closes locally when that bridge answers 403 too', () => {
+      loseBridge(502);
+      service.cancelTransfer();
+      fail('/calls/leg-2/hangup', 403);
+      fail(bridge, 403);
       expectHandedOver();
+    });
+
+    it.each([0, 404, 409, 502])('stays unconfirmed when that bridge fails with %i', (status) => {
+      loseBridge(502);
+      service.cancelTransfer();
+      fail('/calls/leg-2/hangup', 403);
+      fail(bridge, status);
+
+      expect(service.session()?.state).toBe('TRANSFERRING');
+      expect(service.isHangupBlocked()).toBe(true);
+      expect(actions()).toEqual(['bridge', status === 409 ? 'bridgeUnconfirmed' : 'bridge']);
     });
 
     it('does not end the call on 0 then 404: retry and cancel stay available', () => {
@@ -367,6 +408,167 @@ describe('SoftphoneService call action failures (FE-221)', () => {
       expect(service.isBridgeUnconfirmed()).toBe(false);
       expect(service.session()?.state).toBe('TRANSFERRING');
       expect(actions()).toEqual(['bridge']);
+    });
+  });
+
+  describe('CALL_CONSULT_TRANSFERRED (BE-466)', () => {
+    const bridge = '/calls/c-1/bridge/leg-2';
+    const event = { contactId: 'c-1', callId: 'CA-1', secondLegCallId: 'leg-2' };
+    /** Ended once, nothing hung up, and no failure shown. */
+    const expectCompleted = () => {
+      expect(service.session()?.state).toBe('ENDED');
+      service.hangupCall();
+      http.expectNone((r) => r.url.endsWith('/hangup'));
+    };
+
+    beforeEach(() => consult());
+
+    it('completes before the response; the response then changes nothing', () => {
+      const settled = vi.fn<() => void>();
+      service.completeAttendedTransfer(settled);
+      const request = req(bridge);
+      service.confirmHandover(event);
+      expect(service.session()?.state).toBe('ENDED');
+      vi.advanceTimersByTime(1500);
+      request.flush(null);
+      vi.advanceTimersByTime(500);
+
+      expect(service.session()).toBeNull();
+      expect(settled).toHaveBeenCalledOnce();
+      expect(confirmed).not.toHaveBeenCalled();
+      expect(actions()).toEqual([]);
+    });
+
+    it('is ignored after a successful response, and when it is sent again', () => {
+      service.completeAttendedTransfer();
+      req(bridge).flush(null);
+      vi.advanceTimersByTime(1500);
+      service.confirmHandover(event);
+      service.confirmHandover(event);
+      vi.advanceTimersByTime(500);
+
+      expect(service.session()).toBeNull();
+      expect(confirmed).not.toHaveBeenCalled();
+    });
+
+    it('completes instead of a lost response and says so', () => {
+      service.completeAttendedTransfer();
+      fail(bridge, 0);
+      service.confirmHandover(event);
+      service.confirmHandover(event);
+
+      expectCompleted();
+      expect(confirmed).toHaveBeenCalledOnce();
+    });
+
+    it('completes while a cancel is in flight, whatever the cancel then answers', () => {
+      service.cancelTransfer();
+      const cancel = req('/calls/leg-2/hangup');
+      service.confirmHandover(event);
+      cancel.flush({}, { status: 403, statusText: 'e' });
+
+      expectCompleted();
+      expect(confirmed).toHaveBeenCalledOnce();
+      expect(actions()).toEqual([]);
+    });
+
+    it('completes when the panel is already back to ACTIVE', () => {
+      service.restoreToActiveAfterConsultCancel();
+      service.confirmHandover(event);
+      expectCompleted();
+    });
+
+    it('matches the original leg id when the session still carries it', () => {
+      service.confirmHandover({ ...event, contactId: 'other', callId: 'c-1' });
+      expectCompleted();
+    });
+
+    it.each([
+      { name: 'another contact', patch: { contactId: 'c-9', callId: 'CA-9' } },
+      { name: 'another consultation leg', patch: { secondLegCallId: 'leg-9' } },
+    ])('ignores an event for $name', ({ patch }) => {
+      service.confirmHandover({ ...event, ...patch });
+      expect(service.session()?.state).toBe('TRANSFERRING');
+    });
+
+    it('ignores the event in a tab that did not run the consultation', () => {
+      ring('c-2');
+      service.confirmHandover({ ...event, contactId: 'c-2' });
+      expect(service.session()?.state).toBe('RINGING');
+
+      activate();
+      service.confirmHandover({ ...event, contactId: 'c-2', secondLegCallId: 'leg-9' });
+      expect(service.session()?.state).toBe('ACTIVE');
+    });
+  });
+
+  describe('hang up refused while the bridge outcome is unknown (BE-466)', () => {
+    const bridge = '/calls/c-1/bridge/leg-2';
+    const loseThenRestore = () => {
+      consult();
+      service.completeAttendedTransfer();
+      fail(bridge, 502);
+      // The consultation is ended server-side: the panel forgets the unconfirmed bridge.
+      service.restoreToActiveAfterConsultCancel();
+    };
+
+    it('502 on hang-up brings the bridge retry back, keeping the session', () => {
+      loseThenRestore();
+      service.hangupCall();
+      fail('/calls/c-1/hangup', 502);
+
+      expect(service.session()?.state).toBe('TRANSFERRING');
+      expect(service.isBridgeUnconfirmed()).toBe(true);
+      expect(service.getSecondLegCallId()).toBe('leg-2');
+      expect(actions()).toEqual(['bridge', 'bridgeRetryNeeded']);
+
+      service.completeAttendedTransfer();
+      req(bridge).flush(null);
+      expect(service.session()?.state).toBe('ENDED');
+    });
+
+    it('a plain 502 without a lost bridge stays an ordinary failed hang-up', () => {
+      service.hangupCall();
+      fail('/calls/c-1/hangup', 502);
+
+      expect(service.session()?.state).toBe('ACTIVE');
+      expect(actions()).toEqual(['hangup']);
+    });
+
+    it('a cancelled consultation is forgotten', () => {
+      consult();
+      service.completeAttendedTransfer();
+      fail(bridge, 502);
+      service.cancelTransfer();
+      req('/calls/leg-2/hangup').flush(null);
+      service.hangupCall();
+      fail('/calls/c-1/hangup', 502);
+
+      expect(service.session()?.state).toBe('ACTIVE');
+      expect(actions()).toEqual(['bridge', 'hangup']);
+    });
+
+    it.each([
+      { status: 502, action: 'bridgeRetryNeeded' },
+      { status: 409, action: 'bridgeUnconfirmed' },
+    ])('explains a cancel answered with $status', ({ status, action }) => {
+      consult();
+      service.completeAttendedTransfer();
+      fail(bridge, 502);
+      service.cancelTransfer();
+      fail('/calls/leg-2/hangup', status);
+
+      expect(service.session()?.state).toBe('TRANSFERRING');
+      expect(actions()).toEqual(['bridge', action]);
+    });
+
+    it('a second tab that rejects its ringing copy gets one message and no live session', () => {
+      ring('c-7');
+      service.rejectCall();
+      fail('/calls/c-7/hangup', 502);
+
+      expect(service.session()).toBeNull();
+      expect(actions()).toEqual(['reject']);
     });
   });
 

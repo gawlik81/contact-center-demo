@@ -51,7 +51,7 @@ class ContactServiceRoutingTriggerTest {
                 mock(EmailMessageService.class), mock(QueueService.class), mock(CustomerService.class),
                 mock(CampaignService.class), mock(CustomDispositionService.class), mock(ContactEventService.class),
                 mock(TelephonyAdapter.class), mock(TelephonyEventPublisher.class), JsonMappers.legacy(),
-                mock(RabbitTemplate.class), mock(ReleaseExclusionStore.class), null);
+                mock(RabbitTemplate.class), mock(ReleaseExclusionStore.class), null, null, null);
         service.setRoutingTriggerPublisher(publisher);
     }
 

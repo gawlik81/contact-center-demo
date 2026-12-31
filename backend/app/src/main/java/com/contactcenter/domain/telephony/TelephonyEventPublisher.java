@@ -164,6 +164,17 @@ public interface TelephonyEventPublisher {
                                 UUID targetAgentId, String from, String to, String queueName);
 
     /**
+     * Publikuje zdarzenie CALL_CONSULT_TRANSFERRED (BE-466): potwierdzenie przekazania dla inicjatora.
+     *
+     * @param callId            SID oryginalnej nogi z sesji połączenia
+     * @param initiatorAgentId  UUID Agent1 (odbiorca)
+     * @param originalContactId UUID oryginalnego kontaktu
+     * @param secondLegCallId   SID nogi konsultacyjnej
+     */
+    void publishConsultTransferred(String callId, UUID tenantId, UUID initiatorAgentId,
+                                    UUID originalContactId, String secondLegCallId);
+
+    /**
      * Publikuje zdarzenie CALL_OUTBOUND z dodatkowymi metadanymi.
      *
      * <p>Używane przy attended transfer do agenta – metadane zawierają {@code target_type}

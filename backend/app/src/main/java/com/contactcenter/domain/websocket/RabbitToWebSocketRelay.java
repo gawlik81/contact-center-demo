@@ -97,6 +97,7 @@ class RabbitToWebSocketRelay {
                 case "call.consult_cancelled" -> handleConsultCancelled(callEvent);
                 case "call.consult_answered"  -> handleConsultAnswered(callEvent);
                 case "call.bridge_complete"   -> handleCallBridgeComplete(callEvent);
+                case "call.consult_transferred" -> handleConsultTransferred(callEvent);
                 default -> log.debug("[WS-Relay] Nieobsługiwany routing key call: {}", routingKey);
             }
         } catch (Exception e) {
@@ -425,6 +426,20 @@ class RabbitToWebSocketRelay {
         log.info("[WS-Relay] CALL_BRIDGE_COMPLETE → unicast do Agent2: agentId={}, newContactId={}",
                 targetAgentId, callEvent.getContactId());
         broadcaster.sendToUser(targetAgentId, WebSocketEvent.callBridgeComplete(callEvent));
+    }
+
+    /**
+     * Obsługuje CALL_CONSULT_TRANSFERRED – unicast do Agent1 (inicjatora): przekazanie wykonane.
+     */
+    private void handleConsultTransferred(CallEvent callEvent) {
+        UUID initiatorId = callEvent.getAgentId();
+        if (initiatorId == null) {
+            log.warn("[WS-Relay] CALL_CONSULT_TRANSFERRED bez agentId: callId={}", callEvent.getCallId());
+            return;
+        }
+        log.info("[WS-Relay] CALL_CONSULT_TRANSFERRED → unicast do Agent1: agentId={}, contactId={}",
+                initiatorId, callEvent.getContactId());
+        broadcaster.sendToUser(initiatorId, WebSocketEvent.callConsultTransferred(callEvent));
     }
 
     private void handleContactAssigned(Map<String, Object> payload, UUID tenantId) {

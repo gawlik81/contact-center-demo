@@ -23,7 +23,11 @@ import {
   TransferQueueItem,
   TransferTargetType,
 } from '../models/call-session.model';
-import { CallIncomingPayload, ContactAssignedPayload } from '../models/ws-event.model';
+import {
+  CallConsultTransferredPayload,
+  CallIncomingPayload,
+  ContactAssignedPayload,
+} from '../models/ws-event.model';
 import { environment } from '../../../../environments/environment';
 import { CallAction } from './call-action-error-message';
 import { isIncompleteAuthError } from '../../../core/services/auth-incomplete';
@@ -108,6 +112,13 @@ export class SoftphoneService implements OnDestroy {
    */
   readonly transferFailed$ = this.transferFailedSubject.asObservable();
 
+  private readonly handoverConfirmedSubject = new Subject<void>();
+  /**
+   * A handover the agent could not be sure of (lost bridge response, or a cancel that came too
+   * late) turned out to be done. An ordinary successful bridge does not emit.
+   */
+  readonly handoverConfirmed$ = this.handoverConfirmedSubject.asObservable();
+
   private readonly actionFailedSubject = new Subject<CallActionFailure>();
   /** A call action failed; the session already shows what the server has. */
   readonly actionFailed$ = this.actionFailedSubject.asObservable();
@@ -126,6 +137,13 @@ export class SoftphoneService implements OnDestroy {
    * customer may already be with the other party.
    */
   private readonly unconfirmedBridge = signal<string | null>(null);
+
+  /**
+   * The last bridge whose outcome the server did not report. Outlives the consultation view (the
+   * consultation may be cancelled server-side), because the server then refuses to hang up the call
+   * until the bridge is retried.
+   */
+  private unknownBridge: { contactId: string; leg: string; label: string | null } | null = null;
 
   isBridgeUnconfirmed(): boolean {
     const s = this.session();
@@ -485,6 +503,7 @@ export class SoftphoneService implements OnDestroy {
     this.clearTimers();
     this.handedOverContactId = null;
     this.forgetConsultation();
+    this.unknownBridge = null;
     this.pending.set({});
     this.session.set({
       contactId: payload.contactId,
@@ -576,8 +595,33 @@ export class SoftphoneService implements OnDestroy {
     };
     this.runAction('hangup', s.contactId, this.hangupCallHttp(s.contactId), ended, (error) => {
       if (error.status === 404) ended();
-      else if (this.isLiveCall(s.contactId)) this.reportFailure('hangup', error);
+      else if (!this.isLiveCall(s.contactId)) return;
+      else if (error.status === 502 && this.reopenUnknownBridge(s.contactId)) {
+        this.reportFailure('bridgeRetryNeeded', error);
+      } else this.reportFailure('hangup', error);
     });
+  }
+
+  /**
+   * A refused hang-up after a bridge with an unknown outcome: only retrying the bridge settles it,
+   * so bring back the consultation view with that leg.
+   */
+  private reopenUnknownBridge(contactId: string): boolean {
+    const current = this.session();
+    const bridge = this.unknownBridge;
+    if (bridge?.contactId !== contactId) return false;
+    if (current?.state !== 'ACTIVE' && current?.state !== 'ON_HOLD') return false;
+    this.stopDurationTimer();
+    this.droppedLegs.delete(bridge.leg);
+    this.secondLegCallId = bridge.leg;
+    this.unconfirmedBridge.set(contactId);
+    this.session.set({
+      ...current,
+      state: 'TRANSFERRING',
+      holdStartedAt: null,
+      transferTarget: bridge.label,
+    });
+    return true;
   }
 
   /**
@@ -825,16 +869,11 @@ export class SoftphoneService implements OnDestroy {
       onSettled?.();
       return;
     }
-    const retrying = this.unconfirmedBridge() === s.contactId;
-    const bridge$ = this.http.post<void>(
-      `${environment.apiUrl}/telephony/calls/${encodeURIComponent(s.contactId)}/bridge/${encodeURIComponent(this.secondLegCallId)}`,
-      {},
-      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
-    );
+    const leg = this.secondLegCallId;
     this.runAction(
       'bridge',
       s.contactId,
-      bridge$,
+      this.bridgeCallHttp(s.contactId, leg),
       () => {
         onSettled?.();
         if (!this.isLiveCall(s.contactId)) return;
@@ -843,21 +882,38 @@ export class SoftphoneService implements OnDestroy {
       (error) => {
         onSettled?.();
         if (!this.isLiveCall(s.contactId)) return;
-        // The retry finds no consultation any more: the first attempt went through after all.
-        // 404 is not that: the backend answers it when the redirect failed or the leg had ended.
-        if (retrying && error.status === 409) {
-          this.assumeHandedOver(s.contactId, error);
-          return;
+        if (error.status === 0 || error.status >= 500) {
+          this.unknownBridge = { contactId: s.contactId, leg, label: s.transferTarget };
+          if (this.session()?.state === 'TRANSFERRING') this.unconfirmedBridge.set(s.contactId);
         }
-        if (
-          (error.status === 0 || error.status >= 500) &&
-          this.session()?.state === 'TRANSFERRING'
-        ) {
-          this.unconfirmedBridge.set(s.contactId);
-        }
-        this.reportFailure('bridge', error);
+        this.reportBridgeFailure(s.contactId, error);
       },
     );
+  }
+
+  /**
+   * After a lost response a 409 does not mean "not transferred": the first request may still be
+   * running on the server.
+   */
+  private reportBridgeFailure(contactId: string, error: HttpErrorResponse): void {
+    const stillUnknown = error.status === 409 && this.unconfirmedBridge() === contactId;
+    this.reportFailure(stillUnknown ? 'bridgeUnconfirmed' : 'bridge', error);
+  }
+
+  /**
+   * CALL_CONSULT_TRANSFERRED: the server has handed the customer over. It may arrive before, after
+   * or instead of the bridge response; whichever comes first ends the call, the other is ignored.
+   * The event reaches every tab of the agent, so only the tab that ran this consultation acts.
+   */
+  confirmHandover(event: CallConsultTransferredPayload): void {
+    const s = this.session();
+    if (!s || s.state === 'ENDED' || s.state === 'RINGING') return;
+    if (s.contactId !== event.contactId && s.contactId !== event.callId) return;
+    // A cancel or a server-side cancellation may already have moved the leg to the dropped ones.
+    const leg = event.secondLegCallId;
+    if (leg !== this.secondLegCallId && !this.droppedLegs.has(leg)) return;
+    const wasUncertain = this.unconfirmedBridge() === s.contactId || this.isPending('cancel');
+    this.completeHandover(s.contactId, wasUncertain);
   }
 
   /**
@@ -884,6 +940,7 @@ export class SoftphoneService implements OnDestroy {
     this.droppedLegs.add(leg);
     const dropped = () => {
       if (!this.isLiveCall(s.contactId)) return;
+      if (this.unknownBridge?.leg === leg) this.unknownBridge = null;
       // CALL_CONSULT_CANCELLED may have restored the call already.
       if (this.session()?.state === 'TRANSFERRING') {
         this.secondLegCallId = null;
@@ -892,19 +949,57 @@ export class SoftphoneService implements OnDestroy {
       onCancelled?.();
     };
     this.runAction('cancel', s.contactId, this.hangupCallHttp(leg), dropped, (error) => {
-      // The leg is no longer this agent's to drop: the bridge handed it over with the customer.
+      // The leg is no longer this agent's to drop: the lost bridge has probably handed it over.
       // (404 only means the leg has ended, so it stays a plain cancel.)
-      const handedOver = error.status === 403 && !isIncompleteAuthError(error);
-      if (bridgeMayBeDone && handedOver) {
+      if (bridgeMayBeDone && error.status === 403 && !isIncompleteAuthError(error)) {
         if (this.isLiveCall(s.contactId) && this.secondLegCallId === leg) {
-          this.assumeHandedOver(s.contactId, error);
+          this.verifyHandover(s.contactId, leg);
         }
       } else if (error.status === 404) dropped();
       // A leg the server has meanwhile ended (secondLegCallId cleared) needs no warning.
       else if (this.isLiveCall(s.contactId) && this.secondLegCallId === leg) {
-        this.reportFailure('consultCancel', error);
+        // With the bridge outcome unknown, "cancel again" is the wrong advice for these two:
+        // 502 = the customer may be with the other party, 409 = the bridge is still running.
+        let action: CallAction = 'consultCancel';
+        if (bridgeMayBeDone && error.status === 502) action = 'bridgeRetryNeeded';
+        else if (bridgeMayBeDone && error.status === 409) action = 'bridgeUnconfirmed';
+        this.reportFailure(action, error);
       }
     });
+  }
+
+  /**
+   * The CALL_CONSULT_TRANSFERRED event was missed (WebSocket down): ask again instead of guessing.
+   * A bridge that already succeeded answers 204.
+   */
+  private verifyHandover(contactId: string, leg: string): void {
+    this.runAction(
+      'bridge',
+      contactId,
+      this.bridgeCallHttp(contactId, leg),
+      () => {
+        if (this.isLiveCall(contactId)) this.completeHandover(contactId, true);
+      },
+      (error) => {
+        if (!this.isLiveCall(contactId)) return;
+        // 409 is no answer: the first bridge request may still be running.
+        if (error.status !== 403 || isIncompleteAuthError(error)) {
+          this.reportBridgeFailure(contactId, error);
+          return;
+        }
+        // Neither the leg nor the bridge is this agent's any more: nothing left to retry. Ending
+        // locally sends nothing, so it cannot drop the customer.
+        this.handedOverContactId = contactId;
+        this.endCall();
+        this.reportFailure('bridgeHandedOver', error);
+      },
+    );
+  }
+
+  private completeHandover(contactId: string, announce: boolean): void {
+    this.handedOverContactId = contactId;
+    this.endCall();
+    if (announce) this.handoverConfirmedSubject.next();
   }
 
   // ── Transfer to AGENT ──────────────────────────────────────────────────────
@@ -1019,8 +1114,10 @@ export class SoftphoneService implements OnDestroy {
             this.session()?.state === 'TRANSFERRING' &&
             this.handedOverContactId !== s.contactId;
           // Cancelled, superseded or ended while in flight: the leg must not keep ringing.
-          if (wanted) this.secondLegCallId = leg;
-          else this.dropLateLeg(leg, s.contactId, attempt, label);
+          if (wanted) {
+            this.secondLegCallId = leg;
+            this.unknownBridge = null;
+          } else this.dropLateLeg(leg, s.contactId, attempt, label);
         }
         this.settleTransfer(attempt, onSettled);
       },
@@ -1062,6 +1159,14 @@ export class SoftphoneService implements OnDestroy {
   /** A superseded request must not release the buttons while the newer one is in flight. */
   private settleTransfer(attempt: number, onSettled?: () => void): void {
     if (attempt === this.transferAttempt) onSettled?.();
+  }
+
+  private bridgeCallHttp(callId: string, secondCallId: string): Observable<void> {
+    return this.http.post<void>(
+      `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/bridge/${encodeURIComponent(secondCallId)}`,
+      {},
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
   }
 
   private transferHttp(
@@ -1247,6 +1352,7 @@ export class SoftphoneService implements OnDestroy {
     this.secondLegCallId = null;
     this.unconfirmedBridge.set(null);
     this.handedOverContactId = null;
+    this.unknownBridge = null;
     this.droppedLegs.clear();
     this.pending.set({});
   }
@@ -1284,13 +1390,6 @@ export class SoftphoneService implements OnDestroy {
     if (this.secondLegCallId) this.droppedLegs.add(this.secondLegCallId);
     this.secondLegCallId = null;
     this.unconfirmedBridge.set(null);
-  }
-
-  /** An unconfirmed bridge turned out to be done: end the call locally and tell the agent. */
-  private assumeHandedOver(contactId: string, error: HttpErrorResponse): void {
-    this.handedOverContactId = contactId;
-    this.endCall();
-    this.reportFailure('bridgeHandedOver', error);
   }
 
   private returnToActive(): void {

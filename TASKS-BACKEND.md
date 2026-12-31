@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28; nowe BE-466, BE-467, BE-468 ⬜ 2026-12-30; nowy BE-469 ⬜ 2026-12-30) | 18 | 0 | 60 | 0 | 78 | — |
-| **RAZEM** | | **328** | **2** | **140** | **3** | **473** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28; nowe BE-466, BE-467, BE-468 ⬜ 2026-12-30; nowy BE-469 ⬜ 2026-12-30; BE-466 ✅, nowy BE-470 ⬜ 2026-12-31) | 19 | 0 | 60 | 0 | 79 | — |
+| **RAZEM** | | **329** | **2** | **140** | **3** | **474** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -361,10 +361,11 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-462 | Zdarzenia dla pluginów wychodzą przed zatwierdzeniem transakcji (Should Have) | ⬜ Do zrobienia |
 | BE-463 | Usługa AI (`voicebot`, port 8001) jest dostępna z sieci bez uwierzytelnienia (Must Have) | ⬜ Do zrobienia |
 | BE-464 | Redis z `allkeys-lru` może usunąć unieważnione tokeny, limity MFA i sesje rozmów (Should Have) | ⬜ Do zrobienia |
-| BE-466 | Transfer z konsultacją: bridge wykonany w połowie i brak potwierdzenia przekazania (Must Have) | ⬜ Do zrobienia |
+| BE-466 | Transfer z konsultacją: bridge wykonany w połowie i brak potwierdzenia przekazania (Must Have) | ✅ Zrobione (2026-12-31) |
 | BE-467 | Inicjator nie dowiaduje się o odrzuceniu lub rozłączeniu konsultacji przez cel (Should Have) | ⬜ Do zrobienia |
 | BE-468 | Rozłączenie klienta w trakcie konsultacji nie kończy nogi konsultacyjnej (Should Have) | ⬜ Do zrobienia |
 | BE-469 | Numery telefonów w logach: komunikat Twilio w `TelephonyException` i webhook przychodzący (Should Have) | ⬜ Do zrobienia |
+| BE-470 | Nieudany zapis kontaktu następcy po przekazaniu z konsultacją nie jest uzupełniany (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -19782,25 +19783,41 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
-**Blokuje:** brak; powiązane: FE-221 ✅, BE-417
+**Status:** ✅ Zrobione (2026-12-31; założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30; gałąź `fix/be466-consult-bridge-half-done`; CR 4/5 → 4,5/5; pełny `mvn verify`: 7381 testów, 0 failures, 0 errors, 2 skipped)
+**Blokuje:** BE-470; powiązane: FE-221 ✅, BE-417, BE-468, FE-226
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 
 **Opis:** `TwilioTelephonyAdapter.bridgeCalls` oznacza kontakt jako `TRANSFERRED` i przekierowuje konsultowanego agenta przed przekierowaniem klienta, więc błąd w środku (np. nieudane przekierowanie klienta) zostawia serwer w stanie pośrednim. Po udanym bridge inicjator nie dostaje żadnego zdarzenia WS, więc przy utraconej odpowiedzi panel nie wie, czy rozmowę przekazano. FE-221 obchodzi to heurystyką (409 przy ponowieniu albo 403 spoza MFA przy anulowaniu = „prawdopodobnie przekazano”), którą to zdarzenie ma zastąpić.
 
 **Kryteria akceptacji:**
-- [ ] Błąd w dowolnym kroku bridge zostawia stan spójny: kontakt, sesje rozmów i nogi Twilio zgadzają się ze sobą; przy nieudanym przekierowaniu klienta kontakt nie zostaje `TRANSFERRED`
-- [ ] Ponowienie bridge po błędzie lub utraconej odpowiedzi jest bezpieczne (idempotentne): udany wcześniej bridge zwraca sukces, a nie 409
-- [ ] Po udanym przekazaniu inicjator dostaje zdarzenie WS z identyfikatorem oryginalnego kontaktu
-- [ ] Panel inicjatora używa tego zdarzenia zamiast heurystyki (w tym tickecie albo w osobnym tickecie FE)
-- [ ] Brak regresji w transferze z konsultacją, w tym łańcuch kolejnych przekazań
+- [x] Błąd w dowolnym kroku bridge zostawia stan spójny: kontakt, sesje rozmów i nogi Twilio zgadzają się ze sobą; przy nieudanym przekierowaniu klienta kontakt nie zostaje `TRANSFERRED`
+- [x] Ponowienie bridge po błędzie lub utraconej odpowiedzi jest bezpieczne (idempotentne): udany wcześniej bridge zwraca sukces, a nie 409
+- [x] Po udanym przekazaniu inicjator dostaje zdarzenie WS z identyfikatorem oryginalnego kontaktu
+- [x] Panel inicjatora używa tego zdarzenia zamiast heurystyki (w tym tickecie albo w osobnym tickecie FE)
+- [x] Brak regresji w transferze z konsultacją, w tym łańcuch kolejnych przekazań
 
 **Testy:** jednostkowe adaptera z błędem Twilio na każdym kroku; ponowienie po sukcesie i po błędzie; publikacja zdarzenia do inicjatora.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` brak; `Blokuje` brak.
+**Wynik (2026-12-31):**
+- **Spójność:** błąd dowolnego kroku bridge zostawia stan spójny. Gdy przekierowanie klienta się nie uda, konsultowany agent wraca, a status kontaktu jest przywracany; niejednoznaczny timeout rozstrzyga sprawdzenie uczestników konferencji. Po przeniesieniu klienta późniejsze błędy nie zamieniają przekazania w błąd.
+- **Ponowienie:** idempotentne (204, bez drugiego kontaktu i bez ponownych przekierowań), pod odnawianą blokadą Redis na nogę konsultacyjną. `/hangup` jest chroniony, gdy bridge trwa (409) albo jego wynik jest nieznany (502).
+- **Zdarzenia:** nowe zdarzenie WS do inicjatora `CALL_CONSULT_TRANSFERRED {contactId, callId, secondLegCallId}`; `CALL_BRIDGE_COMPLETE` jest wysyłane ponownie przy ponowieniu. Bez migracji.
+- **Frontend (w tym samym tickecie):** panel kończy przekazanie dokładnie raz, ze zdarzenia albo z odpowiedzi; heurystyka z FE-221 usunięta poza przypadkiem, gdy i anulowanie, i ponowiony bridge zwracają 403; zdublowane `CALL_BRIDGE_COMPLETE` nie nadpisuje nowszej rozmowy; 502 przy rozłączaniu głównej rozmowy przywraca widok konsultacji. Aplikacja mobilna tylko deklaruje typ zdarzenia.
+- **Testy:** pełny backendowy `mvn verify`: 7381 testów, 0 failures, 0 errors, 2 skipped; frontend 2429/2429.
+- **Code review:** 4/5, potem 4,5/5; wszystkie uwagi poprawione poza jednym NIT-em.
+- **Przekazane dalej:** BE-470 (trwała rekoncyliacja zapisu kontaktu następcy), FE-226 (kopia dzwoniącej rozmowy w drugiej karcie).
+- **Znane ograniczenia:**
+  - przekierowanie klienta zastosowane przez Twilio z opóźnieniem, po anulowaniu przez inicjatora w chwili, gdy klient był jeszcze widoczny w starej konferencji, zostawiłoby klienta samego w nowej;
+  - awaria procesu w trakcie bridge zostawia kontakt `TRANSFERRED` do czasu ponowienia;
+  - w czasie oznaczenia `TRANSFERRED` routing może zaproponować inicjatorowi kolejną rozmowę;
+  - przywrócenie widoku konsultacji po 502 nie przetrwa przeładowania strony;
+  - sprawdzanie uczestników i przekierowanie z powrotem zweryfikowane tylko na mockach (potrzebna ręczna próba z Twilio);
+  - podczas rolling deploy stare instancje nie znają nowego zdarzenia.
+
+**Zależności po realizacji:** `Zależy od` brak; `Blokuje` BE-470; powiązane FE-221 ✅, BE-417, BE-468, FE-226.
 
 ---
 
@@ -19837,7 +19854,7 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Złożoność:** S
 **Zależy od:** brak
 **Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
-**Blokuje:** brak; powiązane: FE-221 ✅, BE-466
+**Blokuje:** brak; powiązane: FE-221 ✅, BE-466 ✅
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert` (po analizie ewentualnie także `angular-frontend-expert`)
 
@@ -19881,3 +19898,31 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-470 – Transfer z konsultacją: nieudany zapis kontaktu następcy nie jest nigdy uzupełniany
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** BE-466 ✅ (2026-12-31)
+**Status:** ⬜ Do zrobienia (założony 2026-12-31 z review BE-466, zatwierdzony przez właściciela 2026-12-31)
+**Blokuje:** brak; powiązane: BE-466 ✅
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po udanym przekazaniu rozmowy zapis kontaktu następcy w bazie jest ponawiany 3 razy (`ContactServiceImpl`, `BRIDGE_RECORD_ATTEMPTS`), a potem tylko logowany. Klient dostaje 204 i nie ponawia, więc drugi agent nie ma rekordu kontaktu. Potrzebna trwała rekoncyliacja (outbox albo zadanie). Powiązany przypadek: awaria procesu w trakcie bridge zostawia kontakt `TRANSFERRED` do czasu ponowienia.
+
+**Kryteria akceptacji:**
+- [ ] Zapis, który nie udał się po przekazaniu (np. chwilowy brak bazy), jest dokończony automatycznie i przetrwa restart instancji
+- [ ] Dokończenie jest idempotentne: jeden kontakt następcy, także przy równoległym ręcznym ponowieniu i wielu instancjach
+- [ ] Kontakt następcy dostaje status zgodny ze stanem rozmowy w chwili zapisu (zakończona rozmowa nie tworzy kontaktu `ACTIVE`)
+- [ ] Przypadek awarii procesu w trakcie bridge (kontakt `TRANSFERRED` bez dokończonego przekazania) jest rozstrzygany automatycznie albo opisany z uzasadnieniem, dlaczego nie
+- [ ] Trwałe niepowodzenie jest widoczne operacyjnie (metryka lub alert)
+
+**Testy:** integracyjne na prawdziwej bazie: błąd zapisu po przekazaniu i późniejsze dokończenie, restart, podwójne wykonanie.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-466 ✅; `Blokuje` brak.

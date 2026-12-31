@@ -250,6 +250,15 @@ public interface TelephonyAdapter {
     void bridgeCalls(String callId1, String callId2, UUID newContactId);
 
     /**
+     * BE-466: refuses to let {@code callId} be hung up while a bridge with an unknown outcome may have put the
+     * customer on that leg's other side. Does nothing for providers without such a state.
+     *
+     * @throws CallStateUnknownException when ending the leg could hang the customer up
+     */
+    default void requireCustomerNotHandedOver(String callId) {
+    }
+
+    /**
      * Replaces the TwiML of a live call (a single REST attempt with short timeouts, tenant's credentials). Call state and
      * session are not touched - the caller of this method owns them.
      *

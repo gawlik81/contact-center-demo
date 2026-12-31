@@ -60,11 +60,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29; nowy FE-225 ⬜ 2026-12-30) | 2 | 0 | 5 | 0 | 7 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30) | 2 | 0 | 8 | 0 | 10 | 🔧 W toku |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30; nowy FE-226 ⬜ 2026-12-31) | 2 | 0 | 9 | 0 | 11 | 🔧 W toku |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29; FE-222 ✅ 2026-12-30) | 2 | 0 | 2 | 0 | 4 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **189** | **1** | **38** | **1** | **229** |
+| **Razem** | | **189** | **1** | **39** | **1** | **230** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -184,6 +184,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-221 – Softphone: pozostałe połknięte błędy akcji rozmowy (zakończenie i anulowanie transferu, rozłączenie, odrzucenie, token, wstrzymanie, wyciszenie) (Should Have, M; zależy od FE-210 ✅) — ✅ (Zrobione 2026-12-30)
 - FE-223 – Odbieranie połączenia: błąd sieci lub 5xx traktowany jak odebranie (Should Have, S) — ⬜ (założony 2026-12-30)
 - FE-224 – Żądania transferu bez limitu czasu (Could Have, S) — ⬜ (założony 2026-12-30)
+- FE-226 – Druga karta przeglądarki: „Odrzuć” na nieaktualnej dzwoniącej kopii może rozłączyć klienta (Must Have, S) — ⬜ (założony 2026-12-31)
 
 **Bez epiku – Logowanie web i reset hasła**
 
@@ -9805,7 +9806,7 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Złożoność:** M
 **Zależy od:** FE-210 ✅
 **Status:** ✅ Zrobione (2026-12-30; założony 2026-12-28, z przeglądu `catchError` przy FE-210; zatwierdzony przez właściciela 2026-12-28: jeden ticket, priorytety w opisie; gałąź `fix/fe221-softphone-swallowed-errors`; CR 3,5/5 → 4/5 → 4,5/5, `CR-FRONTEND.md`)
-**Blokuje:** brak; powiązane: MOB-011, FE-210 ✅, BE-466, BE-467, BE-468, FE-223, FE-224
+**Blokuje:** brak; powiązane: MOB-011, FE-210 ✅, BE-466 ✅, BE-467, BE-468, FE-223, FE-224, FE-226
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
 
@@ -9845,7 +9846,7 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności po realizacji:** `Zależy od` FE-210 ✅; `Blokuje` brak (powiązane MOB-011, BE-466, BE-467, BE-468, FE-223, FE-224).
+**Zależności po realizacji:** `Zależy od` FE-210 ✅; `Blokuje` brak (powiązane MOB-011, BE-466 ✅, BE-467, BE-468, FE-223, FE-224, FE-226).
 
 ---
 
@@ -9967,6 +9968,33 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` BE-360 ✅ (2026-12-30); `Blokuje` brak.
+
+---
+
+### FE-226 – Druga karta przeglądarki: „Odrzuć” na nieaktualnej dzwoniącej kopii może rozłączyć klienta
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-31 z review BE-466, zatwierdzony przez właściciela 2026-12-31)
+**Blokuje:** brak; powiązane: FE-221 ✅, BE-466 ✅
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
+
+**Opis:** Druga karta przeglądarki może trzymać dzwoniącą kopię rozmowy już odebranej w pierwszej karcie. „Odrzuć” albo zamknięcie tej kopii wysyła `/hangup` i może rozłączyć klienta. Znalezione przez odczyt `rejectCall()` w `softphone.service.ts`; **nie odtworzone**.
+
+**Kryteria akceptacji:**
+- [ ] Problem odtworzony (dwie karty tego samego agenta: odebranie w pierwszej, „Odrzuć” i osobno zamknięcie karty kontaktu w drugiej) albo wykazane, że nie występuje — z notatką, dlaczego
+- [ ] Karta przeglądarki porzuca dzwoniącą kopię, gdy rozmowę odebrano gdzie indziej
+- [ ] „Odrzuć” i zamknięcie nieaktualnej kopii nie wysyłają `/hangup` dla rozmowy odebranej w innej karcie
+- [ ] Odrzucenie nieodebranej rozmowy działa jak dotąd
+
+**Testy:** Vitest (`SoftphoneService`, `CallLifecycleService`); ręcznie dwie karty na local-demo; `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
 
 ---
 

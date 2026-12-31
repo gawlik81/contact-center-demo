@@ -158,6 +158,18 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
    */
   private static final String CONTACT_SESSION_INDEX_PREFIX = "contact-session-index:";
 
+  /** Redis: a bridge reached the customer redirect and its outcome is not recorded yet ({consultation leg}). */
+  private static final String BRIDGE_ATTEMPT_PREFIX = "consult-bridge-attempt:";
+  /** The same note found by the original leg, value = the consultation leg. */
+  private static final String BRIDGE_ATTEMPT_BY_CALL_PREFIX = "consult-bridge-attempt-by-call:";
+  private static final int BRIDGE_VERIFY_ATTEMPTS = 3;
+  private static final java.util.Set<String> OPEN_CONTACT_STATUSES =
+      java.util.Set.of("ACTIVE", "ON_HOLD", "ASSIGNED", "QUEUED");
+
+  /** Pause between looks for the customer after a redirect without an answer. */
+  @Value("${twilio.bridge-verify-delay-ms:500}")
+  private long bridgeVerifyDelayMs;
+
   private final TwilioProperties twilioProperties;
   private final TelephonyEventPublisher eventPublisher;
   private final CustomerService customerService;
@@ -1939,6 +1951,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         .withStatus(CallSession.CallStatus.ENDED)
         .withEndedAt(endedAt);
     saveSession(updated);
+    if ("CONSULTATION".equals(updated.getDirection())) {
+      clearSettledBridgeAttempt(updated);
+    }
 
     // BE-360: a failed agent leg was already reported - its outcome stays and no second CALL_HANGUP goes out
     boolean alreadyReported = agentFailureReported(updated.getTenantId(), updated.getContactId());
@@ -2764,23 +2779,26 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
   /**
    * {@inheritDoc}
    *
-   * <p>Bridge (Wariant A): przekierowuje klienta i Agent2 do nowej, dedykowanej konferencji
-   * {@code contact-{newContactId}} przez {@code Call.updater().setTwiml()}, analogicznie do
-   * blind transfer. Stara konferencja kończy się gdy klient ją opuści, co wyzwala nagranie R-A.
-   * Nowa konferencja generuje nagranie R-B dla nowego kontaktu.
+   * <p>Bridge (Wariant A): przekierowuje Agent2 i klienta do nowej konferencji {@code contact-{newContactId}}.
+   * Klient ma w starej konferencji {@code endConferenceOnExit=true}, więc jego przekierowanie jest punktem bez
+   * powrotu (stara konferencja kończy się razem z nogą Agent1).
    *
-   * <p>Kolejność operacji:
+   * <p>Obsługa błędów (BE-466):
    * <ol>
-   *   <li>Wyznacz customerCallSid z sesji1 (fallback: callId gdy INBOUND i null).</li>
-   *   <li>Zbuduj TwiML nowej konferencji z record-from-start.</li>
-   *   <li>Redirect klienta do nowej konferencji (krytyczny – rzuca TelephonyException przy błędzie).</li>
-   *   <li>Redirect Agent2 do nowej konferencji (WARN przy błędzie, kontynuuj).</li>
-   *   <li>Zakończ nogę Agent1 (ignoruj 404).</li>
-   *   <li>Aktualizuj sesje Redis + utwórz indeks dla newContactId.</li>
+   *   <li>Kontakt oznaczany jako TRANSFERRED przed redirectami (REQUIRES_NEW, ochrona przed callbackiem
+   *       conference-end); każda ścieżka błędu przywraca poprzedni status (albo COMPLETED, gdy klient
+   *       się rozłączył).</li>
+   *   <li>Błąd redirectu Agent2: powrót Agent2 do konferencji konsultacyjnej, gdy redirect mógł zadziałać.</li>
+   *   <li>Błąd redirectu klienta: przy wyniku niepewnym sprawdzany jest udział klienta w konferencjach.
+   *       Klient w nowej = sukces; w starej = powrót Agent2; nie do ustalenia = żadna noga nie jest ruszana.
+   *       Klient nigdy nie jest przekierowywany z powrotem (zakończyłoby to jego bieżącą konferencję).</li>
+   *   <li>Po przekierowaniu klienta żaden błąd nie jest propagowany.</li>
    * </ol>
+   * Ślad próby w Redis pozwala ponowieniu wykryć, że klient już jest w nowej konferencji ({@code newContactId}
+   * musi być wtedy ten sam dla tej samej pary nóg).
    *
-   * @throws TelephonyException gdy któraś z sesji nie istnieje, jest w złym stanie,
-   *                            lub redirect klienta nie powiódł się
+   * @throws TelephonyException        gdy bridge nie został wykonany
+   * @throws CallStateUnknownException gdy Twilio nie dało odpowiedzi
    */
   @Override
   public void bridgeCalls(String callId1, String callId2, UUID newContactId) {
@@ -2791,110 +2809,404 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     validateBridgeable(session2);
 
     UUID tenantId = session1.getTenantId();
-    TwilioRestClient client = resolveRestClient(tenantId);
+    // One attempt with short timeouts: the request holds a lock and somebody is waiting for it
+    TwilioRestClient client = resolveLiveCallClient(tenantId);
 
     log.info("[TwilioAdapter] Bridge (Wariant A): callId1={}, callId2={}, newContactId={}",
         callId1, callId2, newContactId);
 
-    // ---- Krok 1: wyznacz customerCallSid ----
-    String customerCallSid = session1.getCustomerCallSid();
-    if (customerCallSid == null) {
-      // Fallback dla sesji zarejestrowanych przed wdrożeniem pola customerCallSid.
-      // INBOUND: callId to SID połączenia klienta (bezpośredni fallback).
-      // OUTBOUND: session1.getCallId() to SID wychodzącego połączenia klienta — identyczne znaczenie.
-      if ("INBOUND".equals(session1.getDirection()) || session1.getDirection() == null
-          || "OUTBOUND".equals(session1.getDirection())) {
-        customerCallSid = session1.getCallId();
-        log.warn("[TwilioAdapter] Bridge: brak customerCallSid w sesji1 – używam callId jako fallback " +
-                 "(sesja sprzed deploymentu lub race condition): callId1={}, fallbackSid={}, direction={}",
-                 callId1, customerCallSid, session1.getDirection());
-      } else {
-        throw new TelephonyException(callId1,
-            "Brak customerCallSid w sesji – nie można przekierować klienta do nowej konferencji. " +
-            "callId1=" + callId1 + ", direction=" + session1.getDirection());
+    String customerCallSid = resolveBridgeCustomerSid(callId1, session1);
+    String agent2CallSid = session2.getCallId();
+    String newConferenceName = "contact-" + newContactId;
+    String oldConferenceName = session2.getConferenceName() != null
+        ? session2.getConferenceName()
+        : "contact-" + session1.getContactId();
+    String newConferenceTwiml = bridgeConferenceTwiml(tenantId, newConferenceName);
+
+    // A previous attempt got as far as the customer redirect: find out where the customer is before touching a leg
+    boolean customerAlreadyMoved = false;
+    if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(BRIDGE_ATTEMPT_PREFIX + agent2CallSid))) {
+      ParticipantLocation location = locate(client, customerCallSid, newConferenceName, oldConferenceName);
+      if (location == ParticipantLocation.UNKNOWN) {
+        if (!isCallLive(tenantId, customerCallSid)) {
+          throw new TelephonyException(callId1, "Rozmowa z klientem już się zakończyła");
+        }
+        throw new CallStateUnknownException(callId1,
+            "Nie można ustalić, gdzie jest klient po poprzedniej próbie przekazania", null);
       }
+      customerAlreadyMoved = location == ParticipantLocation.NEW_CONFERENCE;
     }
 
-    // ---- Krok 2: wyznacz nową konferencję ----
-    String newConferenceName = "contact-" + newContactId;
+    Instant now = Instant.now();
+    TransferMark mark = markTransferPending(callId1, session1.getContactId(), tenantId, customerCallSid, now);
 
-    // ---- Krok 3: zbuduj TwiML nowej konferencji ----
+    if (customerAlreadyMoved) {
+      ensureAgent2Moved(client, callId1, agent2CallSid, newConferenceName, newConferenceTwiml, mark);
+    } else {
+      moveLegs(client, session1.getCallId(), tenantId, customerCallSid, agent2CallSid,
+          oldConferenceName, newConferenceName, newConferenceTwiml, mark);
+    }
+
+    // ---- Point of no return: the customer is in the new conference, nothing below may fail the request ----
+    completeBridge(client, callId1, session1, session2, newContactId, newConferenceName, customerCallSid, now);
+  }
+
+  /**
+   * BE-466: after a bridge with an unknown outcome the customer may sit in the new conference with the consulted
+   * party; ending the original leg (the customer's) or the consultation leg would hang them up. Retrying the
+   * bridge settles it.
+   */
+  @Override
+  public void requireCustomerNotHandedOver(String callId) {
+    // a contact without sip_call_id arrives here as its UUID, while the notes are keyed by the session's leg
+    String legId = loadSessionFromRedis(callId) != null
+        ? callId
+        : Objects.requireNonNullElse(
+            stringRedisTemplate.opsForValue().get(CONTACT_SESSION_INDEX_PREFIX + callId), callId);
+    String consultationCallId = Boolean.TRUE.equals(stringRedisTemplate.hasKey(BRIDGE_ATTEMPT_PREFIX + legId))
+        ? legId
+        : stringRedisTemplate.opsForValue().get(BRIDGE_ATTEMPT_BY_CALL_PREFIX + legId);
+    if (consultationCallId == null) {
+      return;
+    }
+    CallSession consultation = loadSessionFromRedis(consultationCallId);
+    if (consultation != null && !isCustomerStillWithInitiator(consultation)) {
+      throw new CallStateUnknownException(callId,
+          "Nie można rozłączyć: klient mógł już zostać przekazany. Ponów przekazanie.", null);
+    }
+  }
+
+  /** True when the customer is confirmed in the original conference, or has hung up. */
+  private boolean isCustomerStillWithInitiator(CallSession consultation) {
+    String customerCallSid = consultation.getCustomerCallSid() != null
+        ? consultation.getCustomerCallSid()
+        : bridgeAttemptNote(consultation.getCallId())[0];
+    UUID tenantId = consultation.getTenantId();
+    if (customerCallSid == null || isCustomerGone(tenantId, customerCallSid)) {
+      return true;
+    }
+    String conferenceName = consultation.getConferenceName() != null
+        ? consultation.getConferenceName()
+        : "contact-" + consultation.getContactId();
+    return isInConferenceSafely(tenantId, conferenceName, customerCallSid);
+  }
+
+  /** {customer leg, original leg} of the note, nulls when there is none. */
+  private String[] bridgeAttemptNote(String consultationCallId) {
+    String note = stringRedisTemplate.opsForValue().get(BRIDGE_ATTEMPT_PREFIX + consultationCallId);
+    int separator = note != null ? note.indexOf('|') : -1;
+    return separator < 0
+        ? new String[] {null, null}
+        : new String[] {note.substring(0, separator), note.substring(separator + 1)};
+  }
+
+  /** A cancelled consultation leaves no stale notes, once the customer is known not to have moved. */
+  private void clearSettledBridgeAttempt(CallSession consultation) {
+    try {
+      String originalCallId = bridgeAttemptNote(consultation.getCallId())[1];
+      if (originalCallId != null && isCustomerStillWithInitiator(consultation)) {
+        clearBridgeAttempt(originalCallId, consultation.getCallId());
+      }
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie usunięto śladu próby przekazania: callSid={}, msg={}",
+          consultation.getCallId(), e.getMessage());
+    }
+  }
+
+  private boolean isInConferenceSafely(UUID tenantId, String conferenceName, String callSid) {
+    try {
+      return isParticipant(resolveLiveCallClient(tenantId), conferenceName, callSid);
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie można sprawdzić udziału w konferencji: callSid={}, msg={}",
+          callSid, e.getMessage());
+      return false;
+    }
+  }
+
+  /** Written before the customer redirect; value = {@code customerLeg|originalLeg}. */
+  private void markBridgeAttempt(String originalCallId, String consultationCallId, String customerCallSid) {
+    stringRedisTemplate.opsForValue().set(
+        BRIDGE_ATTEMPT_PREFIX + consultationCallId, customerCallSid + "|" + originalCallId,
+        RedisConfig.TTL_CALL_SESSION);
+    stringRedisTemplate.opsForValue().set(
+        BRIDGE_ATTEMPT_BY_CALL_PREFIX + originalCallId, consultationCallId, RedisConfig.TTL_CALL_SESSION);
+  }
+
+  private void clearBridgeAttempt(String originalCallId, String consultationCallId) {
+    stringRedisTemplate.delete(BRIDGE_ATTEMPT_PREFIX + consultationCallId);
+    stringRedisTemplate.delete(BRIDGE_ATTEMPT_BY_CALL_PREFIX + originalCallId);
+  }
+
+  private String resolveBridgeCustomerSid(String callId1, CallSession session1) {
+    if (session1.getCustomerCallSid() != null) {
+      return session1.getCustomerCallSid();
+    }
+    // Sessions without customerCallSid: for INBOUND and OUTBOUND the session callId is the customer's leg
+    if ("INBOUND".equals(session1.getDirection()) || session1.getDirection() == null
+        || "OUTBOUND".equals(session1.getDirection())) {
+      log.warn("[TwilioAdapter] Bridge: brak customerCallSid w sesji1 - używam callId: callId1={}, direction={}",
+          callId1, session1.getDirection());
+      return session1.getCallId();
+    }
+    throw new TelephonyException(callId1,
+        "Brak customerCallSid w sesji – nie można przekierować klienta do nowej konferencji. " +
+        "callId1=" + callId1 + ", direction=" + session1.getDirection());
+  }
+
+  private String bridgeConferenceTwiml(UUID tenantId, String conferenceName) {
     String rawBase = buildRawWebhookBaseUrl(tenantId);
-    String waitUrl = appBaseUrl + "/api/telephony/hold-music";
-
-    StringBuilder conferenceAttrs = new StringBuilder();
-    conferenceAttrs.append("startConferenceOnEnter=\"true\"");
-    conferenceAttrs.append(" endConferenceOnExit=\"true\"");
+    StringBuilder attrs = new StringBuilder();
+    attrs.append("startConferenceOnEnter=\"true\"");
+    attrs.append(" endConferenceOnExit=\"true\"");
     if (twilioProperties.isRecordingEnabled() && rawBase != null) {
-      String recordingCallbackUrl = rawBase + "/recording?tenantId=" + tenantId;
-      conferenceAttrs.append(" record=\"record-from-start\"");
-      conferenceAttrs.append(" recordingStatusCallback=\"").append(recordingCallbackUrl).append("\"");
-      conferenceAttrs.append(" recordingStatusCallbackMethod=\"POST\"");
+      attrs.append(" record=\"record-from-start\"");
+      attrs.append(" recordingStatusCallback=\"").append(rawBase).append("/recording?tenantId=").append(tenantId)
+          .append("\"");
+      attrs.append(" recordingStatusCallbackMethod=\"POST\"");
     }
     if (rawBase != null) {
-      String confStatusCallbackUrl = rawBase + "/conference?tenantId=" + tenantId;
-      conferenceAttrs.append(" statusCallback=\"").append(confStatusCallbackUrl).append("\"");
-      conferenceAttrs.append(" statusCallbackEvent=\"end\"");
-      conferenceAttrs.append(" statusCallbackMethod=\"POST\"");
+      attrs.append(" statusCallback=\"").append(rawBase).append("/conference?tenantId=").append(tenantId)
+          .append("\"");
+      attrs.append(" statusCallbackEvent=\"end\"");
+      attrs.append(" statusCallbackMethod=\"POST\"");
     }
-    conferenceAttrs.append(" waitUrl=\"").append(waitUrl).append("\"");
-    conferenceAttrs.append(" waitMethod=\"GET\"");
+    attrs.append(" waitUrl=\"").append(appBaseUrl).append("/api/telephony/hold-music\"");
+    attrs.append(" waitMethod=\"GET\"");
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        + "<Response><Dial><Conference " + attrs + ">" + conferenceName + "</Conference></Dial></Response>";
+  }
 
-    String newConferenceTwiml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+  /** TwiML of the consultation leg: joins the customer's conference without starting or ending it. */
+  private static String consultationTwiml(String conferenceName) {
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
         + "<Response><Dial>"
-        + "<Conference " + conferenceAttrs + ">"
-        + newConferenceName
+        + "<Conference startConferenceOnEnter=\"false\" endConferenceOnExit=\"false\">"
+        + conferenceName
         + "</Conference>"
         + "</Dial></Response>";
+  }
 
-    // ---- Krok 4: oznacz kontakt TRANSFERRED zanim zaczną się redirect-y ----
-    // REQUIRES_NEW: conference-end callback może nadejść w innym wątku podczas trwania
-    // zewnętrznej transakcji ContactService.bridgeCalls(). Bez REQUIRES_NEW update TRANSFERRED
-    // nie byłby widoczny dla callbacku i nadpisałby status na ABANDONED.
-    Instant now = Instant.now();
-    if (session1.getContactId() != null) {
+  private void redirectLeg(TwilioRestClient client, String callSid, String twiml) {
+    Call.updater(callSid).setTwiml(new Twiml(twiml)).update(client);
+  }
+
+  /** Status of the original contact before it was marked TRANSFERRED; {@code contactId} null = nothing marked. */
+  private record TransferMark(UUID contactId, UUID tenantId, String previousStatus, Instant previousEndedAt,
+      String customerCallSid) {
+  }
+
+  /**
+   * Marks the original contact TRANSFERRED in its own transaction BEFORE any redirect: the conference-end
+   * callback can arrive on another thread and would otherwise set ABANDONED.
+   */
+  private TransferMark markTransferPending(String callId, UUID contactId, UUID tenantId, String customerCallSid,
+      Instant now) {
+    if (contactId == null) {
+      return new TransferMark(null, tenantId, null, null, customerCallSid);
+    }
+    try {
+      Optional<Contact> current = contactService.findContactEntity(contactId, tenantId);
+      // TRANSFERRED here can only be a leftover of an interrupted attempt
+      String previous = current.map(Contact::getStatus).filter(s -> !"TRANSFERRED".equals(s)).orElse("ACTIVE");
+      Instant previousEndedAt = "ACTIVE".equals(previous) ? null : current.map(Contact::getEndedAt).orElse(null);
+      contactService.markContactTransferPending(contactId, tenantId, now);
+      return new TransferMark(contactId, tenantId, previous, previousEndedAt, customerCallSid);
+    } catch (RuntimeException e) {
+      throw new TelephonyException(callId, "Nie można oznaczyć kontaktu przed przekazaniem: " + e.getMessage(), e);
+    }
+  }
+
+  /**
+   * Undoes the mark after a failed bridge. A customer who is gone leaves a COMPLETED contact, not an open one.
+   * Gone = Twilio says so, or the customer leg's session is ENDED (its callbacks are skipped while the contact is
+   * TRANSFERRED); the session is read again after the restore to cover a hangup in between.
+   */
+  private void releaseTransferMark(TransferMark mark, boolean customerGone) {
+    if (mark.contactId() == null) {
+      return;
+    }
+    boolean gone = customerGone || hasEndedSession(mark.customerCallSid());
+    // a final status the contact already had wins over COMPLETED
+    boolean complete = gone && OPEN_CONTACT_STATUSES.contains(mark.previousStatus());
+    try {
+      contactService.releaseContactTransferMark(mark.contactId(), mark.tenantId(),
+          complete ? "COMPLETED" : mark.previousStatus(),
+          complete ? Instant.now() : mark.previousEndedAt());
+      if (!gone && hasEndedSession(mark.customerCallSid())) {
+        contactService.updateContactStatusIfNotTerminal(
+            mark.contactId(), mark.tenantId(), "COMPLETED", Instant.now());
+      }
+    } catch (RuntimeException e) {
+      log.error("[TwilioAdapter] Bridge: kontakt został TRANSFERRED mimo nieudanego przekazania: contactId={}, "
+          + "error={}", mark.contactId(), e.getMessage(), e);
+    }
+  }
+
+  /** ENDED only: a TRANSFERRED session has an endedAt too, but its customer is still talking after a bridge. */
+  private boolean hasEndedSession(String callSid) {
+    try {
+      CallSession session = loadSessionFromRedis(callSid);
+      return session != null && session.getStatus() == CallSession.CallStatus.ENDED;
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  private void moveLegs(TwilioRestClient client, String callId1, UUID tenantId, String customerCallSid,
+      String agent2CallSid, String oldConferenceName, String newConferenceName, String newConferenceTwiml,
+      TransferMark mark) {
+    // Agent2 first: the consultation leg has endConferenceOnExit=false, so leaving does not end the old conference
+    try {
+      redirectLeg(client, agent2CallSid, newConferenceTwiml);
+    } catch (RuntimeException e) {
+      log.error("[TwilioAdapter] Bridge: błąd redirect Agent2: agent2CallSid={}, msg={}",
+          agent2CallSid, e.getMessage());
+      boolean certain = TwilioErrors.certainlyNotApplied(e);
+      if (!certain) {
+        restoreAgent2(client, agent2CallSid, oldConferenceName);
+      }
+      releaseTransferMark(mark, false);
+      throw bridgeFailure(callId1, "Nie można przekierować konsultowanego agenta: " + e.getMessage(), e, certain);
+    }
+
+    try {
+      markBridgeAttempt(callId1, agent2CallSid, customerCallSid);
+    } catch (RuntimeException e) {
+      // nothing was sent for the customer: a certain failure
+      restoreAgent2(client, agent2CallSid, oldConferenceName);
+      releaseTransferMark(mark, false);
+      throw new TelephonyException(callId1, "Nie można zapisać próby przekazania: " + e.getMessage(), e);
+    }
+
+    try {
+      redirectLeg(client, customerCallSid, newConferenceTwiml);
+    } catch (RuntimeException e) {
+      log.error("[TwilioAdapter] Bridge: błąd redirect klienta: customerCallSid={}, newConferenceName={}, msg={}",
+          customerCallSid, newConferenceName, e.getMessage(), e);
+      boolean certain = TwilioErrors.certainlyNotApplied(e);
+      ParticipantLocation location = certain
+          ? ParticipantLocation.OLD_CONFERENCE
+          : locate(client, customerCallSid, newConferenceName, oldConferenceName);
+      if (location == ParticipantLocation.NEW_CONFERENCE) {
+        log.warn("[TwilioAdapter] Bridge: redirect klienta zadziałał mimo błędu: customerCallSid={}",
+            customerCallSid);
+        return;
+      }
+      boolean customerGone = isCustomerGone(tenantId, customerCallSid);
+      // UNKNOWN with a live customer: they may be in the new conference, moving Agent2 out would hang them up
+      if (customerGone || location == ParticipantLocation.OLD_CONFERENCE) {
+        restoreAgent2(client, agent2CallSid, oldConferenceName);
+      }
+      releaseTransferMark(mark, customerGone);
+      if (certain || customerGone) {
+        bestEffort("attempt note", () -> clearBridgeAttempt(callId1, agent2CallSid));
+      }
+      throw bridgeFailure(callId1,
+          "Nie można przekierować klienta do nowej konferencji: " + e.getMessage(), e, certain);
+    }
+  }
+
+  private static TelephonyException bridgeFailure(String callId, String message, RuntimeException cause,
+      boolean certain) {
+    return certain
+        ? new TelephonyException(callId, message, cause)
+        : new CallStateUnknownException(callId, message, cause);
+  }
+
+  private void restoreAgent2(TwilioRestClient client, String agent2CallSid, String oldConferenceName) {
+    try {
+      redirectLeg(client, agent2CallSid, consultationTwiml(oldConferenceName));
+      log.info("[TwilioAdapter] Bridge: Agent2 przywrócony do konsultacji: agent2CallSid={}", agent2CallSid);
+    } catch (RuntimeException e) {
+      log.error("[TwilioAdapter] Bridge: nie udało się przywrócić Agent2 do konsultacji: agent2CallSid={}, msg={}",
+          agent2CallSid, e.getMessage(), e);
+    }
+  }
+
+  /** The customer is already in the new conference (earlier attempt): make sure Agent2 is there too. */
+  private void ensureAgent2Moved(TwilioRestClient client, String callId1, String agent2CallSid,
+      String newConferenceName, String newConferenceTwiml, TransferMark mark) {
+    try {
+      if (!isParticipant(client, newConferenceName, agent2CallSid)) {
+        redirectLeg(client, agent2CallSid, newConferenceTwiml);
+      }
+    } catch (RuntimeException e) {
+      releaseTransferMark(mark, false);
+      throw bridgeFailure(callId1, "Nie można przekierować konsultowanego agenta: " + e.getMessage(), e,
+          TwilioErrors.certainlyNotApplied(e));
+    }
+  }
+
+  private boolean isCustomerGone(UUID tenantId, String customerCallSid) {
+    try {
+      return !isCallLive(tenantId, customerCallSid);
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  private enum ParticipantLocation { NEW_CONFERENCE, OLD_CONFERENCE, UNKNOWN }
+
+  /** Where a leg is after a redirect with no answer. Joining takes a moment, hence the repeated look. */
+  private ParticipantLocation locate(TwilioRestClient client, String callSid, String newName, String oldName) {
+    try {
+      for (int attempt = 1; attempt <= BRIDGE_VERIFY_ATTEMPTS; attempt++) {
+        if (isParticipant(client, newName, callSid)) {
+          return ParticipantLocation.NEW_CONFERENCE;
+        }
+        if (attempt < BRIDGE_VERIFY_ATTEMPTS && !pause(bridgeVerifyDelayMs)) {
+          return ParticipantLocation.UNKNOWN;
+        }
+      }
+      return isParticipant(client, oldName, callSid)
+          ? ParticipantLocation.OLD_CONFERENCE
+          : ParticipantLocation.UNKNOWN;
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Bridge: nie można sprawdzić udziału w konferencji: callSid={}, msg={}",
+          callSid, e.getMessage());
+      return ParticipantLocation.UNKNOWN;
+    }
+  }
+
+  private static boolean pause(long millis) {
+    try {
+      Thread.sleep(millis);
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  private boolean isParticipant(TwilioRestClient client, String conferenceName, String callSid) {
+    // one page: Twilio keeps at most one conference in progress per friendly name
+    for (Conference conference : Conference.reader()
+        .setFriendlyName(conferenceName)
+        .setStatus(Conference.Status.IN_PROGRESS)
+        .setPageSize(LOOKUP_PAGE_SIZE)
+        .firstPage(client)
+        .getRecords()) {
       try {
-        contactService.updateContactStatusRequiresNew(
-            session1.getContactId(), tenantId, "TRANSFERRED", now);
-        log.info("[TwilioAdapter] Bridge: oryginalny kontakt oznaczony jako TRANSFERRED (przed redirect): contactId={}",
-            session1.getContactId());
-      } catch (Exception e) {
-        log.warn("[TwilioAdapter] Bridge: nie udało się zaktualizować statusu kontaktu na TRANSFERRED: {}",
-            e.getMessage());
+        Participant.fetcher(conference.getSid(), callSid).fetch(client);
+        return true;
+      } catch (ApiException e) {
+        if (!TwilioErrors.isNotFound(e)) {
+          throw e;
+        }
       }
     }
+    return false;
+  }
 
-    // ---- Krok 5: redirect Agent2 (pierwsza kolejność — Agent2 musi dołączyć do nowej konferencji
-    //              zanim klient ją opuści; noga konsultacyjna ma endConferenceOnExit=false,
-    //              więc Agent2 opuszczając starą konferencję nie kończy jej) ----
-    String agent2CallSid = session2.getCallId();
-    try {
-      Call.updater(agent2CallSid)
-          .setTwiml(new Twiml(newConferenceTwiml))
-          .update(client);
-      log.info("[TwilioAdapter] Bridge: Agent2 przekierowany do nowej konferencji: " +
-               "agent2CallSid={}, newConferenceName={}", agent2CallSid, newConferenceName);
-    } catch (ApiException e) {
-      log.warn("[TwilioAdapter] Bridge: błąd redirect Agent2 (kontynuuję z redirect klienta): " +
-               "agent2CallSid={}, code={}, msg={}", agent2CallSid, e.getCode(), e.getMessage());
+  private void completeBridge(TwilioRestClient client, String callId1, CallSession session1, CallSession session2,
+      UUID newContactId, String newConferenceName, String customerCallSid, Instant now) {
+    UUID tenantId = session1.getTenantId();
+
+    if (session1.getContactId() != null) {
+      bestEffort("POST_CONTACT_END", () ->
+          contactService.confirmContactTransfer(session1.getContactId(), tenantId, now));
     }
 
-    // ---- Krok 6: redirect klienta (krytyczny, po Agent2 – klient opuszcza starą konferencję) ----
-    try {
-      Call.updater(customerCallSid)
-          .setTwiml(new Twiml(newConferenceTwiml))
-          .update(client);
-      log.info("[TwilioAdapter] Bridge: klient przekierowany do nowej konferencji: " +
-               "customerCallSid={}, newConferenceName={}", customerCallSid, newConferenceName);
-    } catch (ApiException e) {
-      log.error("[TwilioAdapter] Bridge: KRYTYCZNY błąd redirect klienta: " +
-                "customerCallSid={}, newConferenceName={}, code={}, msg={}",
-          customerCallSid, newConferenceName, e.getCode(), e.getMessage(), e);
-      throw new TelephonyException(callId1,
-          "Nie można przekierować klienta do nowej konferencji: " + e.getMessage(), e);
-    }
-
-    // ---- Krok 7: zakończ nogę Agent1 ----
     String agentCallSid1 = session1.getAgentCallSid();
     if (agentCallSid1 != null) {
       try {
@@ -2902,13 +3214,12 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
             .setStatus(Call.UpdateStatus.COMPLETED)
             .update(client);
         log.info("[TwilioAdapter] Bridge: noga Agent1 zakończona: agentCallSid1={}", agentCallSid1);
-      } catch (ApiException e) {
-        if (TwilioErrors.isNotFound(e)) {
-          log.debug("[TwilioAdapter] Bridge: noga Agent1 już zakończona (404 ignorowane): agentCallSid1={}",
-              agentCallSid1);
+      } catch (RuntimeException e) {
+        if (e instanceof ApiException api && TwilioErrors.isNotFound(api)) {
+          log.debug("[TwilioAdapter] Bridge: noga Agent1 już zakończona: agentCallSid1={}", agentCallSid1);
         } else {
-          log.warn("[TwilioAdapter] Bridge: błąd zakończenia nogi Agent1 (kontynuuję): " +
-                   "agentCallSid1={}, code={}, msg={}", agentCallSid1, e.getCode(), e.getMessage());
+          log.warn("[TwilioAdapter] Bridge: błąd zakończenia nogi Agent1 (kontynuuję): agentCallSid1={}, msg={}",
+              agentCallSid1, e.getMessage());
         }
       }
     } else {
@@ -2916,38 +3227,38 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           callId1);
     }
 
-    // ---- Krok 8: aktualizuj sesje Redis ----
-    // Sesja1 → TRANSFERRED (Agent1 skończył)
-    CallSession transferred = session1
+    // Session2 first: its new contactId is what a retried request recognises the finished bridge by
+    bestEffort("session2", () -> {
+      saveSession(session2
+          .withStatus(CallSession.CallStatus.ACTIVE)
+          .withContactId(newContactId)
+          .withConferenceName(newConferenceName)
+          .withDirection(null)                          // usuń flagę CONSULTATION
+          .withCustomerCallSid(customerCallSid));       // zachowaj dla kolejnego bridgeCalls w łańcuchu
+      stringRedisTemplate.opsForValue().set(CONTACT_SESSION_INDEX_PREFIX + newContactId,
+          session2.getCallId(), RedisConfig.TTL_CALL_SESSION);
+      clearBridgeAttempt(session1.getCallId(), session2.getCallId());
+    });
+    bestEffort("session1", () -> saveSession(session1
         .withStatus(CallSession.CallStatus.TRANSFERRED)
-        .withEndedAt(now);
-    saveSession(transferred);
-
-    // Sesja2 → ACTIVE, nowy contactId, nowa konferencja, zachowany customerCallSid
-    CallSession active = session2
-        .withStatus(CallSession.CallStatus.ACTIVE)
-        .withContactId(newContactId)
-        .withConferenceName(newConferenceName)
-        .withDirection(null)                          // usuń flagę CONSULTATION
-        .withCustomerCallSid(customerCallSid);        // zachowaj dla kolejnego bridgeCalls w łańcuchu
-    saveSession(active);
-
-    // Indeks Redis: newContactId → session2.getCallId() (nadpisujemy – nowy wpis dla nowego contactId)
-    String indexKey = CONTACT_SESSION_INDEX_PREFIX + newContactId.toString();
-    stringRedisTemplate.opsForValue().set(indexKey, session2.getCallId(),
-        java.time.Duration.ofHours(24));
-    log.info("[TwilioAdapter] Bridge: indeks Redis utworzony: newContactId={} → callId={}",
-        newContactId, session2.getCallId());
-
-    eventPublisher.publishTransferred(
+        .withEndedAt(now)));
+    bestEffort("CALL_TRANSFERRED", () -> eventPublisher.publishTransferred(
         callId1, tenantId, session1.getAgentId(),
         session1.getFrom(), session1.getTo(),
-        session2.getTo(), TransferType.ATTENDED.name()
-    );
+        session2.getTo(), TransferType.ATTENDED.name()));
 
     log.info("[TwilioAdapter] Bridge zakończony: callId1={} (TRANSFERRED), callId2={} (ACTIVE), " +
              "newConferenceName={}, customerCallSid={}",
-        callId1, callId2, newConferenceName, customerCallSid);
+        callId1, session2.getCallId(), newConferenceName, customerCallSid);
+  }
+
+  private void bestEffort(String step, Runnable action) {
+    try {
+      action.run();
+    } catch (RuntimeException e) {
+      log.error("[TwilioAdapter] Bridge: krok po przekazaniu nieudany (przekazanie obowiązuje): step={}, msg={}",
+          step, e.getMessage(), e);
+    }
   }
 
   /**
@@ -3703,12 +4014,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       String conferenceName = session.getConferenceName() != null
           ? session.getConferenceName()
           : "contact-" + session.getContactId().toString();
-      String consultTwiml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-          + "<Response><Dial>"
-          + "<Conference startConferenceOnEnter=\"false\" endConferenceOnExit=\"false\">"
-          + conferenceName
-          + "</Conference>"
-          + "</Dial></Response>";
+      String consultTwiml = consultationTwiml(conferenceName);
 
       // Inicjuj nowe połączenie do target (druga noga)
       var secondLegCreator = Call.creator(

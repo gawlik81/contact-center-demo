@@ -16,6 +16,7 @@
 **2026-12-28:** MOB-029 ✅ (aplikacja: `PresenceHeartbeat` wysyła `POST /api/agent/me/mobile-devices/{installationId}/heartbeat` przy każdym powrocie na pierwszy plan i co 5 min na pierwszym planie; 403 `MOBILE_DEVICE_NOT_ACTIVE` → ponowna rejestracja i jedna ponowna próba; gałąź `feature/epic36-mobile-heartbeat`; code review 4/5; Jest 753 testy w 43 zestawach, lint, typecheck i Prettier czyste; test ręczny na telefonie przeniesiony do MOB-011). Zob. MOB-029 „Wynik”.  
 **2026-12-28:** BE-359 ✅ (backend: serwerowe `BUSY`/`AFTER_CONTACT` dla agenta mobilnego po rozmowie na telefonie i automatyczny powrót na `AVAILABLE` po `tenant.mobile_after_contact_seconds`, domyślnie 30 s, 0–600 s; migracja V176 = DB-135 ✅; wpływ na MOB-011: ekran po rozmowie i zdarzenia statusu, zob. jego kryteria). Zob. BE-359 „Wynik”.  
 **2026-12-28:** BE-358 ✅ (backend: obecność agenta mobilnego bez WebSocketu, limit ciszy per tenant domyślnie 8 h, endpoint `POST /api/agent/me/mobile-devices/{installationId}/heartbeat`, routing głosu tylko do osiągalnego urządzenia; migracja V175 = DB-134 ✅). Nowy ticket MOB-029 (aplikacja woła heartbeat przy powrocie na pierwszy plan), przed MOB-011; MOB-011 zależy od BE-358 ✅ i MOB-029. Zob. BE-358 „Wynik”.  
+**2026-12-31:** FE-226 ✅ (web i backend: „Odrzuć” na nieaktualnej kopii nie rozłącza odebranej rozmowy). Nowy ticket MOB-030 (sygnał „odbieram” z aplikacji), zatwierdzony przez właściciela, po MOB-011.  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -33,12 +34,12 @@
 | W1 | — |
 | W2 | — |
 | W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007 (✅ 2026-12-25), MOB-008 (✅ 2026-12-25), MOB-009 (✅ 2026-12-26), MOB-028 (Could Have, po MOB-005) |
-| W4 | BE-406 ✅, BE-407 ✅, BE-414 ✅ (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010 (✅ 2026-12-27), MOB-029 (✅ 2026-12-28, przed MOB-011), MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
+| W4 | BE-406 ✅, BE-407 ✅, BE-414 ✅ (backend, przed MOB-010), BE-408…BE-413 (backend, przed MOB-013), MOB-010 (✅ 2026-12-27), MOB-029 (✅ 2026-12-28, przed MOB-011), MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027, MOB-030 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 12/29** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005, MOB-006 ✅ 2026-12-24; MOB-007, MOB-008 ✅ 2026-12-25; MOB-009 ✅ 2026-12-26; MOB-010 ✅ 2026-12-27; MOB-029 ✅ 2026-12-28); pozostałe 17 ⬜ (w tym nowe MOB-027, MOB-028)
+**Ukończone 12/30** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005, MOB-006 ✅ 2026-12-24; MOB-007, MOB-008 ✅ 2026-12-25; MOB-009 ✅ 2026-12-26; MOB-010 ✅ 2026-12-27; MOB-029 ✅ 2026-12-28); pozostałe 18 ⬜ (w tym nowe MOB-027, MOB-028, MOB-030)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -413,7 +414,7 @@
 **Złożoność:** L
 **Zależy od:** MOB-010 ✅ (2026-12-27), BE-355 ✅, BE-356 ✅, BE-357 ✅ (z BE-416 ✅, 2026-12-28), BE-358 ✅ (2026-12-28), BE-359 ✅ (2026-12-28), MOB-029 ✅ (2026-12-28), MOB-003 (warunkowo zaliczona 2026-12-23), MOB-021, MOB-024
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-012
+**Blokuje:** MOB-012, MOB-030
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
@@ -960,6 +961,33 @@
 - **Testy:** Jest, cały zestaw 753 testy w 43 zestawach (MOB-010 miał 709); `presence-heartbeat.test.ts` 31; zestaw sklepu 75. Lint, typecheck i `format:check` czyste.
 - **Code review:** 4/5 (2 SHOULD-FIX i NIT-y, wszystko poprawione); re-review 4,5/5 (bez MUST-FIX i SHOULD-FIX; 2 ostatnie NIT-y poprawione).
 - **Poza zakresem:** test ręczny na telefonie przeniesiony do MOB-011 (zob. „Przekazane z MOB-029”).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### MOB-030 – Aplikacja: sygnał „odbieram” do serwera przed przyjęciem połączenia
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** MOB-011, FE-226 ✅ (2026-12-31)
+**Status:** ⬜ Do zrobienia (założony 2026-12-31 z review FE-226, zatwierdzony przez właściciela 2026-12-31)
+**Blokuje:** brak
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4 (po MOB-011, które buduje odbieranie w aplikacji)
+**Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; część serwerowa `backend-dev-expert`
+
+**Opis:** FE-226 ✅ wyklucza w Redis odebranie i odrzucenie (`AgentAnswerClaims`). Dla odebrania na telefonie serwer zapisuje je dopiero po callbacku Twilio o nodze agenta, więc „Odrzuć” z drugiego klienta tuż po „Odbierz” na telefonie może jeszcze rozłączyć klienta. Aplikacja ma powiadomić serwer, że agent odbiera, przed `accept()`, tak by claim istniał przed callbackiem. Dzisiejsze `POST /api/telephony/calls/{callId}/answer` odpowiada agentowi `MOBILE` 409 `ANSWER_ON_MOBILE`, więc ticket obejmuje też potrzebny sygnał po stronie backendu.
+
+**Kryteria akceptacji:**
+- [ ] Aplikacja zgłasza serwerowi „odbieram” przed przyjęciem połączenia; claim istnieje przed callbackiem Twilio
+- [ ] Po zgłoszeniu `POST /reject` z innego klienta nie rozłącza rozmowy
+- [ ] Odpowiedź 409 `CALL_BEING_REJECTED` jest obsłużona: aplikacja nie przyjmuje połączenia i pokazuje czytelny komunikat
+- [ ] Brak sieci lub wolna odpowiedź nie blokuje odebrania na dłużej niż ustalony limit
+- [ ] Nieudane odebranie nie zostawia trwałego claimu
+
+**Testy:** Jest (maszyna stanów połączenia, 409, limit czasu); test integracyjny backendu (sygnał a `/reject`); ręcznie na telefonie i w przeglądarce.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 

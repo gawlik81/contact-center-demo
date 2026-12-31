@@ -1929,6 +1929,14 @@ wersję (znacznik `channel_metadata.dial_reservation`), nie starych kontaktów.
    ```
 5. Po wdrożeniu to samo zapytanie pozwala wyjaśnić zgłoszenie „agent stale zajęty”.
 
+### Wydanie z `/reject` dzwoniącej rozmowy (FE-226): najpierw backend, potem frontend
+
+Nowy frontend odrzuca rozmowę przez `POST /api/telephony/calls/{callId}/reject` i traktuje 404 jako „rozmowy już nie ma”.
+Na starym backendzie endpointu nie ma, więc „Odrzuć” usunęłoby kartę, a rozmowa by trwała. Dlatego w kroku 3 poniższej
+procedury najpierw wymień sam backend (`up -d --no-deps backend`), sprawdź jego zdrowie, a dopiero potem
+`up -d --no-deps frontend nginx`. Przy cofaniu wydania kolejność jest odwrotna: najpierw frontend. Otwarte, niezaładowane
+ponownie karty ze starym frontendem zachowują błąd do przeładowania strony.
+
 ### Wydanie z szyfrowaniem sekretów MFA (BE-375, migracje V164 i V165): stop-all, potem start
 
 **Bez rolling deploy.** Stara wersja traktuje zaszyfrowaną wartość jak ziarno TOTP: od startu pierwszej nowej instancji

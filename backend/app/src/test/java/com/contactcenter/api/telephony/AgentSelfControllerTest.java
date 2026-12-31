@@ -63,7 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Testy {@link AgentSelfController} ({@code /api/agent/me/**}) przez MockMvc z PRAWDZIWYM
  * łańcuchem bezpieczeństwa ({@link SecurityConfig}, {@link JwtAuthFilter}, {@link TenantFilter}).
  *
- * <p>Wzorzec: ten sam co {@code PluginUiSdkStaticAssetIT} (lokalny {@code @SpringBootConfiguration},
+ * <p>Wzorzec: ten sam co {@code PluginUiSdkStaticAssetTest} (lokalny {@code @SpringBootConfiguration},
  * bez {@code @EnableJpaRepositories}); {@link JwtParser}, blacklista i serwisy domenowe są mockowane.
  * Parser JWT zwraca claims przypisane do tokenu, a {@code UserDetailsServiceImpl} - użytkownika
  * z rolą z tych claims, więc {@code @PreAuthorize} i {@code TenantContext} są realnie uruchamiane.

@@ -4,6 +4,8 @@ import { isIncompleteAuthError } from '../../../core/services/auth-incomplete';
 /** Call actions whose failure the agent has to hear about (transfers: transfer-error-message.ts). */
 export type CallAction =
   | 'hangup'
+  /** Hang-up refused because the call is still being connected (BE-433): the agent retries. */
+  | 'hangupNotConnected'
   | 'reject'
   /** Another tab or device is answering and the server has not confirmed it yet. */
   | 'rejectWhileAnswering'

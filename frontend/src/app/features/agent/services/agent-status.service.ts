@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { HttpClient, HttpContext } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
 import {
   catchError,
   EMPTY,
@@ -17,7 +17,11 @@ import { ServerInstant, parseServerInstant } from '../../../core/utils/server-in
 import { AgentStatus } from '../models/agent-status.model';
 import { NotificationService } from '../../../core/services/notification.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
-import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
+import {
+  SILENT_ERROR_CODES,
+  SKIP_ERROR_TOAST,
+  problemErrorCode,
+} from '../../../core/interceptors/error-handler.interceptor';
 import { AgentStatusChangedPayload, WsEvent } from '../models/ws-event.model';
 
 interface UserResponse {
@@ -233,6 +237,11 @@ export class AgentStatusService {
     this.sinceFromServer = true;
   }
 
+  /** Silently re-reads the status the server holds, e.g. after it changed it on its own. */
+  resync(): void {
+    if (this.initialized) this.fetchAndSyncStatus('poll');
+  }
+
   private fetchAndSyncStatus(mode: SyncMode): void {
     const resync = mode !== 'initial';
     // Re-syncs never overlap: a slow answer is not stacked under the next tick.
@@ -290,8 +299,13 @@ export class AgentStatusService {
    * Returns an Observable<void> that completes on success or errors on failure.
    * Callers should subscribe and handle errors independently.
    * `silent` suppresses the error toasts (for changes the agent did not ask for).
+   * A 409 OFFER_MISSED (BE-433: BUSY shortly after a missed offer) takes the server's status and is
+   * explained to the agent; `yieldToMissedOffer` (the automatic BUSY) says nothing about it.
    */
-  changeStatus(status: AgentStatus, options: { silent?: boolean } = {}): Observable<void> {
+  changeStatus(
+    status: AgentStatus,
+    options: { silent?: boolean; yieldToMissedOffer?: boolean } = {},
+  ): Observable<void> {
     if (this.isChanging()) {
       return EMPTY;
     }
@@ -301,7 +315,11 @@ export class AgentStatusService {
       .patch<void>(
         `${environment.apiUrl}/users/me/status`,
         { status },
-        options.silent ? { context: new HttpContext().set(SKIP_ERROR_TOAST, true) } : {},
+        {
+          context: new HttpContext()
+            .set(SKIP_ERROR_TOAST, options.silent === true)
+            .set(SILENT_ERROR_CODES, ['OFFER_MISSED']),
+        },
       )
       .pipe(
         tap(() => {
@@ -309,7 +327,16 @@ export class AgentStatusService {
           this.applyStatus(status);
           this.isChanging.set(false);
         }),
-        catchError(() => {
+        catchError((error: HttpErrorResponse) => {
+          if (problemErrorCode(error) === 'OFFER_MISSED') {
+            if (!options.silent && !options.yieldToMissedOffer) {
+              this.notifications.warning(this.transloco.translate('agent.status.errorOfferMissed'));
+            }
+            this.isChanging.set(false);
+            this.statusSeq++; // an answer already on its way may predate the server's change
+            this.resync();
+            return EMPTY;
+          }
           // silent: a change the agent did not ask for (recovery) must not raise an error toast
           if (!options.silent) {
             this.notifications.error(this.transloco.translate('agent.status.errorChange'));

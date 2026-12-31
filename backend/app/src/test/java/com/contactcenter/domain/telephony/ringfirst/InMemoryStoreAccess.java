@@ -32,4 +32,15 @@ public final class InMemoryStoreAccess {
         service.setAnswerClaims(mock(AgentAnswerClaims.class));
         return service;
     }
+
+    /** BE-433: with real answer claims and the dialer takeover to be set by the caller. */
+    public static RingFirstServiceImpl dialerCoordinator(TelephonyAdapter adapter, AgentVoiceAddressResolver resolver,
+                                                         MobileDeviceService devices, ContactService contacts,
+                                                         UserService users, ApplicationEventPublisher events,
+                                                         AgentAnswerClaims claims, Clock clock) {
+        RingFirstServiceImpl service = (RingFirstServiceImpl) coordinator(adapter, resolver, devices, contacts, users,
+                events, new RingFirstProperties(), clock);
+        service.setAnswerClaims(claims);
+        return service;
+    }
 }

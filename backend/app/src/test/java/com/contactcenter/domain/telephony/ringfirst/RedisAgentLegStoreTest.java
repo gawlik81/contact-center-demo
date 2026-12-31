@@ -64,7 +64,7 @@ class RedisAgentLegStoreTest {
     @DisplayName("BE-357: nowe pola (ringTimeoutSeconds, dispositionStage, reconcileAttempts) przechodza round-trip i zmiane przez CAS")
     void newFieldsRoundTrip() {
         AgentLeg leg = newLeg().toBuilder().ringTimeoutSeconds(45).dispositionStage(1).reconcileAttempts(2)
-                .orphanEndPending(true).build();
+                .orphanEndPending(true).takeover(true).build();
 
         store.create(leg);
 
@@ -73,6 +73,7 @@ class RedisAgentLegStoreTest {
         assertThat(loaded.dispositionStage()).isEqualTo(1);
         assertThat(loaded.reconcileAttempts()).isEqualTo(2);
         assertThat(loaded.orphanEndPending()).isTrue();
+        assertThat(loaded.takeover()).isTrue();
         assertThat(store.compareAndSet(0, loaded.toBuilder().dispositionStage(2).reconcileAttempts(3).build()))
                 .isTrue();
         AgentLeg updated = store.find(leg.attemptId()).orElseThrow();
@@ -87,12 +88,13 @@ class RedisAgentLegStoreTest {
         AgentLeg leg = newLeg();
         store.create(leg);
         redis.opsForHash().delete(RedisAgentLegStore.LEG_KEY.formatted(leg.attemptId()), "ringTimeoutSeconds",
-                "dispositionStage", "reconcileAttempts");
+                "dispositionStage", "reconcileAttempts", "takeover");
 
         AgentLeg loaded = store.find(leg.attemptId()).orElseThrow();
         assertThat(loaded.ringTimeoutSeconds()).isZero();
         assertThat(loaded.dispositionStage()).isZero();
         assertThat(loaded.reconcileAttempts()).isZero();
+        assertThat(loaded.takeover()).as("BE-433").isFalse();
     }
 
     @Test

@@ -256,6 +256,7 @@
       "offline": "Offline",
       "breakDuration": "Dauer der Pause",
       "errorLoad": "Agentenstatus konnte nicht geladen werden.",
+      "errorOfferMissed": "Direkt nach einem verpassten Anruf kann der Status Beschäftigt nicht gesetzt werden. Versuchen Sie es gleich erneut.",
       "errorChange": "Status konnte nicht geändert werden. Bitte erneut versuchen.",
       "changedAnnouncement": "Status geändert auf: {{status}}",
       "reason": {
@@ -459,6 +460,7 @@
         "transfer": {
           "targetNoDevice": "Nicht übergeben. Dieser Agent hat kein aktives Mobilgerät. Wählen Sie einen anderen Agenten oder eine Warteschlange.",
           "targetOnMobile": "Nicht übergeben. Dieser Agent telefoniert in der Mobil-App, und die Übergabe auf ein Telefon wird noch nicht unterstützt. Wählen Sie einen anderen Agenten oder eine Warteschlange.",
+          "targetUnavailable": "Nicht übergeben. Dieser Agent kann gerade keinen Anruf annehmen. Wählen Sie einen anderen Agenten oder eine Warteschlange.",
           "agentUnavailable": "Nicht übergeben. Dieser Agent ist gerade nicht erreichbar oder der Anruf ist bereits beendet. Wählen Sie einen anderen Agenten oder eine Warteschlange.",
           "queueUnavailable": "Nicht übergeben. Diese Warteschlange ist nicht verfügbar oder der Anruf ist bereits beendet. Wählen Sie eine andere Warteschlange.",
           "phoneFailed": "Nicht übergeben. Diese Nummer ist nicht erreichbar oder der Anruf ist bereits beendet. Prüfen Sie die Nummer und versuchen Sie es erneut.",
@@ -469,6 +471,7 @@
         },
         "tokenRefresh": "Der Telefoniezugang konnte nicht erneuert werden. Neue Anrufe kommen eventuell nicht mehr an. Erneut versuchen; bei wiederholtem Fehler die Seite nach dem Gespräch neu laden.",
         "action": {
+          "hangupNotConnected": "Der Anruf wird noch verbunden. Versuchen Sie in einem Moment erneut aufzulegen.",
           "hangup": "Der Anruf wurde nicht beendet. Der Kunde ist eventuell noch in der Leitung. Legen Sie erneut auf.",
           "reject": "Der Anruf konnte nicht abgelehnt werden. Der Kunde wartet eventuell noch in der Leitung. Versuchen Sie es erneut.",
           "rejectWhileAnswering": "Der Anruf wird gerade in einem anderen Tab oder auf einem anderen Gerät angenommen. Falls er weiter klingelt, lehnen Sie ihn erneut ab.",
@@ -575,6 +578,14 @@
       "limitGeneral": "Sie haben das Limit aktiver Kontakte erreicht.",
       "endedBeforeAnswer": "Der Anruf wurde beendet, bevor er angenommen werden konnte.",
       "answeredElsewhere": "Der Anruf wurde bereits in einem anderen Tab oder auf einem anderen Gerät angenommen.",
+      "offeredOnPhone": "Dieser Anruf klingelt auf Ihrem Telefon. Nehmen Sie ihn dort an.",
+      "offerGone": "Dieser Anruf wird Ihnen nicht mehr angeboten.",
+      "withdrawn": {
+        "NO_ANSWER": "Der Anruf wurde nicht rechtzeitig verbunden. Sie sind in der Pause. Ändern Sie Ihren Status, sobald Sie Kontakte annehmen können.",
+        "REJECTED": "Der Anruf wurde in einem anderen Tab oder auf einem anderen Gerät abgelehnt.",
+        "UNREACHABLE": "Ihr Gerät war nicht erreichbar. Prüfen Sie die Telefonie und Ihren Status.",
+        "CANCELED": "Der ausgehende Anruf wurde abgebrochen."
+      },
       "systemNotificationTitle": "Eingehender Anruf",
       "labelAsync": "Neuer Kontakt",
       "goToContact": "Zum Kontakt",

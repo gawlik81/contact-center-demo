@@ -44,6 +44,12 @@ import java.util.UUID;
  *                         unanswered end ends the customer's call instead of re-queuing the contact
  * @param orphanEndPending BE-360: the provider did not accept the end of a leg whose SID arrived after the attempt was
  *                         closed; the reconciliation retries it
+ * @param web              BE-433: the leg rings the agent's browser (only a takeover of a dialer / callback call does
+ *                         that); it is answered with {@code /answer}, declined with {@code /reject}
+ * @param takeover         BE-433: the leg of a progressive dialer / scheduled callback call ({@code outbound} is also
+ *                         set, but the app is NOT told {@code intent=outbound}); an unanswered end puts the agent on
+ *                         BREAK and passes the call to another agent ({@link DialerLegTakeover}). Absent in attempts
+ *                         stored by an older instance: {@code false}
  */
 @Builder(toBuilder = true)
 public record AgentLeg(
@@ -70,5 +76,7 @@ public record AgentLeg(
         Instant answeredAt,
         Instant endedAt,
         boolean outbound,
-        boolean orphanEndPending) {
+        boolean orphanEndPending,
+        boolean takeover,
+        boolean web) {
 }

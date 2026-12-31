@@ -11,6 +11,8 @@ import com.contactcenter.security.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -49,6 +51,9 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
     private final UserService userService;
     /** BE-359: schedules the automatic return of an agent whose call was dialled to the PHONE. */
     private final MobileAfterContactService mobileAfterContact;
+
+    @org.springframework.beans.factory.annotation.Value("${dialer.callback-executor.max-agent-retries:3}")
+    private int maxCallbackAgentRetries = 3;
 
     // =========================================================================
     // RabbitMQ listener – zakończenie połączenia kampanijnego (call.hangup)
@@ -486,9 +491,11 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
         // ring-timeout job until the record is settled, so nothing sees "not a campaign call" in a restore window and a
         // failed UPDATE needs no compensation (the OrphanedDialingReaper never counts an attempt for a transient
         // error). Two winners are harmless: the UPDATE is conditional on status / agent, the loser gets rows == 0.
+        // BE-433: a scheduled callback goes back to the list; its campaign record (if any) waits for it
+        CallbackRequeue callback = requeueCallback(callSid);
         String callState = redisTemplate.opsForValue().get("dialer:call:" + callSid);
         if (callState == null) {
-            return false;
+            return callback != null;
         }
         String[] parts = callState.split(",");
         UUID recordId;
@@ -515,10 +522,11 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
             int retryDelayMinutes = campaign != null ? campaign.getRetryDelayMinutes() : DEFAULT_RETRY_DELAY_MINUTES;
 
             setTenantContextInJdbc(tenantId);
+            String recordStatus = callback != null && callback.pending() ? "CALLBACK" : "NO_ANSWER";
             rows = jdbcTemplate.update(
                     """
                     UPDATE campaign_contact
-                    SET status = 'NO_ANSWER',
+                    SET status = ?,
                         attempt_count = CASE WHEN ? THEN attempt_count ELSE GREATEST(attempt_count - 1, 0) END,
                         next_attempt_at = NOW() + (? * INTERVAL '1 minute'),
                         dialing_agent_id = NULL,
@@ -529,7 +537,7 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
                       AND status IN ('DIALING', 'CONNECTED')
                       AND (dialing_agent_id IS NULL OR dialing_agent_id = ?::uuid)
                     """,
-                    callbackAttempt, retryDelayMinutes, recordId.toString(), campaignId.toString(),
+                    recordStatus, callbackAttempt, retryDelayMinutes, recordId.toString(), campaignId.toString(),
                     tenantId.toString(), agentId.toString());
         } catch (RuntimeException e) {
             // nothing was claimed: the call state is untouched and the next pass / the reaper sees the record as before
@@ -551,6 +559,75 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
         }
         // nothing to release: the record was already closed / re-claimed by someone else
         return rows > 0;
+    }
+
+    /** {@code pending} = the callback is back on the list; {@code false} = the retry limit is used up (FAILED). */
+    private record CallbackRequeue(boolean pending) { }
+
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
+    }
+
+    /**
+     * BE-433: nobody took the call of a scheduled callback. It goes back to PENDING after the usual retry delay, at most
+     * {@code maxAgentRetries} times (counted in Redis), then FAILED.
+     *
+     * @return {@code null} when the call is not a callback or its row is not one to move
+     */
+    private CallbackRequeue requeueCallback(String callSid) {
+        String key = DialerAgentLegs.callbackKey(callSid);
+        String value = redisTemplate.opsForValue().get(key);
+        if (value == null) {
+            return null;
+        }
+        String[] parts = value.split(",");
+        UUID callbackId = UUID.fromString(parts[0]);
+        UUID tenantId = UUID.fromString(parts[1]);
+        int delay = DEFAULT_RETRY_DELAY_MINUTES;
+        if (parts.length > 2) {
+            Campaign campaign = loadCampaignOrNull(UUID.fromString(parts[2]), tenantId);
+            if (campaign != null) {
+                delay = campaign.getRetryDelayMinutes();
+            }
+        }
+        String retriesKey = "dialer:callback-agent-retries:" + callbackId;
+        String used = redisTemplate.opsForValue().get(retriesKey);
+        boolean requeue = (used == null ? 0 : Integer.parseInt(used)) < maxCallbackAgentRetries;
+
+        setTenantContextInJdbc(tenantId);
+        int rows = jdbcTemplate.update(
+                """
+                UPDATE scheduled_callback
+                SET status = ?,
+                    scheduled_at = CASE WHEN ? THEN NOW() + (? * INTERVAL '1 minute') ELSE scheduled_at END,
+                    updated_at = NOW()
+                WHERE callback_id = ?::uuid AND tenant_id = ?::uuid AND status IN ('PROCESSING', 'COMPLETED')
+                """,
+                requeue ? "PENDING" : "FAILED", requeue, delay, callbackId.toString(), tenantId.toString());
+        // Redis only after the commit: a rolled back update must find the reference again on the retry
+        boolean counted = requeue && rows > 0;
+        afterCommit(() -> {
+            redisTemplate.delete(key);
+            if (counted) {
+                redisTemplate.opsForValue().increment(retriesKey);
+                redisTemplate.expire(retriesKey, java.time.Duration.ofDays(7));
+            }
+        });
+        if (rows == 0) {
+            return null;
+        }
+        log.info("[DialerHandler] Oddzwonienia nie przejął żaden agent: callbackId={}, tenant={}, wraca na listę={}",
+                callbackId, tenantId, requeue);
+        return new CallbackRequeue(requeue);
     }
 
     // =========================================================================
@@ -721,6 +798,11 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
         }
         if (agentId != null) {
             redisTemplate.delete("dialer:agent:" + agentId);
+            // BE-433: ring-first call - the status of a phone agent follows the agent's LEG (answered: BUSY, then
+            // AFTER_CONTACT once by MobileAfterContactService; not answered: BREAK or untouched), never this path
+            if (callSid != null && Boolean.TRUE.equals(redisTemplate.hasKey(DialerAgentLegs.markerKey(callSid)))) {
+                return;
+            }
             // Ustaw AFTER_CONTACT – zapobiega ponownemu wydzwonieniu przez pollAvailableAgents()
             // zanim agent zapisze dyspozycję i ręcznie wróci do AVAILABLE.
             // Zmiana tylko z AVAILABLE/BUSY – nie nadpisuje BREAK/OFFLINE/INACTIVE.

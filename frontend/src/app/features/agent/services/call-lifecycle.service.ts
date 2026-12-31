@@ -22,6 +22,7 @@ import {
   CallConsultAnsweredPayload,
   CallAnsweredByAgentPayload,
   CallConsultTransferredPayload,
+  CallOfferWithdrawnPayload,
 } from '../models/ws-event.model';
 
 /**
@@ -101,18 +102,28 @@ export class CallLifecycleService {
   }
 
   /**
-   * When a call transitions to ACTIVE (agent answers), sets the agent status to BUSY
-   * so the backend dialer skips this agent during poll for available agents.
+   * True once a call is ACTIVE and the server has taken the answer. The optimistic ACTIVE alone is
+   * not enough (BE-433): an offer that has moved on puts the agent on BREAK, and a BUSY sent on the
+   * click would overwrite it.
+   */
+  private readonly onCall = computed(() => {
+    const s = this.softphoneService.session();
+    return s?.state === 'ACTIVE' && !this.softphoneService.isAnswerUnconfirmed(s.contactId);
+  });
+
+  /**
+   * When the agent is on a call, sets the agent status to BUSY so the backend dialer skips this
+   * agent during poll for available agents.
    */
   private readonly activeEffect = effect(() => {
-    const state = this.sessionState();
-    if (state === 'ACTIVE') {
+    if (this.onCall()) {
       untracked(() => {
+        const contactId = this.softphoneService.session()!.contactId;
         const current = this.statusService.currentStatus();
         // Remember the status the answer replaces, in case the backend refuses the answer.
-        this.statusBeforeBusy = current === 'BUSY' ? null : current;
+        this.statusBeforeBusy = current === 'BUSY' ? null : { contactId, status: current };
         this.statusService
-          .changeStatus('BUSY')
+          .changeStatus('BUSY', { yieldToMissedOffer: true })
           .pipe(takeUntilDestroyed(this.destroyRef))
           .subscribe();
       });
@@ -124,15 +135,33 @@ export class CallLifecycleService {
     // The backend refused the answer: the call is not this agent's (or is already gone).
     this.softphoneService.answerRefused$
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(({ contactId, status }) => {
+      .subscribe(({ contactId, status, code }) => {
         const tab = this.findPhoneTab(contactId);
         if (tab) this.tabStore.closeTab(tab.id);
         this.alerts.dismissAlert();
+        if (code === 'OFFERED_ON_PHONE' || code === 'OFFER_GONE') {
+          // The server owns the status now (BREAK after a missed offer): never restore over it.
+          this.notifications.info(
+            this.transloco.translate(
+              code === 'OFFERED_ON_PHONE'
+                ? 'agent.incomingCall.offeredOnPhone'
+                : 'agent.incomingCall.offerGone',
+            ),
+          );
+          this.adoptServerStatus();
+          return;
+        }
         if (status === 404) {
           // The customer hung up before the answer reached the server.
           this.notifications.info(this.transloco.translate('agent.incomingCall.endedBeforeAnswer'));
         }
-        this.restoreStatusBeforeAnswer();
+        this.restoreStatusBeforeAnswer(contactId);
+      });
+    this.softphoneService.offerLost$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((contactId) => {
+        this.closeRingingCard(contactId);
+        this.adoptServerStatus();
       });
     this.softphoneService.callRejected$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -178,26 +207,74 @@ export class CallLifecycleService {
   }
 
   /** Status the agent had when the answer flipped them to BUSY; null when nothing was changed. */
-  private statusBeforeBusy: AgentStatus | null = null;
+  private statusBeforeBusy: { contactId: string; status: AgentStatus } | null = null;
 
   /**
-   * The optimistic ACTIVE state already moved the agent to BUSY. Put back what they had (BREAK,
-   * ACW, BUSY with another contact...), never a guessed AVAILABLE.
+   * A refusal that came after the slow-answer fallback had already moved the agent to BUSY. Put back
+   * what they had (BREAK, ACW, BUSY with another contact...), never a guessed AVAILABLE.
    */
-  private restoreStatusBeforeAnswer(attempt = 0): void {
+  private restoreStatusBeforeAnswer(contactId: string, attempt = 0): void {
     const prior = this.statusBeforeBusy;
-    if (prior === null) return;
+    if (prior?.contactId !== contactId) return;
     if (this.statusService.isChanging() && attempt < 5) {
       // The BUSY change is still in flight and a second change would be dropped.
-      setTimeout(() => this.restoreStatusBeforeAnswer(attempt + 1), 200);
+      setTimeout(() => this.restoreStatusBeforeAnswer(contactId, attempt + 1), 200);
       return;
     }
     this.statusBeforeBusy = null;
-    if (prior === 'BUSY' || this.statusService.currentStatus() !== 'BUSY') return;
+    if (this.statusService.currentStatus() !== 'BUSY') return;
     this.statusService
-      .changeStatus(prior, { silent: true })
+      .changeStatus(prior.status, { silent: true })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe();
+  }
+
+  /**
+   * The server changed (or kept) the status of an agent whose offer it took back. A BUSY still on
+   * its way would show over it, so the server's value is read once that has settled.
+   */
+  private adoptServerStatus(undoAcw = false, attempt = 0): void {
+    this.statusBeforeBusy = null;
+    if (this.statusService.isChanging() && attempt < 25) {
+      setTimeout(() => this.adoptServerStatus(undoAcw, attempt + 1), 200);
+      return;
+    }
+    if (undoAcw && this.statusService.currentStatus() === 'AFTER_CONTACT') {
+      // Our own AFTER_CONTACT for a call that never connected; the server had made the agent free.
+      this.statusService
+        .changeStatus('AVAILABLE', { silent: true })
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe();
+      return;
+    }
+    this.statusService.resync();
+  }
+
+  /**
+   * CALL_OFFER_WITHDRAWN (BE-433): closes whatever this tab shows of the offer. Sends nothing about
+   * the call. A repeated or late event finds nothing and says nothing.
+   */
+  private onOfferWithdrawn({ contactId, reason }: CallOfferWithdrawnPayload): void {
+    const session = this.softphoneService.session();
+    const hasSession = session?.contactId === contactId;
+    const tab = this.findPhoneTab(contactId);
+    // CALL_HANGUP can get here first and start after-contact work for the never connected call.
+    const acwStarted = (hasSession && session?.state === 'ENDED') || tab?.status === 'WRAPPING';
+    const ownReject = hasSession && this.softphoneService.isPending('reject');
+    // Also without a card: CALL_OUTBOUND travels another way and may still be coming.
+    this.tabStore.markContactClosed(contactId);
+    if (this.alerts.pendingAlert()?.contactId === contactId) this.alerts.dismissAlert();
+    if (!hasSession && !tab) return;
+
+    this.softphoneService.dropOffer(contactId);
+    if (tab) this.tabStore.closeTab(tab.id);
+    if (!(reason === 'REJECTED' && ownReject)) {
+      const key = `agent.incomingCall.withdrawn.${reason}`;
+      this.notifications[reason === 'UNREACHABLE' ? 'warning' : 'info'](
+        this.transloco.translate(key),
+      );
+    }
+    this.adoptServerStatus(acwStarted);
   }
 
   // ── Public API ─────────────────────────────────────────────────────────────
@@ -453,6 +530,13 @@ export class CallLifecycleService {
       .subscribe((e: WsEvent) =>
         this.softphoneService.confirmHandover(e.payload as CallConsultTransferredPayload),
       );
+
+    this.ws.events$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        filter((e: WsEvent) => e.eventType === 'CALL_OFFER_WITHDRAWN'),
+      )
+      .subscribe((e: WsEvent) => this.onOfferWithdrawn(e.payload as CallOfferWithdrawnPayload));
 
     // Unicast on answer to every tab of the agent: the ones still ringing drop their copy.
     this.ws.events$

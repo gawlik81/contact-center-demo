@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.domain.routing.AgentChannelEligibility;
 import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.tenant.Tenant;
@@ -60,6 +61,16 @@ class ScheduledCallbackExecutor {
     private final StringRedisTemplate redisTemplate;
     private final LockSkipMetrics lockSkipMetrics;
     private final ProgressiveDialerService progressiveDialerService;
+
+    private AgentChannelEligibility channelEligibility;
+    private DialerAgentLegs agentLegs;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMobileSupport(AgentChannelEligibility channelEligibility,
+                          @org.springframework.context.annotation.Lazy DialerAgentLegs agentLegs) {
+        this.channelEligibility = channelEligibility;
+        this.agentLegs = agentLegs;
+    }
 
     @Value("${dialer.callback-executor.batch-size:50}")
     private int batchSize;
@@ -183,7 +194,7 @@ class ScheduledCallbackExecutor {
         try {
             String fromNumber = resolveCallbackFromNumber(callback.getTenantId());
 
-            session = telephonyAdapter.initiateCall(
+            java.util.function.Supplier<CallSession> call = () -> telephonyAdapter.initiateCall(
                     callback.getTenantId(),
                     fromNumber,
                     callback.getPhone(),
@@ -191,6 +202,8 @@ class ScheduledCallbackExecutor {
                     callback.getCampaignId(),   // campaignId – null dla callbacków inbound (nie kampanijnych)
                     callback.getCallbackId()    // powiąż kontakt z oddzwonieniem
             );
+            session = agentLegs == null || callback.getAgentId() == null ? call.get()
+                    : agentLegs.placeCall(callback.getTenantId(), callback.getAgentId(), call);
         } catch (TelephonyAdapter.TelephonyException e) {
             // Definite rejection by the provider: no call exists, the record goes back to the callback queue.
             log.error("[CallbackExecutor] Błąd telefonii dla callbackId={}: {}",
@@ -248,6 +261,31 @@ class ScheduledCallbackExecutor {
             log.warn("[CallbackExecutor] Połączenie zainicjowane, ale zapis COMPLETED dla callbacku {} nie powiódł się "
                     + "(zostanie rozstrzygnięty przez reaper): {}", callback.getCallbackId(), e.getMessage());
         }
+
+        // BE-433: the reference lets "nobody took it" put the callback back. Saved AFTER the COMPLETED write, which
+        // would otherwise overwrite that PENDING
+        saveCallbackRef(callback, session);
+
+        // ring-first for a MOBILE agent - after COMPLETED, which an immediate give-up moves back
+        if (agentLegs != null && callback.getAgentId() != null && session != null) {
+            agentLegs.ring(callback.getTenantId(), callback.getAgentId(), session.getContactId(), session.getCallId(),
+                    callback.getPhone(), callback.getCampaignId());
+        }
+    }
+
+    private void saveCallbackRef(ScheduledCallback callback, CallSession session) {
+        if (session == null || session.getCallId() == null) {
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set(DialerAgentLegs.callbackKey(session.getCallId()),
+                    callback.getCallbackId() + "," + callback.getTenantId()
+                            + (callback.getCampaignId() != null ? "," + callback.getCampaignId() : ""),
+                    1800, TimeUnit.SECONDS);
+        } catch (RuntimeException e) {
+            log.warn("[CallbackExecutor] Nie zapisano powiązania połączenia z oddzwonieniem: callbackId={}, error={}",
+                    callback.getCallbackId(), e.getMessage());
+        }
     }
 
     /** Redis keys that let {@code DialerCallbackHandler} settle the result of a campaign callback call. */
@@ -304,6 +342,13 @@ class ScheduledCallbackExecutor {
                 log.debug(
                         "[CallbackExecutor] Agent {} niedostępny – cofam callback {} do PENDING",
                         callback.getAgentId(), callback.getCallbackId());
+                callbackRepository.updateStatus(callback.getCallbackId(), "PENDING", callback.getTenantId());
+                return false;
+            }
+
+            // BE-433: a MOBILE agent without a reachable device waits, like an unavailable one
+            if (channelEligibility != null
+                    && !channelEligibility.canTakePhoneCall(callback.getTenantId(), callback.getAgentId())) {
                 callbackRepository.updateStatus(callback.getCallbackId(), "PENDING", callback.getTenantId());
                 return false;
             }

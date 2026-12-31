@@ -1,5 +1,6 @@
 package com.contactcenter.domain;
 
+import com.contactcenter.support.RedisSessionCasStub;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.mobiledevice.AgentVoiceAddress;
 import com.contactcenter.domain.mobiledevice.VoiceEndpoint;
@@ -170,6 +171,7 @@ class TwilioTelephonyAdapterTest {
         @SuppressWarnings("unchecked")
         ValueOperations<String, Object> valueOps = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        RedisSessionCasStub.stub(redisTemplate);
 
         doAnswer(inv -> {
             redisStore.put(inv.getArgument(0), inv.getArgument(1));

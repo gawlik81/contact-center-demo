@@ -1,5 +1,6 @@
 package com.contactcenter.domain.websocket;
 
+import com.contactcenter.domain.telephony.WebOffer;
 import com.contactcenter.domain.telephony.CallEvent;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import lombok.RequiredArgsConstructor;
@@ -331,7 +332,10 @@ class RabbitToWebSocketRelay {
             return;
         }
         // Połączenie wychodzące przypisane do konkretnego agenta → unicast
-        broadcaster.sendToUser(callEvent.getAgentId(), WebSocketEvent.callOutbound(callEvent));
+        // BE-433: a call that rings on the agent's phone must not show a ringing card in their browser
+        if (!WebOffer.isNotOffered(callEvent)) {
+            broadcaster.sendToUser(callEvent.getAgentId(), WebSocketEvent.callOutbound(callEvent));
+        }
         // Supervisorzy widzą połączenia wychodzące (jak przychodzące)
         broadcaster.sendToTenantSupervisors(callEvent.getTenantId(), WebSocketEvent.callOutbound(callEvent));
         log.debug("[WS-Relay] CALL_OUTBOUND → agentId={}, callId={}", callEvent.getAgentId(), callEvent.getCallId());

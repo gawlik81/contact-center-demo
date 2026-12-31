@@ -17,6 +17,7 @@ import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.domain.user.UserService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,8 @@ import java.util.List;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 
 /**
@@ -97,6 +100,8 @@ public class RingFirstServiceImpl implements RingFirstService {
     private static final Duration OUTBOUND_PASS_BUDGET = Duration.ofSeconds(10);
     private static final Duration OUTBOUND_MAX_RETRY_DELAY = Duration.ofMinutes(5);
     private static final Duration OUTBOUND_RETRY_DELAY = Duration.ofSeconds(10);
+    /** BE-433: retries of a failing takeover stop this long after the unanswered end: the customer is waiting. */
+    static final Duration TAKEOVER_MAX_AGE = Duration.ofSeconds(60);
 
     private final AgentLegStore store;
     private final TelephonyAdapter telephony;
@@ -111,7 +116,10 @@ public class RingFirstServiceImpl implements RingFirstService {
     private final ReleaseExclusionStore exclusions;
     private final RingFirstMetrics metrics;
     private AgentAnswerClaims answerClaims;
+    private DialerLegTakeover dialerTakeover;
     private final Clock clock;
+    /** BE-433: where a takeover started by a request runs; in the calling thread unless Spring provides a pool. */
+    private Executor takeoverExecutor = Runnable::run;
 
     @Autowired
     public RingFirstServiceImpl(AgentLegStore store, @Lazy TelephonyAdapter telephony,
@@ -150,6 +158,18 @@ public class RingFirstServiceImpl implements RingFirstService {
         this.answerClaims = answerClaims;
     }
 
+    /** BE-433. Lazy: the takeover itself dials through this service. */
+    @Autowired
+    public void setDialerTakeover(@Lazy DialerLegTakeover dialerTakeover) {
+        this.dialerTakeover = dialerTakeover;
+    }
+
+    /** BE-433: a takeover makes several provider requests: not inside the agent's {@code /reject}. */
+    @Autowired
+    public void setTakeoverExecutor(@Qualifier("applicationTaskExecutor") Executor takeoverExecutor) {
+        this.takeoverExecutor = takeoverExecutor;
+    }
+
     // =========================================================================
     // Assignment -> leg
     // =========================================================================
@@ -180,7 +200,7 @@ public class RingFirstServiceImpl implements RingFirstService {
             }
             // BE-357: the tenant's ring time, stored on the attempt
             return dial(tenantId, contactId, agentId, address.get(), queueName, customerNumber,
-                    ringTimeoutOf(tenantId), false);
+                    ringTimeoutOf(tenantId), false, false);
         } catch (RuntimeException e) {
             // never undo the assignment because of a failure here: the contact stays ASSIGNED, the monitor handles it
             log.error("[RingFirst] Błąd przy tworzeniu nogi agenta (kontakt zostaje ASSIGNED): tenant={}, "
@@ -191,6 +211,23 @@ public class RingFirstServiceImpl implements RingFirstService {
 
     @Override
     public Decision onOutboundCall(UUID tenantId, UUID contactId, UUID agentId, String customerNumber) {
+        return ringForOutbound(tenantId, contactId, agentId, null, customerNumber, false, false);
+    }
+
+    @Override
+    public Decision onDialerCall(UUID tenantId, UUID contactId, UUID agentId, String queueName,
+                                 String customerNumber) {
+        return ringForOutbound(tenantId, contactId, agentId, queueName, customerNumber, true, false);
+    }
+
+    @Override
+    public Decision onDialerTakeover(UUID tenantId, UUID contactId, UUID agentId, String queueName,
+                                     String customerNumber) {
+        return ringForOutbound(tenantId, contactId, agentId, queueName, customerNumber, true, true);
+    }
+
+    private Decision ringForOutbound(UUID tenantId, UUID contactId, UUID agentId, String queueName,
+                                     String customerNumber, boolean takeover, boolean allowWeb) {
         try {
             Optional<AgentVoiceAddress> address = addressResolver.resolve(tenantId, agentId);
             if (address.isEmpty()) {
@@ -198,15 +235,17 @@ public class RingFirstServiceImpl implements RingFirstService {
                         tenantId, contactId, agentId);
                 return Decision.NO_DIAL_TARGET;
             }
-            if (address.get().channel() != VoiceEndpoint.MOBILE) {
+            if (address.get().channel() != VoiceEndpoint.MOBILE && !allowWeb) {
                 return Decision.NOT_APPLICABLE;
             }
             if (tenantStatusGate.isBlocked(tenantId)) {
                 return Decision.TENANT_BLOCKED;
             }
-            int timeout = properties.getOutboundAnswerTimeoutSeconds() > 0
+            // a dialer leg rings like an incoming call; only the agent's own call has the override
+            int timeout = !takeover && properties.getOutboundAnswerTimeoutSeconds() > 0
                     ? properties.getOutboundAnswerTimeoutSeconds() : ringTimeoutOf(tenantId);
-            return dial(tenantId, contactId, agentId, address.get(), null, customerNumber, timeout, true);
+            return dial(tenantId, contactId, agentId, address.get(), queueName, customerNumber, timeout, true,
+                    takeover);
         } catch (RuntimeException e) {
             log.error("[RingFirst] Błąd przy tworzeniu nogi agenta (wychodzące): tenant={}, contactId={}, agentId={}, "
                     + "error={}", tenantId, contactId, agentId, e.getMessage(), e);
@@ -230,21 +269,22 @@ public class RingFirstServiceImpl implements RingFirstService {
     }
 
     private Decision dial(UUID tenantId, UUID contactId, UUID agentId, AgentVoiceAddress address, String queueName,
-                          String customerNumber, int ringTimeout, boolean outbound) {
+                          String customerNumber, int ringTimeout, boolean outbound, boolean takeover) {
         UUID attemptId = UUID.randomUUID();
         // the ring time is stored on the attempt, so that the provider timeout and the monitor shield of THIS attempt
         // agree even if the setting changes meanwhile
         // registered BEFORE the request, so that a callback that outruns the create response finds the attempt
         store.create(AgentLeg.builder().attemptId(attemptId).tenantId(tenantId).contactId(contactId)
                 .agentId(agentId).status(AgentLegStatus.DIALING).ringTimeoutSeconds(ringTimeout)
-                .createdAt(clock.instant()).outbound(outbound).build());
+                .createdAt(clock.instant()).outbound(outbound).takeover(takeover)
+                .web(address.channel() == VoiceEndpoint.WEB).build());
         if (outbound) {
             // before the request: a crash or a lost response must not leave the customer waiting for ever
             store.watchOutbound(new AgentLegStore.OutboundWatch(tenantId, contactId, attemptId),
                     clock.instant().plus(properties.monitorSkipMaxAge(ringTimeout)));
         }
         AgentLegRequest request = new AgentLegRequest(attemptId, tenantId, contactId, agentId, address,
-                CallerLabel.label(queueName, customerNumber), ringTimeout, outbound);
+                CallerLabel.label(queueName, customerNumber), ringTimeout, outbound && !takeover);
         try {
             AgentLegHandle handle = telephony.startAgentLeg(request);
             bind(attemptId, handle);
@@ -515,6 +555,11 @@ public class RingFirstServiceImpl implements RingFirstService {
             // customer session is left alone (no answer time, no CALL_ANSWERED). Only the agent becomes BUSY.
             if (!legAlreadyEnded) {
                 markBusy(leg.agentId(), leg.tenantId());
+                if (leg.takeover()) {
+                    connectDialerLeg(leg);
+                }
+            } else if (leg.takeover()) {
+                recordDialerAgent(leg);
             }
             return;
         }
@@ -558,6 +603,93 @@ public class RingFirstServiceImpl implements RingFirstService {
         log.info("[RingFirst] Agent odebrał: kontakt {}, agent BUSY: tenant={}, contactId={}, agentId={}",
                 assigned == AssignResult.DONE ? "ACTIVE" : "BEZ PRZYDZIAŁU (assignPending)", leg.tenantId(),
                 leg.contactId(), leg.agentId());
+    }
+
+    /** BE-433: the web agent's mute / hang-up act on the session's agent leg; the dialer's ACW applies from here. */
+    private void connectDialerLeg(AgentLeg leg) {
+        if (leg.web()) {
+            try {
+                telephony.bindAgentLeg(leg.tenantId(), leg.contactId(), leg.legSid());
+            } catch (RuntimeException e) {
+                log.error("[RingFirst] Nie udało się podpiąć nogi agenta: contactId={}, error={}", leg.contactId(),
+                        e.getMessage(), e);
+            }
+        }
+        try {
+            dialerTakeover.legAnswered(leg);
+        } catch (RuntimeException e) {
+            log.error("[RingFirst] Nie udało się zapisać odebrania nogi dialera: contactId={}, error={}",
+                    leg.contactId(), e.getMessage(), e);
+        }
+    }
+
+    private void recordDialerAgent(AgentLeg leg) {
+        try {
+            dialerTakeover.endedLegAnswered(leg);
+        } catch (RuntimeException e) {
+            log.warn("[RingFirst] Nie udało się zapisać etapu AGENT: contactId={}, error={}", leg.contactId(),
+                    e.getMessage());
+        }
+    }
+
+    @Override
+    public boolean declineWebOffer(UUID tenantId, UUID contactId, UUID agentId) {
+        AgentLeg current = store.findCurrentByContact(tenantId, contactId)
+                .filter(l -> l.takeover() && l.web() && agentId.equals(l.agentId())).orElse(null);
+        if (current == null) {
+            return false;
+        }
+        Instant now = clock.instant();
+        // NOT endRequested: that would mean "the server gave the call up" and nobody would take it over
+        Change change = mutate(current.attemptId(), l -> l.status() == AgentLegStatus.ENDED || l.answeredAt() != null
+                ? Optional.empty() : Optional.of(l.toBuilder().status(AgentLegStatus.ENDED)
+                        .outcome(AgentLegOutcome.REJECTED).endedAt(now).build()));
+        if (change == null) {
+            return false;
+        }
+        AgentLeg ended = change.after();
+        if (ended.legSid() != null && !tryEndLeg(ended, ended.legSid(), AgentLegEndMode.CANCEL)
+                && !tryEndLeg(ended, ended.legSid(), AgentLegEndMode.COMPLETE)) {
+            mutate(ended.attemptId(), l -> Optional.of(l.toBuilder().orphanEndPending(true).build()));
+        }
+        metrics.unanswered(ended.outcome(), ended.ringingAt() != null);
+        // the BREAK before the response; passing the call on after it
+        try {
+            breakAgentOfDialerLeg(ended);
+        } catch (RuntimeException e) {
+            log.warn("[RingFirst] BREAK po odrzuceniu nie powiódł się (ponowi przekazanie): attemptId={}, error={}",
+                    ended.attemptId(), e.getMessage());
+        }
+        try {
+            // a task lost with the instance (or stuck in the queue) is picked up well within TAKEOVER_MAX_AGE, not
+            // only at the ring time bound of the watch set when the leg was dialled
+            store.watchOutbound(new AgentLegStore.OutboundWatch(tenantId, contactId, ended.attemptId()),
+                    clock.instant().plus(OUTBOUND_RETRY_DELAY));
+        } catch (RuntimeException e) {
+            log.warn("[RingFirst] Nie udało się przyspieszyć rekoncyliacji: attemptId={}, error={}",
+                    ended.attemptId(), e.getMessage());
+        }
+        try {
+            takeoverExecutor.execute(() -> continueDeclinedCall(tenantId, ended.attemptId()));
+        } catch (RejectedExecutionException e) {
+            continueDeclinedCall(tenantId, ended.attemptId());
+        }
+        return true;
+    }
+
+    /** A lost or failed task is picked up by the outbound reconciliation, which still watches the attempt. */
+    private void continueDeclinedCall(UUID tenantId, UUID attemptId) {
+        TenantContext.Snapshot previous = TenantContext.snapshot();
+        TenantContext.setTenantId(tenantId);
+        try {
+            store.find(attemptId).ifPresent(this::applyOutboundDisposition);
+        } catch (RuntimeException e) {
+            log.error("[RingFirst] Przekazanie odrzuconego połączenia nie powiodło się: attemptId={}, error={}",
+                    attemptId, e.getMessage(), e);
+        } finally {
+            TenantContext.clear();
+            TenantContext.restore(previous);
+        }
     }
 
     /** Never throws: the agent is on a live call, the claim must not break its bookkeeping. */
@@ -644,7 +776,18 @@ public class RingFirstServiceImpl implements RingFirstService {
         if (current.isEmpty()) {
             return false;
         }
-        requestEnd(current.get(), "klient rozłączył rozmowę");
+        AgentLeg leg = current.get();
+        // before the caller publishes CALL_HANGUP: the card of a never connected call must be gone by then
+        if (leg.takeover() && leg.web() && leg.answeredAt() == null && !leg.endRequested()
+                && leg.status() != AgentLegStatus.ENDED) {
+            try {
+                dialerTakeover.webOfferCancelled(leg);
+            } catch (RuntimeException e) {
+                log.warn("[RingFirst] Nie udało się wycofać oferty web: attemptId={}, error={}", leg.attemptId(),
+                        e.getMessage());
+            }
+        }
+        requestEnd(leg, "klient rozłączył rozmowę");
         return true;
     }
 
@@ -735,8 +878,11 @@ public class RingFirstServiceImpl implements RingFirstService {
             metrics.unanswered(leg.outcome(), leg.ringingAt() != null);
         }
         try {
-            events.publishEvent(new AgentLegEndedEvent(leg.tenantId(), leg.contactId(), leg.agentId(),
-                    leg.attemptId(), leg.legSid(), leg.outcome(), leg.ringingAt() != null, leg.endedAt()));
+            // the subscribers handle the agent's PHONE (mobile ACW): a browser leg is not their business
+            if (!leg.web()) {
+                events.publishEvent(new AgentLegEndedEvent(leg.tenantId(), leg.contactId(), leg.agentId(),
+                        leg.attemptId(), leg.legSid(), leg.outcome(), leg.ringingAt() != null, leg.endedAt()));
+            }
         } catch (RuntimeException e) {
             log.error("[RingFirst] Subskrybent AgentLegEndedEvent zgłosił błąd: attemptId={}, error={}",
                     leg.attemptId(), e.getMessage(), e);
@@ -827,11 +973,18 @@ public class RingFirstServiceImpl implements RingFirstService {
      * server did not ask to end and nobody answered means the customer would be left alone: the call is given up as an
      * error. An answered leg that ends before the customer answered means the agent gave up: the customer's call is
      * cancelled. The adapter does nothing when the customer's call is over (or, for the second case, answered).
+     *
+     * <p>BE-433: an unanswered DIALER leg is not given up at once, see {@link #passDialerCallOn}. A leg that certainly
+     * was never created ({@code NOT_CREATED}) is: the provider refuses legs, trying every agent would not help.
      */
     private void applyOutboundDisposition(AgentLeg leg) {
         boolean completed = leg.outcome() == AgentLegOutcome.COMPLETED;
         if (!completed && (leg.endRequested() || leg.answeredAt() != null)) {
             setDispositionStageQuietly(leg.attemptId(), 2);
+            return;
+        }
+        if (leg.takeover() && !completed && leg.outcome() != AgentLegOutcome.NOT_CREATED) {
+            passDialerCallOn(leg);
             return;
         }
         try {
@@ -840,6 +993,53 @@ public class RingFirstServiceImpl implements RingFirstService {
         } catch (RuntimeException e) {
             retryLater(new AgentLegStore.OutboundWatch(leg.tenantId(), leg.contactId(), leg.attemptId()), e);
         }
+    }
+
+    /**
+     * BE-433: the agent did not take a dialer / callback call. 1. BREAK with the reason of the outcome (CAS from
+     * AVAILABLE, only while the call is still this agent's), 2. another agent takes the call over; nobody left = the
+     * call is given up (campaign attempt not counted, callback back to the list). Resumable like
+     * {@link #applyDisposition}: a failed step is retried by the outbound reconciliation.
+     */
+    private void passDialerCallOn(AgentLeg leg) {
+        if (leg.dispositionStage() >= 2) {
+            return;
+        }
+        try {
+            if (leg.dispositionStage() == 0) {
+                breakAgentOfDialerLeg(leg);
+            }
+            boolean tooLate = leg.endedAt() != null
+                    && clock.instant().isAfter(leg.endedAt().plus(TAKEOVER_MAX_AGE));
+            if (tooLate) {
+                log.error("[RingFirst] Przekazanie połączenia nie udaje się zbyt długo - rozłączam klienta: "
+                        + "attemptId={}, contactId={}", leg.attemptId(), leg.contactId());
+            }
+            if (tooLate || !dialerTakeover.takeOver(leg)) {
+                telephony.abortOutboundCall(leg.tenantId(), leg.contactId(), true);
+            }
+            setDispositionStage(leg.attemptId(), 2);
+        } catch (RuntimeException e) {
+            retryLater(new AgentLegStore.OutboundWatch(leg.tenantId(), leg.contactId(), leg.attemptId()), e);
+        }
+    }
+
+    /** Stage 1 of {@link #passDialerCallOn}. */
+    private void breakAgentOfDialerLeg(AgentLeg leg) {
+        Disposition plan = Disposition.of(leg.outcome(), leg.ringingAt() != null);
+        if (leg.web()) {
+            answerClaims.markOfferMissed(leg.tenantId(), leg.agentId()); // before BREAK: no late BUSY over it
+        }
+        if (plan != null && plan.reason() != null && contactService
+                .findContactEntity(leg.contactId(), leg.tenantId())
+                .map(c -> leg.agentId().equals(c.getAgentId())).orElse(false)) {
+            // a web agent who clicked "answer" but never got connected may be BUSY already
+            if (!userService.markBreakAfterUnansweredCall(leg.agentId(), leg.tenantId(), plan.reason())
+                    && leg.web()) {
+                userService.markBreakAfterUnconnectedAnswer(leg.agentId(), leg.tenantId(), plan.reason());
+            }
+        }
+        setDispositionStage(leg.attemptId(), 1);
     }
 
     /**

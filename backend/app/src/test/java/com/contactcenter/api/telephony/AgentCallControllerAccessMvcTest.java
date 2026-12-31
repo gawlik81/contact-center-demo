@@ -97,6 +97,7 @@ class AgentCallControllerAccessMvcTest {
     @MockitoBean private ContactService contactService;
     @MockitoBean private TenantTwilioConfigService tenantTwilioConfigService;
     @MockitoBean private TwilioProperties twilioProperties;
+    @MockitoBean private com.contactcenter.domain.telephony.ringfirst.RingFirstService ringFirstService;
 
     @BeforeEach
     void setUp() {
@@ -185,6 +186,99 @@ class AgentCallControllerAccessMvcTest {
         mockMvc.perform(post(CALLS + CONTACT + "/hold")).andExpect(status().isNotFound());
         mockMvc.perform(get(CALLS + SID + "/session")).andExpect(status().isNotFound());
         verify(telephonyAdapter, never()).hangupCall(anyString());
+    }
+
+    // --- BE-433: a dialer / callback call offered by a server-dialled leg ----------------------------
+
+    private void givenOffer(boolean web, UUID legAgent, com.contactcenter.domain.telephony.ringfirst.AgentLegStatus st) {
+        givenCall(ME, ME, "QUEUED");
+        when(ringFirstService.findCurrentAttempt(TENANT, CONTACT)).thenReturn(Optional.of(
+                com.contactcenter.domain.telephony.ringfirst.AgentLeg.builder()
+                        .attemptId(UUID.randomUUID()).tenantId(TENANT).contactId(CONTACT).agentId(legAgent)
+                        .status(st).outbound(true).takeover(true).web(web).build()));
+    }
+
+    private static final com.contactcenter.domain.telephony.ringfirst.AgentLegStatus RINGING =
+            com.contactcenter.domain.telephony.ringfirst.AgentLegStatus.RINGING;
+    private static final com.contactcenter.domain.telephony.ringfirst.AgentLegStatus ENDED =
+            com.contactcenter.domain.telephony.ringfirst.AgentLegStatus.ENDED;
+
+    private void expectRefused(String action, String error) throws Exception {
+        mockMvc.perform(post(CALLS + SID + "/" + action)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value(error));
+    }
+
+    private void verifyCustomerUntouched() {
+        verify(telephonyAdapter, never()).answerCall(anyString(), any());
+        verify(telephonyAdapter, never()).hangupCall(anyString());
+        verify(contactService, never()).assignAgent(any(), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("dzwoni telefon: answer / reject / hangup ze starej karty -> 409 OFFERED_ON_PHONE")
+    void phoneOfferIsOutOfReachOfTheBrowser() throws Exception {
+        givenOffer(false, ME, RINGING);
+
+        expectRefused("answer", "OFFERED_ON_PHONE");
+        expectRefused("reject", "OFFERED_ON_PHONE");
+        expectRefused("hangup", "OFFERED_ON_PHONE");
+        verifyCustomerUntouched();
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("noga zakonczona (czeka na ponowienie) albo juz innego agenta: nic nie rozlacza klienta")
+    void aGoneOfferNeverDisconnectsTheCustomer() throws Exception {
+        givenOffer(false, ME, ENDED);
+        expectRefused("answer", "OFFER_GONE");
+        expectRefused("hangup", "OFFER_GONE");
+
+        givenOffer(true, OTHER, ENDED);
+        expectRefused("answer", "OFFER_GONE");
+        expectRefused("reject", "OFFER_GONE");
+        expectRefused("hangup", "OFFER_GONE");
+        verifyCustomerUntouched();
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("oferta WEB: answer tylko zapisuje odebranie (200), hangup przed polaczeniem -> CALL_NOT_CONNECTED")
+    void browserOfferAnswerOnlyClaims() throws Exception {
+        givenOffer(true, ME, RINGING);
+
+        mockMvc.perform(post(CALLS + SID + "/answer")).andExpect(status().isOk());
+
+        expectRefused("hangup", "CALL_NOT_CONNECTED");
+        expectRefused("reject", "ALREADY_ANSWERED");
+        verifyCustomerUntouched();
+        verify(ringFirstService, never()).declineWebOffer(any(), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("oferta WEB: reject konczy tylko noge agenta (204); na zakonczonej nodze 204 bez skutku")
+    void browserOfferRejectDeclinesTheLeg() throws Exception {
+        givenOffer(true, ME, RINGING);
+        when(ringFirstService.declineWebOffer(TENANT, CONTACT, ME)).thenReturn(true);
+        mockMvc.perform(post(CALLS + SID + "/reject")).andExpect(status().isNoContent());
+        verify(ringFirstService).declineWebOffer(TENANT, CONTACT, ME);
+
+        givenOffer(true, ME, ENDED);
+        mockMvc.perform(post(CALLS + SID + "/reject")).andExpect(status().isNoContent());
+        verify(ringFirstService).declineWebOffer(TENANT, CONTACT, ME);
+        verifyCustomerUntouched();
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("oferta WEB: odrzucenie, ktore niczego nie odrzucilo, to 409, nie 204")
+    void aRejectThatDeclinedNothingIsNotASuccess() throws Exception {
+        givenOffer(true, ME, RINGING);
+        when(ringFirstService.declineWebOffer(TENANT, CONTACT, ME)).thenReturn(false);
+
+        expectRefused("reject", "OFFER_GONE");
+        verifyCustomerUntouched();
     }
 
     // --- BE-466: cancelling a consultation while it is being bridged --------------------------------

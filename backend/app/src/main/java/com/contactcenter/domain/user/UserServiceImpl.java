@@ -630,6 +630,16 @@ class UserServiceImpl implements UserService {
     @Transactional
     @Override
     public boolean markBreakAfterUnansweredCall(UUID userId, UUID tenantId, AgentStatusReason reason) {
+        return breakIfCurrent(userId, tenantId, UserStatus.AVAILABLE, reason);
+    }
+
+    @Transactional
+    @Override
+    public boolean markBreakAfterUnconnectedAnswer(UUID userId, UUID tenantId, AgentStatusReason reason) {
+        return breakIfCurrent(userId, tenantId, UserStatus.BUSY, reason);
+    }
+
+    private boolean breakIfCurrent(UUID userId, UUID tenantId, UserStatus expected, AgentStatusReason reason) {
         UUID contextTenantId = TenantContext.getTenantIdOrNull();
         if (!tenantId.equals(contextTenantId)) {
             log.warn("[UserService][Security] BREAK po nieodebranym odrzucony - tenant spoza kontekstu: userId={}, "
@@ -638,15 +648,15 @@ class UserServiceImpl implements UserService {
         }
         Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         // Compare-and-set: only an agent still AVAILABLE (the state the unanswered attempt left them in)
-        int updated = appUserRepository.breakWithReasonIfCurrent(userId, tenantId, UserStatus.AVAILABLE, reason, now);
+        int updated = appUserRepository.breakWithReasonIfCurrent(userId, tenantId, expected, reason, now);
         if (updated == 0) {
-            log.info("[UserService] BREAK po nieodebranym pominięty - agent nie jest już AVAILABLE: userId={}, "
-                    + "reason={}", userId, reason);
+            log.info("[UserService] BREAK po nieodebranym pominięty - agent nie jest już {}: userId={}, "
+                    + "reason={}", expected, userId, reason);
             return false;
         }
         runAfterCommit(() -> {
             writeAgentSessionToRedis(userId, tenantId, UserStatus.BREAK, now.toString());
-            publishStatusChangedEvent(userId, tenantId, UserStatus.AVAILABLE, UserStatus.BREAK, now, null,
+            publishStatusChangedEvent(userId, tenantId, expected, UserStatus.BREAK, now, null,
                     reason.name());
         });
         log.info("[UserService] Agent -> BREAK po nieodebranym połączeniu mobilnym: userId={}, reason={}", userId,

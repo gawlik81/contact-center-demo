@@ -70,6 +70,28 @@ public interface RingFirstService {
      */
     Decision onOutboundCall(UUID tenantId, UUID contactId, UUID agentId, String customerNumber);
 
+    /**
+     * BE-433: the progressive dialer or a scheduled callback is calling a customer for this agent; for a MOBILE agent
+     * rings the phone like an incoming call (tenant ring time, no {@code intent=outbound}). An unanswered end puts the
+     * agent on BREAK and passes the call on ({@link DialerLegTakeover}). Never throws; decisions as for
+     * {@link #onOutboundCall}.
+     */
+    Decision onDialerCall(UUID tenantId, UUID contactId, UUID agentId, String queueName, String customerNumber);
+
+    /**
+     * BE-433: passes an unanswered dialer / callback call to this agent, on the phone (MOBILE) or in the browser (WEB,
+     * a server-dialled leg with the same callbacks and ring time). Decisions as for {@link #onDialerCall}.
+     */
+    Decision onDialerTakeover(UUID tenantId, UUID contactId, UUID agentId, String queueName, String customerNumber);
+
+    /**
+     * BE-433: the agent declined the browser leg of a dialer / callback call: it ends as {@code REJECTED} (BREAK, next
+     * agent), the customer stays on the line.
+     *
+     * @return {@code false} when there is no unanswered browser leg of this agent
+     */
+    boolean declineWebOffer(UUID tenantId, UUID contactId, UUID agentId);
+
     /** Applies a status callback of an agent leg. Idempotent: a repeated or late callback changes nothing. */
     CallbackResult onAgentLegStatus(AgentLegCallback callback);
 

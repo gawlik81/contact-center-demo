@@ -367,6 +367,13 @@ class WebSocketEventGoldenJsonTest {
     }
 
     @Test
+    @DisplayName("CALL_OFFER_WITHDRAWN: call id, contact id and reason")
+    void callOfferWithdrawn() {
+        GoldenJson.assertMatches("websocket/call-offer-withdrawn.json",
+                wire(WebSocketEvent.callOfferWithdrawn(TENANT, "CA-fake-0001", CONTACT, "NO_ANSWER")));
+    }
+
+    @Test
     @DisplayName("CALL_TRANSFER_CONSULT: original contact, originating agent, customer name from CLI")
     void callTransferConsult() {
         CallEvent call = incomingCall().eventType(CallEvent.EventType.CALL_TRANSFER_CONSULT)

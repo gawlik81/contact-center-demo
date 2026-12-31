@@ -1,5 +1,8 @@
 package com.contactcenter.api.telephony;
 
+import com.contactcenter.domain.telephony.ringfirst.AgentLeg;
+import com.contactcenter.domain.telephony.ringfirst.AgentLegStatus;
+import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
 import com.contactcenter.api.contact.dto.ContactResponse;
 import com.contactcenter.api.telephony.dto.OutboundCallRequest;
 import com.contactcenter.api.telephony.dto.OutboundCallResponse;
@@ -76,6 +79,7 @@ public class AgentCallController {
     private final OutboundCallService outboundCallService;
     private final IdempotencyService idempotencyService;
     private final AgentAnswerClaims answerClaims;
+    private final RingFirstService ringFirst;
 
     static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
     static final String IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed";
@@ -241,10 +245,17 @@ public class AgentCallController {
         log.info("[AgentCallController] ANSWER: callId={}, resolvedCallSid={}, agentId={}, tenant={}",
                 callId, resolvedCallSid, agentId, tenantId);
 
+        // BE-433: a dialer / callback call offered by a server-dialled leg
+        Optional<AgentLeg> offer = serverOffer(tenantId, agentId, call);
+        if (offer.isPresent()) {
+            return answerServerOffer(callId, offer.get(), call, tenantId, agentId);
+        }
+
         // FE-226: claimed BEFORE the call is connected, so that a concurrent /reject cannot hang it up
         AgentAnswerClaims.Claim claim = answerClaims.claimAnswer(tenantId, agentId, claimRef(call))
                 .orElseThrow(() -> new InvalidOperationException("CALL_BEING_REJECTED",
                         "Połączenie jest właśnie odrzucane: " + callId));
+        answerClaims.clearOfferMissed(tenantId, agentId);
         boolean accepted = false;
         boolean refused = false;
         boolean answered = false;
@@ -381,6 +392,11 @@ public class AgentCallController {
         log.info("[AgentCallController] HANGUP: callId={}, resolvedCallSid={}, agentId={}",
                 callId, call.resolvedCallSid(), agentId);
 
+        // BE-433: a tab holding an offer the agent has not been connected to must not hang the customer up
+        Optional<AgentLeg> offer = serverOffer(tenantId, agentId, call);
+        if (offer.isPresent()) {
+            throw notConnected(callId, offer.get(), agentId);
+        }
         terminate(callId, call, tenantId, agentId);
         return ResponseEntity.noContent().build();
     }
@@ -418,6 +434,12 @@ public class AgentCallController {
         // a consultation is claimed under its leg id, which is also the id of the session after the bridge
         requireNotAnswered(tenantId, agentId, callId, call.resolvedCallSid());
 
+        // BE-433: rejecting a server-dialled offer never touches the customer's call
+        Optional<AgentLeg> offer = serverOffer(tenantId, agentId, call);
+        if (offer.isPresent()) {
+            return rejectServerOffer(callId, offer.get(), call, tenantId, agentId);
+        }
+
         AgentAnswerClaims.Claim claim = answerClaims.claimReject(tenantId, agentId, claimRef(call))
                 .orElseThrow(() -> answerClaims.isAnswered(tenantId, agentId, claimRef(call))
                         ? alreadyAnswered(callId)
@@ -431,6 +453,75 @@ public class AgentCallController {
             claim.release();
         }
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * The current dialer / callback leg of the call when it matters for this agent's browser: nobody is connected yet,
+     * or it is this agent's own leg answered on the phone. Empty for supervisors acting on someone else's call.
+     */
+    private Optional<AgentLeg> serverOffer(UUID tenantId, UUID agentId, CallAccessGuard.AuthorizedCall call) {
+        if (call.consultationLeg() || call.contactId() == null || !currentUserIsAgent()) {
+            return Optional.empty();
+        }
+        return ringFirst.findCurrentAttempt(tenantId, call.contactId())
+                .filter(leg -> leg.takeover() && leg.answeredAt() == null);
+    }
+
+    private ResponseEntity<ContactResponse> answerServerOffer(String callId, AgentLeg offer,
+                                                              CallAccessGuard.AuthorizedCall call, UUID tenantId,
+                                                              UUID agentId) {
+        if (!offer.web() || !agentId.equals(offer.agentId()) || offer.status() == AgentLegStatus.ENDED) {
+            throw notConnected(callId, offer, agentId);
+        }
+        // only the claim: the browser accepts the leg that is already ringing it
+        AgentAnswerClaims.Claim claim = answerClaims.claimAnswer(tenantId, agentId, claimRef(call))
+                .orElseThrow(() -> new InvalidOperationException("CALL_BEING_REJECTED",
+                        "Połączenie jest właśnie odrzucane: " + callId));
+        claim.confirm();
+        answerClaims.clearOfferMissed(tenantId, agentId);
+        answerClaims.notifyAnswered(tenantId, agentId, callId, call.contactId());
+        return contactService.findContactEntity(call.contactId(), tenantId)
+                .map(c -> ResponseEntity.ok(ContactResponse.from(c)))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private ResponseEntity<Void> rejectServerOffer(String callId, AgentLeg offer, CallAccessGuard.AuthorizedCall call,
+                                                   UUID tenantId, UUID agentId) {
+        if (!offer.web() || !agentId.equals(offer.agentId())) {
+            throw notConnected(callId, offer, agentId);
+        }
+        if (offer.status() == AgentLegStatus.ENDED) {
+            return ResponseEntity.noContent().build(); // already declined or timed out
+        }
+        AgentAnswerClaims.Claim claim = answerClaims.claimReject(tenantId, agentId, claimRef(call))
+                .orElseThrow(() -> answerClaims.isAnswered(tenantId, agentId, claimRef(call))
+                        ? alreadyAnswered(callId)
+                        : new InvalidOperationException("ANSWER_IN_PROGRESS",
+                                "Połączenie jest właśnie odbierane: " + callId));
+        boolean declined;
+        try {
+            declined = ringFirst.declineWebOffer(tenantId, call.contactId(), agentId);
+        } finally {
+            claim.release();
+        }
+        if (!declined) {
+            // nothing was declined: the leg connected, ended or was passed on between the read and the write
+            AgentLeg now = ringFirst.findCurrentAttempt(tenantId, call.contactId()).orElse(null);
+            if (now != null && agentId.equals(now.agentId()) && now.answeredAt() != null) {
+                throw alreadyAnswered(callId);
+            }
+            throw new InvalidOperationException("OFFER_GONE", "To połączenie nie jest już oferowane: " + callId);
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    private static InvalidOperationException notConnected(String callId, AgentLeg offer, UUID agentId) {
+        if (!agentId.equals(offer.agentId()) || offer.status() == AgentLegStatus.ENDED) {
+            return new InvalidOperationException("OFFER_GONE", "To połączenie nie jest już oferowane: " + callId);
+        }
+        return offer.web()
+                ? new InvalidOperationException("CALL_NOT_CONNECTED", "Połączenie jeszcze się zestawia: " + callId)
+                : new InvalidOperationException("OFFERED_ON_PHONE", "Połączenie dzwoni na telefonie: " + callId);
     }
 
     private void requireNotAnswered(UUID tenantId, UUID agentId, String callId, String ref) {

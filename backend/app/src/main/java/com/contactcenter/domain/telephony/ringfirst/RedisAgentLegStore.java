@@ -171,6 +171,8 @@ public class RedisAgentLegStore implements AgentLegStore {
         m.put("endedAt", str(l.endedAt()));
         m.put("outbound", Boolean.toString(l.outbound()));
         m.put("orphanEndPending", Boolean.toString(l.orphanEndPending()));
+        m.put("takeover", Boolean.toString(l.takeover()));
+        m.put("web", Boolean.toString(l.web()));
         return m;
     }
 
@@ -200,6 +202,8 @@ public class RedisAgentLegStore implements AgentLegStore {
                 .endedAt(instant(get(raw, "endedAt")))
                 .outbound(Boolean.parseBoolean(get(raw, "outbound")))
                 .orphanEndPending(Boolean.parseBoolean(get(raw, "orphanEndPending")))
+                .takeover(Boolean.parseBoolean(get(raw, "takeover")))
+                .web(Boolean.parseBoolean(get(raw, "web")))
                 .build();
     }
 

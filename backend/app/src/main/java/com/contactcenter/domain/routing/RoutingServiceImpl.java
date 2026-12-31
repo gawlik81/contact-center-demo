@@ -87,6 +87,13 @@ class RoutingServiceImpl implements RoutingService {
      * MOBILE agent and ring nobody, so {@link #startRingFirst} fails loudly instead of skipping silently.
      */
     private RingFirstService ringFirst;
+    /** BE-433: for the direct (transfer) assignment; the engine applies it by itself. */
+    private AgentChannelEligibility channelEligibility;
+
+    @Autowired
+    void setAgentChannelEligibility(AgentChannelEligibility channelEligibility) {
+        this.channelEligibility = channelEligibility;
+    }
 
     @Autowired
     void setRingFirstService(RingFirstService ringFirst) {
@@ -540,9 +547,9 @@ class RoutingServiceImpl implements RoutingService {
      * (nie rzucamy wyjątku), bo klient jest już w konferencji i ponowna próba bez kontekstu
      * nie ma sensu.
      *
-     * <p>BE-358 known gap: this path assigns a SPECIFIC agent and does not go through {@link RoutingEngine}, so
-     * {@link AgentChannelEligibility} (MOBILE agent: no EMAIL/social, voice only with a reachable device) is NOT applied
-     * here, nor in the transfer-target picker or the dialer's agent choice. Closing it is handed off to BE-433 / BE-360.
+     * <p>BE-433: {@link AgentChannelEligibility} applies here too (MOBILE agent: no EMAIL/social, voice only with a
+     * reachable device). An ineligible agent gets nothing: a contact already inserted as ASSIGNED goes back to its queue
+     * with that agent excluded. The transfer-target picker applies the same rule.
      *
      * @param message wiadomość z danymi przypisania
      */
@@ -568,6 +575,10 @@ class RoutingServiceImpl implements RoutingService {
             // contact (message from an older adapter / retried delivery) is still assigned here conditionally.
             boolean insertedAssigned = "ASSIGNED".equals(contact.getStatus())
                     && message.agentId().equals(contact.getAgentId());
+            // The transfer request already refuses such a target; this is the race (the device went away since)
+            boolean eligible = channelEligibility == null || channelEligibility
+                    .ineligibleAmong(message.tenantId(), contact.getChannel(), List.of(message.agentId()), null)
+                    .isEmpty();
             if (!insertedAssigned) {
                 // BE-230 S3: WITHOUT voice exclusivity, exactly like the adapter's direct INSERT as ASSIGNED - the
                 // target agent was chosen by a human and the customer is already in their conference, so an
@@ -582,6 +593,14 @@ class RoutingServiceImpl implements RoutingService {
                             message.agentId());
                     return;
                 }
+            }
+            if (!eligible) {
+                // assigned and at once returned: the only way a QUEUED transfer gets routed to somebody else
+                log.warn("[RoutingService] Agent transferu nie może przyjąć kontaktu na swoim kanale: contactId={}, "
+                        + "agentId={}", message.contactId(), message.agentId());
+                contactService.returnUnansweredPhoneContactToQueue(
+                        message.contactId(), message.tenantId(), message.agentId());
+                return;
             }
             // Nie wywołujemy closeQueue() — dla direct transfer do agenta etap QUEUE
             // nie jest tworzony (transferToAgentViaConference nie wywołuje openQueue()),

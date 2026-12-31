@@ -1,5 +1,6 @@
 package com.contactcenter.domain.telephony;
 
+import com.contactcenter.domain.routing.AgentChannelEligibility;
 import com.contactcenter.api.telephony.dto.TransferAgentResponse;
 import com.contactcenter.api.telephony.dto.TransferQueueResponse;
 import com.contactcenter.domain.user.AppUser;
@@ -20,6 +21,9 @@ class TransferServiceImpl implements TransferService {
 
     private final UserService userService;
     private final QueueService queueService;
+
+    /** BE-433: the picker offers no target the transfer would refuse. */
+    private final AgentChannelEligibility channelEligibility;
 
     /**
      * Kolejność wyświetlania statusów na liście transferu.
@@ -42,6 +46,12 @@ class TransferServiceImpl implements TransferService {
         // 1. Pobierz kandydatów do transferu – filtrowanie wykonane w SQL (brak N+1 / full-scan)
         List<AppUser> candidates = userService
                 .findTransferCandidates(tenantId, excludeUserId);
+
+        if (!candidates.isEmpty()) {
+            Set<UUID> ineligible = channelEligibility.ineligibleForPhoneCall(tenantId,
+                    candidates.stream().map(AppUser::getId).toList());
+            candidates = candidates.stream().filter(a -> !ineligible.contains(a.getId())).toList();
+        }
 
         if (candidates.isEmpty()) {
             log.debug("[TransferService] Brak kandydatów do transferu dla tenant={}", tenantId);

@@ -1,5 +1,7 @@
 package com.contactcenter.domain.telephony;
 
+import org.springframework.data.redis.core.RedisOperations;
+import org.springframework.data.redis.core.SessionCallback;
 import com.contactcenter.domain.mobiledevice.AgentVoiceAddress;
 import com.contactcenter.domain.aftercontact.MobileAfterContactService;
 import com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver;
@@ -767,7 +769,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     // ENDED first: a repeat (ring-first and the request thread may both get here) is a no-op, and the customer's
     // "completed" callback does not classify the call again
     try {
-      saveSession(session.withStatus(CallSession.CallStatus.ENDED).withEndedAt(Instant.now()));
+      Instant abortedAt = Instant.now();
+      updateSession(session.getCallId(), session,
+          current -> current.withStatus(CallSession.CallStatus.ENDED).withEndedAt(abortedAt));
     } catch (RuntimeException e) {
       // never a reason to leave the customer on the line
       log.warn("[TwilioAdapter] Nie udało się zapisać sesji po przerwaniu połączenia: callId={}, error={}",
@@ -1562,7 +1566,8 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     if (leg.isEmpty()) {
       return false;
     }
-    if (leg.get().status() == com.contactcenter.domain.telephony.ringfirst.AgentLegStatus.ENDED) {
+    if (leg.get().status() == com.contactcenter.domain.telephony.ringfirst.AgentLegStatus.ENDED
+        && !awaitsTakeover(leg.get())) {
       try {
         abortOutboundCall(session.getTenantId(), session.getContactId(), true);
       } catch (RuntimeException e) {
@@ -1574,6 +1579,88 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       setContactActive(session);
     }
     return true;
+  }
+
+  /** BE-433: an unanswered dialer leg: another agent takes the call over (or the coordinator gives it up). */
+  private static boolean awaitsTakeover(com.contactcenter.domain.telephony.ringfirst.AgentLeg leg) {
+    return leg.takeover() && leg.answeredAt() == null
+        && leg.outcome() != com.contactcenter.domain.telephony.ringfirst.AgentLegOutcome.NOT_CREATED;
+  }
+
+  /**
+   * BE-433: the customer of a dialer / callback call answered and hung up before any phone took the call. Releases the
+   * campaign record / callback without consuming the attempt.
+   *
+   * @return whether that was the case
+   */
+  private boolean releaseIfNoAgentTookDialerCall(CallSession session) {
+    if (!"OUTBOUND".equals(session.getDirection()) || session.getClientAnsweredAt() == null
+        || session.getContactId() == null) {
+      return false;
+    }
+    boolean noAgent;
+    try {
+      noAgent = requireRingFirst().findCurrentAttempt(session.getTenantId(), session.getContactId())
+          .filter(leg -> leg.takeover() && leg.answeredAt() == null).isPresent();
+    } catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się odczytać nogi agenta: callId={}, error={}", session.getCallId(),
+          e.getMessage());
+      return false;
+    }
+    if (noAgent) {
+      releaseCampaignRecord(session);
+    }
+    return noAgent;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void reassignCallAgent(String callId, UUID agentId) {
+    updateSession(requireSession(callId).getCallId(), null, session -> session.withAgentId(agentId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void bindAgentLeg(UUID tenantId, UUID contactId, String legSid) {
+    updateSession(requireSession(contactId.toString()).getCallId(), null,
+        session -> session.withAgentCallSid(legSid).withConferenceName("contact-" + contactId));
+  }
+
+  /**
+   * Compare-and-set of the stored session ({@code WATCH}): the change is applied to what is stored NOW, so a
+   * concurrent writer (webhook, takeover) is not overwritten.
+   *
+   * @param ifMissing what to apply the change to when nothing is stored; {@code null} = that is an error
+   * @return the session as written
+   */
+  @SuppressWarnings("unchecked")
+  private CallSession updateSession(String callId, CallSession ifMissing,
+      java.util.function.UnaryOperator<CallSession> change) {
+    String key = SESSION_KEY_PREFIX + callId;
+    for (int attempt = 0; attempt < 5; attempt++) {
+      CallSession written = redisTemplate.execute(new SessionCallback<CallSession>() {
+        @Override
+        public CallSession execute(RedisOperations operations) {
+          operations.watch(key);
+          Object raw = operations.opsForValue().get(key);
+          CallSession current = raw instanceof CallSession stored ? stored : ifMissing;
+          if (current == null) {
+            operations.unwatch();
+            throw new TelephonyException(callId, "Sesja połączenia nie istnieje: " + callId);
+          }
+          CallSession next = change.apply(current);
+          operations.multi();
+          operations.opsForValue().set(key, next, RedisConfig.TTL_CALL_SESSION);
+          List<Object> results = operations.exec();
+          return results != null && !results.isEmpty() ? next : null;
+        }
+      });
+      if (written != null) {
+        indexByContact(written);
+        return written;
+      }
+    }
+    throw new TelephonyException(callId, "Sesja połączenia zmienia się zbyt często: " + callId);
   }
 
   /** A failing lookup counts as "not MOBILE": the caller's path resolves the address again and handles the error. */
@@ -1677,7 +1764,8 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       // Zapisz SID nogi agenta i nazwę konferencji w sesji Redis.
       // conferenceName musi być utrwalone, żeby executeAttendedTransfer() i bridgeCalls()
       // znalazły właściwą konferencję nawet po updateSessionContact() (która zmienia contactId).
-      saveSession(session.withAgentCallSid(agentCallSid).withConferenceName(conferenceName));
+      updateSession(session.getCallId(), session,
+          current -> current.withAgentCallSid(agentCallSid).withConferenceName(conferenceName));
 
       // Przejście ASSIGNED → ACTIVE: faktyczne zestawienie audio potwierdzono przez Twilio API.
       // ContactAssignmentMonitor przestaje monitorować ten kontakt (sprawdza tylko status=ASSIGNED).
@@ -1771,8 +1859,8 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     log.info("[TwilioAdapter] Noga agenta mobilnego utworzona: legSid={}, contactId={}, agentId={}, attemptId={}",
         maskSid(legSid), request.contactId(), request.agentId(), request.attemptId());
     try {
-      CallSession fresh = loadSessionFromRedis(session.getCallId());
-      saveSession((fresh != null ? fresh : session).withAgentCallSid(legSid).withConferenceName(conferenceName));
+      updateSession(session.getCallId(), session,
+          current -> current.withAgentCallSid(legSid).withConferenceName(conferenceName));
     } catch (RuntimeException e) {
       // the leg exists: never fail the caller after a successful create (it would be taken for "not created")
       log.warn("[TwilioAdapter] Noga {} utworzona, ale zapis sesji w Redis nie powiódł się: {}", legSid,
@@ -1853,9 +1941,14 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           session.getCallId());
       return;
     }
-    CallSession updated = session.withStatus(CallSession.CallStatus.ACTIVE).withAgentId(agentId)
-        .withAnsweredAt(session.getAnsweredAt() != null ? session.getAnsweredAt() : Instant.now());
-    saveSession(updated);
+    Instant answeredAt = Instant.now();
+    CallSession updated = updateSession(session.getCallId(), session,
+        current -> current.getStatus() == CallSession.CallStatus.ENDED ? current
+            : current.withStatus(CallSession.CallStatus.ACTIVE).withAgentId(agentId)
+                .withAnsweredAt(current.getAnsweredAt() != null ? current.getAnsweredAt() : answeredAt));
+    if (updated.getStatus() == CallSession.CallStatus.ENDED) {
+      return; // the customer hung up meanwhile
+    }
     eventPublisher.publishAnswered(updated.getCallId(), updated.getTenantId(), agentId, updated.getFrom(),
         updated.getTo());
   }
@@ -1867,7 +1960,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     if (session.getStatus() == CallSession.CallStatus.ENDED || session.getAnsweredAt() != null) {
       return;
     }
-    saveSession(session.withAnsweredAt(Instant.now()));
+    Instant answeredAt = Instant.now();
+    updateSession(session.getCallId(), session,
+        current -> current.getAnsweredAt() != null ? current : current.withAnsweredAt(answeredAt));
   }
 
   /**
@@ -1963,7 +2058,8 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
             updated.getContactId(), updated.getTenantId(), "ERROR", endedAt);
       } else {
         contactService.updateContactStatusOnTelephonyEvent(
-            updated.getContactId(), updated.getTenantId(), resolveContactEndStatus(updated), endedAt);
+            updated.getContactId(), updated.getTenantId(),
+            releaseIfNoAgentTookDialerCall(updated) ? "ABANDONED" : resolveContactEndStatus(updated), endedAt);
       }
       contactEventService.closeAgent(updated.getContactId(), updated.getTenantId());
       contactEventService.closeHold(updated.getContactId(), updated.getTenantId());
@@ -3395,26 +3491,33 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     }
     else {
       // Aktualizacja istniejącej sesji
-      CallSession updated = existing.withStatus(mappedStatus);
-      if (mappedStatus == CallSession.CallStatus.ACTIVE && existing.getAnsweredAt() == null) {
-        updated = updated.withAnsweredAt(Instant.now());
-      }
-      // Dla połączeń OUTBOUND: oznacz moment faktycznego odebrania przez klienta.
-      // answeredAt jest ustawiane przez answerCall() (agent kliknął "Odbierz"),
-      // ale clientAnsweredAt ustawiamy dopiero gdy Twilio potwierdza in-progress –
-      // tylko wtedy rozmowa naprawdę się odbyła i status końcowy powinien być COMPLETED.
-      if (mappedStatus == CallSession.CallStatus.ACTIVE
+      boolean outboundAnswered = mappedStatus == CallSession.CallStatus.ACTIVE
           && "OUTBOUND".equals(existing.getDirection())
-          && existing.getClientAnsweredAt() == null) {
-        updated = updated.withClientAnsweredAt(Instant.now());
-        log.debug("[TwilioAdapter] OUTBOUND: klient odebrał (in-progress), clientAnsweredAt ustawione: callSid={}", callSid);
-      }
-      Instant webhookEndedAt = null;
-      if (mappedStatus == CallSession.CallStatus.ENDED && existing.getEndedAt() == null) {
-        webhookEndedAt = Instant.now();
-        updated = updated.withEndedAt(webhookEndedAt);
-      }
-      saveSession(updated);
+          && existing.getClientAnsweredAt() == null;
+      Instant webhookEndedAt = mappedStatus == CallSession.CallStatus.ENDED && existing.getEndedAt() == null
+          ? Instant.now() : null;
+      Instant now = Instant.now();
+      // compare-and-set on what is stored now: a takeover / agent leg writing meanwhile is not overwritten
+      CallSession before = existing;
+      CallSession updated = updateSession(before.getCallId(), before, current -> {
+        // a session ended meanwhile is not revived by a progress report
+        CallSession next = current.getEndedAt() != null && before.getEndedAt() == null
+            && mappedStatus != CallSession.CallStatus.ENDED ? current : current.withStatus(mappedStatus);
+        if (mappedStatus == CallSession.CallStatus.ACTIVE && next.getAnsweredAt() == null) {
+          next = next.withAnsweredAt(now);
+        }
+        // Dla połączeń OUTBOUND: oznacz moment faktycznego odebrania przez klienta.
+        // answeredAt jest ustawiane przez answerCall() (agent kliknął "Odbierz"),
+        // ale clientAnsweredAt ustawiamy dopiero gdy Twilio potwierdza in-progress –
+        // tylko wtedy rozmowa naprawdę się odbyła i status końcowy powinien być COMPLETED.
+        if (outboundAnswered && next.getClientAnsweredAt() == null) {
+          next = next.withClientAnsweredAt(now);
+        }
+        if (webhookEndedAt != null && next.getEndedAt() == null) {
+          next = next.withEndedAt(webhookEndedAt);
+        }
+        return next;
+      });
       endedContactId = updated.getContactId();
 
       if (mappedStatus == CallSession.CallStatus.ENDED && "OUTBOUND".equals(updated.getDirection())
@@ -3491,8 +3594,8 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           UUID recoveredContactId = contactService.findContactIdByCallSid(callSid, tenantId)
               .orElse(null);
           if (recoveredContactId != null) {
-            updated = updated.withContactId(recoveredContactId);
-            saveSession(updated);
+            updated = updateSession(updated.getCallId(), updated,
+                current -> current.withContactId(recoveredContactId));
             endedContactId = recoveredContactId;
             log.info("[TwilioAdapter] Odtworzono contactId z DB dla outbound: callSid={}, contactId={}",
                 callSid, recoveredContactId);
@@ -3508,8 +3611,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         // Jeśli klient rozłączył się zanim agent odebrał (answeredAt == null),
         // status kontaktu to ABANDONED (inbound) lub NOT_REACHED (outbound), a nie COMPLETED.
         // BE-360: after a failed agent leg the outcome is ERROR, whatever the customer leg reports later
-        String contactDbStatus = agentFailureReported(updated.getTenantId(), updated.getContactId())
-            ? "ERROR" : resolveContactEndStatus(updated);
+        // BE-433: a dialer / callback customer who gave up while phones were ringing has abandoned the call
+        String contactDbStatus = agentFailureReported(updated.getTenantId(), updated.getContactId()) ? "ERROR"
+            : releaseIfNoAgentTookDialerCall(updated) ? "ABANDONED" : resolveContactEndStatus(updated);
         // BE-341: a caller who hangs up in the IVR after the bot finished their matter has not abandoned anything
         boolean handledByBot = "ABANDONED".equals(contactDbStatus) && contactService.completeIfHandledByBot(
             updated.getContactId(), updated.getTenantId(), webhookEndedAt);
@@ -3877,6 +3981,10 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     String key = SESSION_KEY_PREFIX + session.getCallId();
     redisTemplate.opsForValue().set(key, session, RedisConfig.TTL_CALL_SESSION);
 
+    indexByContact(session);
+  }
+
+  private void indexByContact(CallSession session) {
     // Indeks odwrotny contactId → callSid: pozwala requireSession() znaleźć sesję
     // gdy AgentCallController przekazuje UUID kontaktu zamiast CA-SID.
     // StringRedisTemplate (nie GenericJacksonJsonRedisSerializer) – wartość przechowywana

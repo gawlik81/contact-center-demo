@@ -103,3 +103,4 @@
 - [Transloco eats literal braces](./feedback_transloco_braces.md) – keep {{x}} literals in TS constants, not in i18n JSON
 - [FE-219 mobile app settings](./project_fe219_mobile_app_settings.md) – ADMIN reads tenant via GET /tenants/{id}/config, not GET /tenants/{id}
 - [FE-221 call action failures](./project_fe221_call_action_failures.md) – hangup/bridge/cancel wait for the server; flush /hangup in tests before ENDED
+- [BE-433 offer withdrawn](./project_be433_offer_withdrawn.md) – BUSY after /answer only, withdraw/CALL_OUTBOUND ordering, worktree npm test

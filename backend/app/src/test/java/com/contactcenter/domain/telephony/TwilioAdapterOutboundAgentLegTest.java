@@ -1,5 +1,6 @@
 package com.contactcenter.domain.telephony;
 
+import com.contactcenter.support.RedisSessionCasStub;
 import com.contactcenter.domain.campaign.DialerCallbackHandler;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.telephony.ringfirst.AgentLeg;
@@ -89,6 +90,7 @@ class TwilioAdapterOutboundAgentLegTest {
         var ops = mock(org.springframework.data.redis.core.ValueOperations.class);
         when(redis.opsForValue()).thenReturn(ops);
         when(ops.get(any())).thenReturn(session);
+        RedisSessionCasStub.stub(redis);
         return redis;
     }
 
@@ -171,6 +173,7 @@ class TwilioAdapterOutboundAgentLegTest {
             stored.set(inv.getArgument(1));
             return null;
         }).when(ops).set(any(), any(), any(java.time.Duration.class));
+        RedisSessionCasStub.stub(redis);
         ReflectionTestUtils.setField(adapter, "redisTemplate", redis);
         org.mockito.Mockito.doAnswer(inv -> stored.get()).when(adapter).getCallSession(any());
         return stored;
@@ -315,6 +318,7 @@ class TwilioAdapterOutboundAgentLegTest {
             stored.set(inv.getArgument(1));
             return null;
         }).when(ops).set(any(), any(), any(java.time.Duration.class));
+        RedisSessionCasStub.stub(redis);
         ReflectionTestUtils.setField(adapter, "redisTemplate", redis);
         org.mockito.Mockito.doAnswer(inv -> stored.get()).when(adapter).getCallSession(any());
 
@@ -501,6 +505,80 @@ class TwilioAdapterOutboundAgentLegTest {
 
         verifyHangupsPublished(1);
         assertThat(abortMarker()).isNull();
+    }
+
+    // --- BE-433: dialer / callback legs ----------------------------------------------------------------
+
+    private AgentLeg takeoverLeg(AgentLegStatus status,
+                                 com.contactcenter.domain.telephony.ringfirst.AgentLegOutcome outcome) {
+        return leg(status, true).toBuilder().takeover(true).outcome(outcome).build();
+    }
+
+    private void currentLeg(AgentLegStatus status,
+                            com.contactcenter.domain.telephony.ringfirst.AgentLegOutcome outcome) {
+        when(ringFirst.findCurrentAttempt(TENANT, contactId)).thenReturn(Optional.of(takeoverLeg(status, outcome)));
+    }
+
+    @Test
+    @DisplayName("BE-433: odebranie przez klienta przy nodze czekajacej na przekazanie: ACTIVE, bez przerywania")
+    void endedTakeoverLegKeepsTheCustomer() {
+        currentLeg(AgentLegStatus.ENDED, com.contactcenter.domain.telephony.ringfirst.AgentLegOutcome.NO_ANSWER);
+        statefulSession();
+
+        webhook("in-progress");
+
+        verify(contacts).updateContactStatusIfNotTerminal(contactId, TENANT, "ACTIVE", null);
+        verifyUpdates(0);
+        verifyHangupsPublished(0);
+    }
+
+    @Test
+    @DisplayName("BE-433: noga NOT_CREATED: nikt nie przejmie, klient rozlaczony od razu")
+    void refusedTakeoverLegGivesTheCallUp() {
+        currentLeg(AgentLegStatus.ENDED, com.contactcenter.domain.telephony.ringfirst.AgentLegOutcome.NOT_CREATED);
+        statefulSession();
+        stages();
+
+        webhook("in-progress");
+
+        verifyHangupsPublished(1);
+    }
+
+    @Test
+    @DisplayName("BE-433: klient odklada, gdy dzwoni noga albo trwa przekazanie: ABANDONED, rekord zwolniony")
+    void customerHangupBeforeAnyAgentAnswered() {
+        for (AgentLegStatus status : new AgentLegStatus[] {AgentLegStatus.RINGING, AgentLegStatus.ENDED}) {
+            org.mockito.Mockito.clearInvocations(contacts, campaign, ringFirst);
+            currentLeg(status, null);
+            var stored = statefulSession();
+            stored.set(((CallSession) stored.get()).withClientAnsweredAt(Instant.now()));
+            stages();
+
+            webhook("completed");
+
+            verify(contacts).updateContactStatusIfNotTerminal(eq(contactId), eq(TENANT), eq("ABANDONED"), any());
+            verify(campaign).releaseCallAbortedWithoutAgentTarget("CA_be360");
+            verify(ringFirst).onCustomerHangup(TENANT, contactId);
+        }
+    }
+
+    @Test
+    @DisplayName("BE-433: zmiana agenta i podpiecie nogi web sa zapisywane transakcja Redis (WATCH), bez gubienia pol")
+    @SuppressWarnings("unchecked")
+    void sessionIsUpdatedAtomicallyOnRealRedis() {
+        var factory = com.contactcenter.support.RedisTestContainer.stringTemplate().getConnectionFactory();
+        var redis = new com.contactcenter.infrastructure.config.RedisConfig().redisTemplate(factory);
+        CallSession live = session(null).withCallId("CA_" + UUID.randomUUID());
+        redis.opsForValue().set("call-session:" + live.getCallId(), live, java.time.Duration.ofMinutes(5));
+        ReflectionTestUtils.setField(adapter, "redisTemplate", redis);
+        UUID next = UUID.randomUUID();
+
+        adapter.reassignCallAgent(live.getCallId(), next);
+
+        CallSession saved = adapter.getSession(live.getCallId()).orElseThrow();
+        assertThat(saved.getAgentId()).isEqualTo(next);
+        assertThat(saved.getContactId()).isEqualTo(contactId);
+        assertThat(saved.getStatus()).isEqualTo(CallSession.CallStatus.RINGING);
     }
 
     private AgentLeg leg(AgentLegStatus status, boolean outbound) {

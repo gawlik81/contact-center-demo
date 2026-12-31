@@ -15,7 +15,11 @@ import {
   throwError,
   timer,
 } from 'rxjs';
-import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
+import {
+  SILENT_ERROR_CODES,
+  SKIP_ERROR_TOAST,
+  problemErrorCode,
+} from '../../../core/interceptors/error-handler.interceptor';
 import { Device, Call as TwilioCall } from '@twilio/voice-sdk';
 import {
   CallSession,
@@ -48,6 +52,15 @@ export const TOKEN_REFRESH_RETRY_MS = 30_000;
 export const ANSWER_LEG_HOLD_MS = 10_000;
 /** Asking again cannot change these answers. */
 const TOKEN_REFRESH_FINAL_STATUSES = [401, 403, 404];
+
+/**
+ * 409 codes of a dialer / callback offer this browser was never connected to (BE-433): it rings on
+ * the agent's phone, or has moved on. Only the card goes: nothing to hang up or to dispose of.
+ */
+const OFFER_LOST_CODES: readonly string[] = ['OFFERED_ON_PHONE', 'OFFER_GONE'];
+
+const isOfferLost = (error: HttpErrorResponse): boolean =>
+  error.status === 409 && OFFER_LOST_CODES.includes(problemErrorCode(error) ?? '');
 
 export interface CallActionFailure {
   action: CallAction | 'tokenRefresh';
@@ -165,6 +178,18 @@ export class SoftphoneService implements OnDestroy {
   /** Contact id of a ringing call the server has confirmed as rejected (or as already gone). */
   readonly callRejected$ = this.callRejectedSubject.asObservable();
 
+  private readonly offerLostSubject = new Subject<string>();
+  /**
+   * Contact id of a call the server says is not (or no longer) offered to this browser (BE-433), as
+   * the answer to a reject or hang-up. The session is already gone and nothing else is to be sent.
+   */
+  readonly offerLost$ = this.offerLostSubject.asObservable();
+
+  /** True from the "answer" click until the server settles it (or the slow-answer fallback). */
+  isAnswerUnconfirmed(contactId: string): boolean {
+    return this.answerUnconfirmed() === contactId;
+  }
+
   private readonly answeredElsewhereSubject = new Subject<string>();
   /**
    * Contact id of a ringing copy this tab gave up because the call was answered in another tab,
@@ -173,7 +198,7 @@ export class SoftphoneService implements OnDestroy {
   readonly answeredElsewhere$ = this.answeredElsewhereSubject.asObservable();
 
   /** Contact whose answer the server has not settled yet: its Twilio leg is not accepted. */
-  private answerUnconfirmed: string | null = null;
+  private readonly answerUnconfirmed = signal<string | null>(null);
   private answerHoldTimeout: ReturnType<typeof setTimeout> | null = null;
   /** Last leg this tab accepted: it can only be dropped with disconnect(). */
   private acceptedLeg: TwilioCall | null = null;
@@ -412,7 +437,7 @@ export class SoftphoneService implements OnDestroy {
           // know whether another one is answering it.
           if (this.activeCall === call) this.ignoreIncomingCall();
         } else if (currentSession.state === 'ACTIVE') {
-          if (this.activeCall === call && this.answerUnconfirmed !== currentSession.contactId) {
+          if (this.activeCall === call && this.answerUnconfirmed() !== currentSession.contactId) {
             this.acceptIncomingCall();
           }
         }
@@ -421,7 +446,7 @@ export class SoftphoneService implements OnDestroy {
       return;
     }
 
-    if (session.state === 'ACTIVE' && this.answerUnconfirmed !== session.contactId) {
+    if (session.state === 'ACTIVE' && this.answerUnconfirmed() !== session.contactId) {
       // Agent clicked "Odbierz" before Twilio call arrived — accept immediately
       console.log(
         '[SoftphoneService] Auto-accepting Twilio incoming call for contact:',
@@ -531,7 +556,7 @@ export class SoftphoneService implements OnDestroy {
     this.forgetConsultation();
     this.unknownBridge = null;
     this.pending.set({});
-    this.answerUnconfirmed = null;
+    this.answerUnconfirmed.set(null);
     this.session.set({
       contactId: payload.contactId,
       customerName: payload.customerName,
@@ -551,10 +576,14 @@ export class SoftphoneService implements OnDestroy {
   /** Contact id, once the answer request has settled: the contact is the agent's by then. */
   readonly answered$ = this.answeredSubject.asObservable();
 
-  private readonly answerRefusedSubject = new Subject<{ contactId: string; status: number }>();
+  private readonly answerRefusedSubject = new Subject<{
+    contactId: string;
+    status: number;
+    code: string | null;
+  }>();
   /**
-   * Contact id whose answer the backend refused (4xx), with the HTTP status: 404 means the call
-   * is gone (customer hung up first), anything else that it is not this agent's.
+   * Contact id whose answer the backend refused (4xx), with the HTTP status and error code: 404
+   * means the call is gone (customer hung up first), anything else that it is not this agent's.
    */
   readonly answerRefused$ = this.answerRefusedSubject.asObservable();
 
@@ -568,7 +597,7 @@ export class SoftphoneService implements OnDestroy {
 
     // Accepted only once the server takes the answer: another tab may be rejecting the call, and
     // accepting first would take the leg away from it (FE-226).
-    this.answerUnconfirmed = s.contactId;
+    this.answerUnconfirmed.set(s.contactId);
     this.answerHoldTimeout = setTimeout(
       () => this.acceptAnsweredLeg(s.contactId),
       ANSWER_LEG_HOLD_MS,
@@ -579,7 +608,7 @@ export class SoftphoneService implements OnDestroy {
         map(() => true),
         catchError((err: unknown) => {
           if (err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500) {
-            this.rollbackRefusedAnswer(s.contactId, err.status);
+            this.rollbackRefusedAnswer(s.contactId, err);
             return of(false);
           }
           return of(true);
@@ -594,8 +623,8 @@ export class SoftphoneService implements OnDestroy {
 
   /** A leg that has not arrived yet is accepted by handleIncomingCall() when it does. */
   private acceptAnsweredLeg(contactId: string): void {
-    if (this.answerUnconfirmed !== contactId) return;
-    this.answerUnconfirmed = null;
+    if (this.answerUnconfirmed() !== contactId) return;
+    this.answerUnconfirmed.set(null);
     this.clearAnswerHold();
     if (this.isLiveCall(contactId) && this.activeCall) this.acceptIncomingCall();
   }
@@ -609,13 +638,26 @@ export class SoftphoneService implements OnDestroy {
    * The backend refused the answer (403/409/404): the call is not offered to this agent, so the
    * optimistic ACTIVE state must not stay on screen as a live call that does not exist.
    */
-  private rollbackRefusedAnswer(contactId: string, status: number): void {
-    const current = this.session();
-    if (current?.contactId !== contactId) return;
+  private rollbackRefusedAnswer(contactId: string, error: HttpErrorResponse): void {
+    if (!this.dropOffer(contactId)) return;
+    const code = problemErrorCode(error);
+    this.answerRefusedSubject.next({ contactId, status: error.status, code });
+  }
+
+  /**
+   * Forgets a call that was never connected to this agent: no /hangup, no ENDED state (which would
+   * start ACW). Returns false when the session is not this contact's (idempotent).
+   */
+  dropOffer(contactId: string): boolean {
+    if (this.session()?.contactId !== contactId) return false;
     this.clearTimers();
-    this.answerUnconfirmed = null;
+    this.forgetConsultation();
+    this.answerUnconfirmed.set(null);
+    this.pending.set({});
+    this.callbackModalOpen.set(false);
     this.session.set(null);
-    // A refusal that comes after the fallback accept: the agent must not stay on a hidden line.
+    // Already accepted (a refusal after the fallback): the agent must not stay on a hidden line.
+    // Otherwise ignore(), not reject(): reject would end the leg for every device of the agent.
     if (this.activeCall && this.activeCall === this.acceptedLeg) {
       try {
         this.activeCall.disconnect();
@@ -624,7 +666,7 @@ export class SoftphoneService implements OnDestroy {
       }
       this.activeCall = null;
     } else this.ignoreIncomingCall();
-    this.answerRefusedSubject.next({ contactId, status });
+    return true;
   }
 
   /**
@@ -644,8 +686,11 @@ export class SoftphoneService implements OnDestroy {
     };
     this.runAction('hangup', s.contactId, this.hangupCallHttp(s.contactId), ended, (error) => {
       if (error.status === 404) ended();
+      else if (isOfferLost(error)) this.loseOffer(s.contactId);
       else if (!this.isLiveCall(s.contactId)) return;
-      else if (error.status === 502 && this.reopenUnknownBridge(s.contactId)) {
+      else if (error.status === 409 && problemErrorCode(error) === 'CALL_NOT_CONNECTED') {
+        this.reportFailure('hangupNotConnected', error);
+      } else if (error.status === 502 && this.reopenUnknownBridge(s.contactId)) {
         this.reportFailure('bridgeRetryNeeded', error);
       } else this.reportFailure('hangup', error);
     });
@@ -809,10 +854,10 @@ export class SoftphoneService implements OnDestroy {
     };
     this.runAction('reject', s.contactId, this.rejectCallHttp(s.contactId), rejected, (error) => {
       if (generation !== this.initGeneration) return;
-      // The problem+json body carries the machine-readable code in `error`.
-      const code = (error.error as { error?: string } | null)?.error;
+      const code = problemErrorCode(error);
       // 404: the caller is already gone, which is what rejecting was after.
       if (error.status === 404) rejected();
+      else if (isOfferLost(error)) this.loseOffer(s.contactId);
       else if (error.status === 409 && code === 'ALREADY_ANSWERED') {
         this.dropStaleCopy(s.contactId);
       } else if (this.isRinging(s.contactId)) {
@@ -833,6 +878,10 @@ export class SoftphoneService implements OnDestroy {
     if (s.contactId === event.callId || s.contactId === event.contactId) {
       this.dropStaleCopy(s.contactId);
     }
+  }
+
+  private loseOffer(contactId: string): void {
+    if (this.dropOffer(contactId)) this.offerLostSubject.next(contactId);
   }
 
   private isRinging(contactId: string): boolean {
@@ -1322,6 +1371,7 @@ export class SoftphoneService implements OnDestroy {
     return this.http.post<void>(
       `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/answer`,
       null,
+      { context: new HttpContext().set(SILENT_ERROR_CODES, OFFER_LOST_CODES) },
     );
   }
 
@@ -1458,7 +1508,7 @@ export class SoftphoneService implements OnDestroy {
     this.secondLegCallId = null;
     this.unconfirmedBridge.set(null);
     this.handedOverContactId = null;
-    this.answerUnconfirmed = null;
+    this.answerUnconfirmed.set(null);
     this.unknownBridge = null;
     this.droppedLegs.clear();
     this.pending.set({});

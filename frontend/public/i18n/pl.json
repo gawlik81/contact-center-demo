@@ -256,6 +256,7 @@
       "offline": "Offline",
       "breakDuration": "Czas trwania przerwy",
       "errorLoad": "Nie udało się pobrać statusu agenta.",
+      "errorOfferMissed": "Nie można ustawić statusu Zajęty tuż po nieodebranej rozmowie. Spróbuj ponownie za chwilę.",
       "errorChange": "Nie udało się zmienić statusu. Spróbuj ponownie.",
       "changedAnnouncement": "Status zmieniony na: {{status}}",
       "reason": {
@@ -459,6 +460,7 @@
         "transfer": {
           "targetNoDevice": "Nie przekazano. Ten agent nie ma aktywnego urządzenia mobilnego. Wybierz innego agenta lub kolejkę.",
           "targetOnMobile": "Nie przekazano. Ten agent odbiera w aplikacji mobilnej, a transfer na telefon nie jest jeszcze obsługiwany. Wybierz innego agenta lub kolejkę.",
+          "targetUnavailable": "Nie przekazano. Ten agent nie może teraz przyjąć połączenia. Wybierz innego agenta lub kolejkę.",
           "agentUnavailable": "Nie przekazano. Nie można teraz połączyć z tym agentem albo połączenie już się zakończyło. Wybierz innego agenta lub kolejkę.",
           "queueUnavailable": "Nie przekazano. Ta kolejka jest niedostępna albo połączenie już się zakończyło. Wybierz inną kolejkę.",
           "phoneFailed": "Nie przekazano. Nie można połączyć z tym numerem albo połączenie już się zakończyło. Sprawdź numer i spróbuj ponownie.",
@@ -469,6 +471,7 @@
         },
         "tokenRefresh": "Nie udało się odświeżyć dostępu do telefonii. Nowe połączenia mogą przestać przychodzić. Spróbuj ponownie, a gdy błąd się powtarza, odśwież stronę po zakończeniu rozmowy.",
         "action": {
+          "hangupNotConnected": "Połączenie jeszcze się zestawia. Spróbuj rozłączyć ponownie za chwilę.",
           "hangup": "Nie rozłączono. Klient może nadal być na linii. Spróbuj rozłączyć ponownie.",
           "reject": "Nie udało się odrzucić połączenia. Klient może nadal czekać na linii. Spróbuj ponownie.",
           "rejectWhileAnswering": "Połączenie jest właśnie odbierane w innej karcie lub na innym urządzeniu. Jeśli nadal dzwoni, spróbuj odrzucić je ponownie.",
@@ -575,6 +578,14 @@
       "limitGeneral": "Osiągnąłeś limit aktywnych kontaktów.",
       "endedBeforeAnswer": "Połączenie zakończyło się, zanim udało się je odebrać.",
       "answeredElsewhere": "Połączenie odebrano już w innej karcie lub na innym urządzeniu.",
+      "offeredOnPhone": "Ta rozmowa dzwoni na Twoim telefonie. Odbierz ją tam.",
+      "offerGone": "Ta rozmowa nie jest już do Ciebie kierowana.",
+      "withdrawn": {
+        "NO_ANSWER": "Rozmowa nie została zestawiona na czas. Masz przerwę. Zmień status, gdy możesz przyjmować kontakty.",
+        "REJECTED": "Rozmowa została odrzucona w innej karcie lub na innym urządzeniu.",
+        "UNREACHABLE": "Nie udało się połączyć z Twoim urządzeniem. Sprawdź telefonię i swój status.",
+        "CANCELED": "Rozmowa wychodząca została anulowana."
+      },
       "systemNotificationTitle": "Przychodzące połączenie",
       "labelAsync": "Nowy kontakt",
       "goToContact": "Przejdź do kontaktu",

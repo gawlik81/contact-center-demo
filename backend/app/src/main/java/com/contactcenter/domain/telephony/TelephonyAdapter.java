@@ -63,6 +63,10 @@ public interface TelephonyAdapter {
         throw new UnsupportedOperationException("Nieobsługiwane przez ten adapter");
     }
 
+    /** BE-433: another agent takes the outbound call over: the session now belongs to them. */
+    default void reassignCallAgent(String callId, UUID agentId) {
+    }
+
     /** BE-360: finishes an {@link #abortOutboundCall} that failed earlier; nothing when none is unfinished. */
     default void retryPendingAbort(UUID tenantId, UUID contactId) {
     }
@@ -438,5 +442,9 @@ public interface TelephonyAdapter {
         public CallStateUnknownException(String callId, String message, Throwable cause) {
             super(callId, message, cause);
         }
+    }
+
+    /** BE-433: a server-dialled browser leg connected: later mute / hang-up of the session act on it. */
+    default void bindAgentLeg(UUID tenantId, UUID contactId, String legSid) {
     }
 }

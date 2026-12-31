@@ -256,6 +256,7 @@
       "offline": "Offline",
       "breakDuration": "Break duration",
       "errorLoad": "Failed to load agent status.",
+      "errorOfferMissed": "You cannot set Busy right after a missed call. Try again in a moment.",
       "errorChange": "Failed to change status. Please try again.",
       "changedAnnouncement": "Status changed to: {{status}}",
       "reason": {
@@ -459,6 +460,7 @@
         "transfer": {
           "targetNoDevice": "Not transferred. This agent has no active mobile device. Choose another agent or a queue.",
           "targetOnMobile": "Not transferred. This agent takes calls in the mobile app, and transfer to a phone is not supported yet. Choose another agent or a queue.",
+          "targetUnavailable": "Not transferred. This agent cannot take a call right now. Choose another agent or a queue.",
           "agentUnavailable": "Not transferred. This agent cannot be reached right now or the call has already ended. Choose another agent or a queue.",
           "queueUnavailable": "Not transferred. This queue is unavailable or the call has already ended. Choose another queue.",
           "phoneFailed": "Not transferred. This number cannot be reached or the call has already ended. Check the number and try again.",
@@ -469,6 +471,7 @@
         },
         "tokenRefresh": "Could not renew telephony access. New calls may stop arriving. Try again; if the error persists, refresh the page after your call.",
         "action": {
+          "hangupNotConnected": "The call is still being connected. Try to hang up again in a moment.",
           "hangup": "The call was not ended. The customer may still be on the line. Try hanging up again.",
           "reject": "Could not reject the call. The customer may still be waiting on the line. Try again.",
           "rejectWhileAnswering": "The call is being answered in another tab or on another device. If it is still ringing, try rejecting it again.",
@@ -575,6 +578,14 @@
       "limitGeneral": "You have reached the active contact limit.",
       "endedBeforeAnswer": "The call ended before it could be answered.",
       "answeredElsewhere": "The call has already been answered in another tab or on another device.",
+      "offeredOnPhone": "This call is ringing on your phone. Answer it there.",
+      "offerGone": "This call is no longer offered to you.",
+      "withdrawn": {
+        "NO_ANSWER": "The call was not connected in time. You are on break. Change your status when you can take contacts.",
+        "REJECTED": "The call was rejected in another tab or on another device.",
+        "UNREACHABLE": "Your device could not be reached. Check telephony and your status.",
+        "CANCELED": "The outbound call was canceled."
+      },
       "systemNotificationTitle": "Incoming call",
       "labelAsync": "New contact",
       "goToContact": "Go to contact",

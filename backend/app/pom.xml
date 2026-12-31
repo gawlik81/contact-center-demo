@@ -541,6 +541,10 @@
                     <systemPropertyVariables>
                         <!-- Quiet logging for tests without Spring Boot; Boot tests keep logback-spring.xml -->
                         <logback.configurationFile>logback-plain-tests.xml</logback.configurationFile>
+                        <!-- Tests run with the default profile "dev", which sets these to DEBUG: every migration
+                             would print its whole SQL. Loggers keep the level for the rest of the JVM. -->
+                        <logging.level.org.flywaydb>INFO</logging.level.org.flywaydb>
+                        <logging.level.io.lettuce.core>INFO</logging.level.io.lettuce.core>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

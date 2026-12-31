@@ -52,6 +52,7 @@ public record WebSocketEvent(
     public static final String TYPE_CALL_INCOMING           = "CALL_INCOMING";
     public static final String TYPE_CALL_OUTBOUND           = "CALL_OUTBOUND";
     public static final String TYPE_CALL_ANSWERED           = "CALL_ANSWERED";
+    public static final String TYPE_CALL_ANSWERED_BY_AGENT  = "CALL_ANSWERED_BY_AGENT";
     public static final String TYPE_CALL_HANGUP             = "CALL_HANGUP";
     public static final String TYPE_CALL_TRANSFER_CONSULT   = "CALL_TRANSFER_CONSULT";
     public static final String TYPE_CALL_CONSULT_CANCELLED  = "CALL_CONSULT_CANCELLED";
@@ -185,6 +186,21 @@ public record WebSocketEvent(
                 callEvent.getTenantId(),
                 CallPayload.from(callEvent),
                 callEvent.getTimestamp() != null ? callEvent.getTimestamp() : Instant.now()
+        );
+    }
+
+    /**
+     * FE-226: unicast to the agent who answered, so that their other tabs and devices drop the ringing copy.
+     *
+     * @param callId    the call id as the agent's client knows it (contact id, or the consultation leg id)
+     * @param contactId the agent's contact, {@code null} for a consultation leg
+     */
+    public static WebSocketEvent callAnsweredByAgent(UUID tenantId, String callId, UUID contactId) {
+        return new WebSocketEvent(
+                TYPE_CALL_ANSWERED_BY_AGENT,
+                tenantId,
+                new CallAnsweredByAgentPayload(callId, contactId != null ? contactId.toString() : null),
+                Instant.now()
         );
     }
 
@@ -464,6 +480,14 @@ public record WebSocketEvent(
             return new LastContactPayload(summary.contactId(), summary.channel(), summary.status(),
                     summary.startedAt());
         }
+    }
+
+    /** Payload of CALL_ANSWERED_BY_AGENT (FE-226); a missing contact is an explicit null. */
+    public record CallAnsweredByAgentPayload(
+            String callId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+            String contactId
+    ) {
     }
 
     /**

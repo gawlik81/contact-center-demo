@@ -453,7 +453,8 @@
         "stillUnavailable": "Still unavailable",
         "answer": {
           "noDialTarget": "You have no active mobile device. Sign in to the mobile app or switch your channel to the browser.",
-          "answerOnMobile": "Your voice channel is your phone. Answer the call in the mobile app."
+          "answerOnMobile": "Your voice channel is your phone. Answer the call in the mobile app.",
+          "beingRejected": "The call is being rejected in another tab or on another device."
         },
         "transfer": {
           "targetNoDevice": "Not transferred. This agent has no active mobile device. Choose another agent or a queue.",
@@ -469,7 +470,8 @@
         "tokenRefresh": "Could not renew telephony access. New calls may stop arriving. Try again; if the error persists, refresh the page after your call.",
         "action": {
           "hangup": "The call was not ended. The customer may still be on the line. Try hanging up again.",
-          "reject": "Could not reject the call. The customer may still be waiting on the line. If the call comes back, reject it again.",
+          "reject": "Could not reject the call. The customer may still be waiting on the line. Try again.",
+          "rejectWhileAnswering": "The call is being answered in another tab or on another device. If it is still ringing, try rejecting it again.",
           "hold": "The call was not put on hold. The customer can still hear you.",
           "holdUnconfirmed": "Hold was not confirmed. Assume the customer can hear you.",
           "resume": "The call was not resumed. The customer is still on hold. Try again.",
@@ -572,6 +574,7 @@
       "limitMaxTotal": "You have reached the maximum limit of 4 active contacts.",
       "limitGeneral": "You have reached the active contact limit.",
       "endedBeforeAnswer": "The call ended before it could be answered.",
+      "answeredElsewhere": "The call has already been answered in another tab or on another device.",
       "systemNotificationTitle": "Incoming call",
       "labelAsync": "New contact",
       "goToContact": "Go to contact",

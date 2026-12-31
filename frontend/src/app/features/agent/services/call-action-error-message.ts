@@ -5,6 +5,8 @@ import { isIncompleteAuthError } from '../../../core/services/auth-incomplete';
 export type CallAction =
   | 'hangup'
   | 'reject'
+  /** Another tab or device is answering and the server has not confirmed it yet. */
+  | 'rejectWhileAnswering'
   | 'hold'
   | 'resume'
   | 'mute'

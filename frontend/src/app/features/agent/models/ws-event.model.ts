@@ -12,6 +12,7 @@ export type WsEventType =
   | 'CALL_CONSULT_CANCELLED'
   | 'CALL_CONSULT_ANSWERED'
   | 'CALL_CONSULT_TRANSFERRED'
+  | 'CALL_ANSWERED_BY_AGENT'
   | 'AGENT_STATUS_CHANGED'
   | 'CONTACT_ASSIGNED'
   | 'QUEUE_UPDATE'
@@ -207,4 +208,13 @@ export interface ContactMessageReceivedPayload {
   channel: 'EMAIL' | 'SOCIAL';
   messageId: string;
   receivedAt: ServerInstant;
+}
+
+/**
+ * Payload of CALL_ANSWERED_BY_AGENT: the agent answered this call somewhere. Unicast to the agent,
+ * so it also reaches tabs still ringing for it (FE-226).
+ */
+export interface CallAnsweredByAgentPayload {
+  callId: string;
+  contactId: string | null;
 }

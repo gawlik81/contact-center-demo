@@ -106,6 +106,7 @@ class AgentSelfControllerTest {
     @MockitoBean private UserDetailsServiceImpl userDetailsService;
     @MockitoBean private ContactService contactService;
     @MockitoBean private QueueService queueService;
+    @MockitoBean private com.contactcenter.domain.telephony.AgentAnswerClaims answerClaims;
 
     @AfterEach
     void tearDown() {
@@ -334,12 +335,34 @@ class AgentSelfControllerTest {
                 com.contactcenter.api.contact.dto.ContactPhase.valueOf(phase),
                 Instant.parse("2026-10-30T09:00:00Z"), Instant.parse("2026-10-30T09:01:00Z"),
                 ended, "WRAP_UP".equals(phase) ? ended : null, UUID.randomUUID().toString(), "+48501234567",
-                "Jan Kowalski", UUID.randomUUID().toString(), "Sales PL", null);
+                "Jan Kowalski", UUID.randomUUID().toString(), "Sales PL", null, false);
     }
 
     @Nested
     @DisplayName("GET /active-contacts")
     class ActiveContacts {
+
+        @Test
+        @DisplayName("FE-226: answeredByAgent from the contact claim or the call-id claim of the requesting agent")
+        void should_markAnsweredCalls() throws Exception {
+            String direct = UUID.randomUUID().toString();
+            String bridged = UUID.randomUUID().toString();
+            String ringing = UUID.randomUUID().toString();
+            when(contactService.findActiveContactsForAgent(AGENT_ID, TENANT_ID)).thenReturn(List.of(
+                    activeContact(direct, "ACTIVE", "IN_PROGRESS", null),
+                    activeContact(bridged, "ACTIVE", "IN_PROGRESS", null),
+                    activeContact(ringing, "ASSIGNED", "RINGING", null)));
+            when(contactService.findCallSidByContactId(UUID.fromString(bridged), TENANT_ID))
+                    .thenReturn(java.util.Optional.of("CA-leg"));
+            when(answerClaims.isAnsweredForRead(TENANT_ID, AGENT_ID, direct)).thenReturn(true);
+            when(answerClaims.isAnsweredForRead(TENANT_ID, AGENT_ID, "CA-leg")).thenReturn(true);
+
+            mockMvc.perform(get(ACTIVE).header("Authorization", bearerFor("AGENT", TENANT_ID, AGENT_ID)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].answeredByAgent").value(true))
+                    .andExpect(jsonPath("$[1].answeredByAgent").value(true))
+                    .andExpect(jsonPath("$[2].answeredByAgent").value(false));
+        }
 
         @Test
         @DisplayName("200 z tablica kontaktow i pelnym kontraktem pol (RINGING + WRAP_UP)")
@@ -557,7 +580,8 @@ class AgentSelfControllerTest {
         private AgentSelfController directController() {
             TenantContext.setTenantId(TENANT_ID);
             TenantContext.setUserId(AGENT_ID);
-            return new AgentSelfController(contactService, queueService, userService);
+            return new AgentSelfController(contactService, queueService, userService,
+                    org.mockito.Mockito.mock(com.contactcenter.domain.telephony.AgentAnswerClaims.class));
         }
 
         @Test

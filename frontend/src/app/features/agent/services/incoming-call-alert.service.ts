@@ -1,5 +1,5 @@
 import { normalizeContactName } from '../models/contact-name';
-import { Injectable, OnDestroy, effect, inject, signal } from '@angular/core';
+import { Injectable, OnDestroy, effect, inject, signal, computed, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import { currentUrlSignal } from '../../../shared/utils/router-url.util';
@@ -90,6 +90,7 @@ export class IncomingCallAlertService implements OnDestroy {
     this.requestNotificationPermission();
     this.subscribeToWsEvents();
     this.setupAutoDismissEffect();
+    this.setupRejectSilenceEffect();
   }
 
   // ── Public API ─────────────────────────────────────────────────────────────
@@ -516,6 +517,31 @@ export class IncomingCallAlertService implements OnDestroy {
   }
 
   // ── Audio ──────────────────────────────────────────────────────────────────
+
+  /**
+   * "Reject" silences the ringtone at once, while the card waits for the server. A reject that
+   * fails leaves the call ringing, so the sound comes back.
+   */
+  private setupRejectSilenceEffect(): void {
+    const rejecting = computed(() => this.softphoneService.isPending('reject'));
+    let silenced = false;
+    effect(() => {
+      const pending = rejecting();
+      untracked(() => {
+        if (pending) {
+          silenced = true;
+          this.stopAudio();
+        } else if (silenced) {
+          silenced = false;
+          const session = this.softphoneService.session();
+          const alert = this.pendingAlert();
+          if (session?.state === 'RINGING' && alert?.contactId === session.contactId) {
+            this.playAudio();
+          }
+        }
+      });
+    });
+  }
 
   private playAudio(): void {
     if (!this.audio) return;

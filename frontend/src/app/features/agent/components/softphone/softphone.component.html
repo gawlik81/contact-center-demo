@@ -46,6 +46,8 @@
             [attr.aria-label]="'agent.softphone.rejectLabel' | transloco"
             [attr.aria-keyshortcuts]="shortcuts.hangup.aria"
             [title]="('agent.softphone.reject' | transloco) + ' (' + shortcuts.hangup.label + ')'"
+            [attr.aria-disabled]="softphone.isPending('reject')"
+            [attr.aria-busy]="softphone.isPending('reject')"
             (click)="reject()"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
@@ -63,6 +65,7 @@
             [attr.aria-label]="'agent.softphone.answerLabel' | transloco"
             [attr.aria-keyshortcuts]="shortcuts.answer.aria"
             [title]="('agent.softphone.answer' | transloco) + ' (' + shortcuts.answer.label + ')'"
+            [attr.aria-disabled]="softphone.isPending('reject')"
             (click)="answer()"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">

@@ -7,6 +7,7 @@ import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactChannels;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.queue.QueueService;
+import com.contactcenter.domain.telephony.AgentAnswerClaims;
 import com.contactcenter.domain.user.UserService;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -48,6 +49,7 @@ public class AgentSelfController {
     private final ContactService contactService;
     private final QueueService queueService;
     private final UserService userService;
+    private final AgentAnswerClaims answerClaims;
 
     /**
      * Zwraca kontakt aktualnie przypisany do agenta ze statusem ASSIGNED
@@ -150,6 +152,9 @@ public class AgentSelfController {
                     WRAP_UP (ACW; wrapUpStartedAt = endedAt). customerName to nazwa klienta (fallback:
                     customerIdentifier), queueName to nazwa kolejki (pusty string gdy nieznana).
 
+                    Pole answeredByAgent (tylko PHONE, inaczej false): ten agent odebrał już tę rozmowę w dowolnej
+                    karcie lub urządzeniu (odbieranie w toku się nie liczy).
+
                     Zawsze 200 z tablicą JSON (pusta gdy brak kontaktów), maksymalnie 20 elementów, kolejność:
                     assigned_at rosnąco (NULL na końcu), created_at, contact_id. Agent jest identyfikowany
                     z JWT - endpoint nie przyjmuje agentId.
@@ -166,8 +171,27 @@ public class AgentSelfController {
 
         log.debug("[AgentSelf] getActiveContacts: agentId={}, tenantId={}", agentId, tenantId);
 
-        List<ActiveContactResponse> contacts = contactService.findActiveContactsForAgent(agentId, tenantId);
+        List<ActiveContactResponse> contacts = contactService.findActiveContactsForAgent(agentId, tenantId).stream()
+                .map(c -> "PHONE".equals(c.channel())
+                        ? c.withAnsweredByAgent(answeredByAgent(tenantId, agentId, c.contactId()))
+                        : c)
+                .toList();
         return ResponseEntity.ok(contacts);
+    }
+
+    /** FE-226: claimed under the contact id, or under the call id for a consultation leg bridged to this contact. */
+    private boolean answeredByAgent(UUID tenantId, UUID agentId, String contactId) {
+        if (answerClaims.isAnsweredForRead(tenantId, agentId, contactId)) {
+            return true;
+        }
+        try {
+            return contactService.findCallSidByContactId(UUID.fromString(contactId), tenantId)
+                    .filter(sid -> answerClaims.isAnsweredForRead(tenantId, agentId, sid))
+                    .isPresent();
+        } catch (RuntimeException e) {
+            log.warn("[AgentSelf] answeredByAgent unknown: contactId={}, error={}", contactId, e.getMessage());
+            return false;
+        }
     }
 
     /**

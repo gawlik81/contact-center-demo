@@ -9,6 +9,7 @@ import com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService;
 import com.contactcenter.domain.mobiledevice.MobileDeviceService;
 import com.contactcenter.domain.mobiledevice.VoiceEndpoint;
 import com.contactcenter.domain.routing.ReleaseExclusionStore;
+import com.contactcenter.domain.telephony.AgentAnswerClaims;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.tenant.TenantStatusGate;
 import com.contactcenter.domain.user.AgentStatusReason;
@@ -109,6 +110,7 @@ public class RingFirstServiceImpl implements RingFirstService {
     private final RingFirstProperties properties;
     private final ReleaseExclusionStore exclusions;
     private final RingFirstMetrics metrics;
+    private AgentAnswerClaims answerClaims;
     private final Clock clock;
 
     @Autowired
@@ -140,6 +142,12 @@ public class RingFirstServiceImpl implements RingFirstService {
         this.exclusions = exclusions;
         this.metrics = metrics;
         this.clock = clock;
+    }
+
+    /** FE-226. Required; a setter so that the many-argument constructors stay as they are. */
+    @Autowired
+    public void setAnswerClaims(AgentAnswerClaims answerClaims) {
+        this.answerClaims = answerClaims;
     }
 
     // =========================================================================
@@ -498,7 +506,11 @@ public class RingFirstServiceImpl implements RingFirstService {
     private void onAnswered(AgentLeg leg) {
         // S1: an IMPLIED answer (completed + SIP 200 with no in-progress before) arrives on a leg that has ALREADY ended
         boolean legAlreadyEnded = leg.status() == AgentLegStatus.ENDED;
+        // FE-226: the phone is already connected; claimed before anything else so that a stale web copy
+        // of the ringing call cannot reject it
+        Optional<AgentAnswerClaims.Claim> claim = claimAnswer(leg);
         if (leg.outbound()) {
+            confirmAnswer(leg);
             // BE-360: the contact already belongs to the agent and becomes ACTIVE only when the CUSTOMER answers; the
             // customer session is left alone (no answer time, no CALL_ANSWERED). Only the agent becomes BUSY.
             if (!legAlreadyEnded) {
@@ -508,8 +520,10 @@ public class RingFirstServiceImpl implements RingFirstService {
         }
         AssignResult assigned = assignContact(leg);
         if (assigned == AssignResult.REFUSED) {
+            claim.ifPresent(AgentAnswerClaims.Claim::release);
             return;
         }
+        confirmAnswer(leg);
         if (assigned == AssignResult.DEFERRED) {
             // S-B: infrastructure error. The agent is on a LIVE call: it is not hung up. The attempt keeps the fact
             // (answeredAt + assignPending) so that a later applied callback retries the assignment; BE-357 reconciles.
@@ -544,6 +558,23 @@ public class RingFirstServiceImpl implements RingFirstService {
         log.info("[RingFirst] Agent odebrał: kontakt {}, agent BUSY: tenant={}, contactId={}, agentId={}",
                 assigned == AssignResult.DONE ? "ACTIVE" : "BEZ PRZYDZIAŁU (assignPending)", leg.tenantId(),
                 leg.contactId(), leg.agentId());
+    }
+
+    /** Never throws: the agent is on a live call, the claim must not break its bookkeeping. */
+    private Optional<AgentAnswerClaims.Claim> claimAnswer(AgentLeg leg) {
+        try {
+            return answerClaims.claimAnswer(leg.tenantId(), leg.agentId(), leg.contactId().toString());
+        } catch (RuntimeException e) {
+            log.error("[RingFirst] Nie udało się zapisać odebrania: contactId={}, error={}", leg.contactId(),
+                    e.getMessage(), e);
+            return Optional.empty();
+        }
+    }
+
+    /** Recorded even without a claim (a web reject was running): the phone is connected either way. */
+    private void confirmAnswer(AgentLeg leg) {
+        answerClaims.recordAnswered(leg.tenantId(), leg.agentId(), leg.contactId().toString());
+        answerClaims.notifyAnswered(leg.tenantId(), leg.agentId(), leg.contactId().toString(), leg.contactId());
     }
 
     private void markBusy(UUID agentId, UUID tenantId) {

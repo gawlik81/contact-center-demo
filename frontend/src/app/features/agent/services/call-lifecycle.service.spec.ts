@@ -24,7 +24,11 @@ describe('CallLifecycleService', () => {
   let store: ContactTabStore;
   let router: Router;
   let events$: Subject<WsEvent>;
-  const alerts = { dismissAlert: vi.fn(), markCallInProgress: vi.fn() };
+  const alerts = {
+    dismissAlert: vi.fn(),
+    markCallInProgress: vi.fn(),
+    pendingAlert: signal<{ contactId: string } | null>(null),
+  };
   const statusService = {
     changeStatus: vi.fn((_s: string, _o?: object) => of(null)),
     currentStatus: signal('AVAILABLE'),
@@ -52,6 +56,10 @@ describe('CallLifecycleService', () => {
 
   const hangupRequest = () =>
     TestBed.inject(HttpTestingController).expectOne((r) => r.url.endsWith('/hangup'));
+  const rejectRequest = () =>
+    TestBed.inject(HttpTestingController).expectOne((r) => r.url.endsWith('/reject'));
+  const answerRequest = () =>
+    TestBed.inject(HttpTestingController).expectOne((r) => r.url.endsWith('/answer'));
   /** The call turns ENDED only once the server has confirmed the hang-up. */
   const hangUpConfirmed = () => {
     service.hangupOrReject();
@@ -136,7 +144,7 @@ describe('CallLifecycleService', () => {
       await setup('/agent/customers');
       ring();
       service.rejectRingingCall();
-      hangupRequest().error(new ProgressEvent('error'));
+      rejectRequest().error(new ProgressEvent('error'));
 
       expect(notifications.error).toHaveBeenCalledExactlyOnceWith(
         'agent.softphone.errors.action.reject',
@@ -249,6 +257,8 @@ describe('CallLifecycleService', () => {
       softphone['activeCall'] = call as never;
       ring();
       service.answerRingingCall();
+      expect(call.accept).not.toHaveBeenCalled();
+      answerRequest().flush(null);
       expect(call.accept).toHaveBeenCalledTimes(1);
     });
 
@@ -257,6 +267,7 @@ describe('CallLifecycleService', () => {
       ring();
       service.answerRingingCall();
       const late = { accept: vi.fn(), reject: vi.fn(), on: vi.fn() };
+      answerRequest().flush(null);
       softphone['handleIncomingCall'](late as never);
       expect(late.accept).toHaveBeenCalledTimes(1);
     });
@@ -321,13 +332,44 @@ describe('CallLifecycleService', () => {
       expect(service.rejectRingingCall()).toBe(false);
     });
 
-    it('rejects, closes the PHONE tab and dismisses the alert', async () => {
+    it('closes the PHONE tab and the alert once the server confirms', async () => {
       await setup('/agent/customers');
       ring();
+      alerts.pendingAlert.set({ contactId: 'c-1' });
       expect(service.rejectRingingCall()).toBe(true);
+      expect(store.tabs()).toHaveLength(1);
+      expect(service.answerRingingCall()).toBe(false);
+
+      rejectRequest().flush(null);
       expect(softphone.session()).toBeNull();
       expect(store.tabs()).toHaveLength(0);
       expect(alerts.dismissAlert).toHaveBeenCalled();
+    });
+
+    it('keeps the card when the request fails', async () => {
+      await setup('/agent/customers');
+      ring();
+      service.rejectRingingCall();
+      rejectRequest().flush({}, { status: 502, statusText: 'err' });
+      expect(store.tabs()).toHaveLength(1);
+      expect(softphone.session()?.state).toBe('RINGING');
+    });
+
+    it('CALL_ANSWERED_BY_AGENT drops the card, tells the agent and leaves the status alone', async () => {
+      await setup('/agent/desktop');
+      ring();
+      events$.next({
+        eventType: 'CALL_ANSWERED_BY_AGENT',
+        payload: { callId: 'CA-1', contactId: 'c-1' },
+      });
+      TestBed.tick();
+
+      expect(softphone.session()).toBeNull();
+      expect(store.tabs()).toHaveLength(0);
+      expect(statusService.changeStatus).not.toHaveBeenCalled();
+      expect(notifications.info).toHaveBeenCalledExactlyOnceWith(
+        'agent.incomingCall.answeredElsewhere',
+      );
     });
   });
 

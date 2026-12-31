@@ -59,6 +59,7 @@ class AgentLegActiveDeviceTargetTest {
                 mock(com.contactcenter.domain.routing.ReleaseExclusionStore.class),
                 new com.contactcenter.domain.telephony.ringfirst.RingFirstMetrics(
                         new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
+        service.setAnswerClaims(mock(com.contactcenter.domain.telephony.AgentAnswerClaims.class));
         adapter.setRingFirstService(service);
         CallSession call = adapter.simulateIncomingCall(TENANT, "+15550100123", "+15550100999", null);
 

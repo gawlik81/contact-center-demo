@@ -10,6 +10,7 @@ import com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver;
 import com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService;
 import com.contactcenter.domain.mobiledevice.MobileDeviceService;
 import com.contactcenter.domain.mobiledevice.VoiceEndpoint;
+import com.contactcenter.domain.telephony.AgentAnswerClaims;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.MockTelephonyAdapter;
 import com.contactcenter.domain.telephony.MockTelephonyAdapter.MockAgentLeg;
@@ -74,6 +75,9 @@ class RingFirstFlowOnMockAdapterTest {
     private final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
             new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
 
+    private final AgentAnswerClaims answerClaims = mock(AgentAnswerClaims.class);
+    private final AgentAnswerClaims.Claim answerClaim = mock(AgentAnswerClaims.Claim.class);
+
     private MockTelephonyAdapter adapter;
     private RingFirstServiceImpl service;
     private CallSession customerCall;
@@ -85,9 +89,11 @@ class RingFirstFlowOnMockAdapterTest {
                 mock(CustomerService.class), mock(CliLookupService.class));
         service = new RingFirstServiceImpl(store, adapter, resolver, devices, voiceEndpoints, tenantGate,
                 contactService, userService, events, properties, exclusions, new RingFirstMetrics(meters), clock);
+        service.setAnswerClaims(answerClaims);
         adapter.setRingFirstService(service);
         customerCall = adapter.simulateIncomingCall(TENANT, CUSTOMER_NUMBER, "+15550100999", null);
         contactId = customerCall.getContactId();
+        when(answerClaims.claimAnswer(TENANT, AGENT, contactId.toString())).thenReturn(Optional.of(answerClaim));
         when(resolver.resolve(TENANT, AGENT)).thenReturn(Optional.of(
                 new AgentVoiceAddress(AGENT, VoiceEndpoint.MOBILE, MOBILE_IDENTITY)));
     }
@@ -244,6 +250,8 @@ class RingFirstFlowOnMockAdapterTest {
             });
             verifyNoInteractions(userService);
             assertThat(attempt().outcome()).isEqualTo(AgentLegOutcome.ASSIGN_REFUSED);
+            verify(answerClaim).release();
+            verify(answerClaims, never()).notifyAnswered(any(), any(), any(), any());
             assertThat(endedEvents()).singleElement().satisfies(e ->
                     assertThat(e.outcome()).isEqualTo(AgentLegOutcome.ASSIGN_REFUSED));
             assertThat(adapter.getCallSession(customerCall.getCallId()).getStatus())
@@ -254,6 +262,18 @@ class RingFirstFlowOnMockAdapterTest {
     @Nested
     @DisplayName("S-B: błąd przydziału po odebraniu")
     class AssignmentFailures {
+
+        @Test
+        @DisplayName("FE-226: odebranie w trakcie odrzucania z przeglądarki (brak claimu) jest mimo to zapisane")
+        void answerDuringRejectIsRecorded() {
+            when(answerClaims.claimAnswer(TENANT, AGENT, contactId.toString())).thenReturn(Optional.empty());
+            assign();
+            callback("ringing", 1, null);
+
+            callback("in-progress", 2, null);
+
+            verify(answerClaims).recordAnswered(TENANT, AGENT, contactId.toString());
+        }
 
         @Test
         @DisplayName("błąd BIZNESOWY (EntityNotFoundException: kontakt zamknięty): ASSIGN_REFUSED, noga rozłączona")
@@ -286,6 +306,11 @@ class RingFirstFlowOnMockAdapterTest {
             assertThat(now.status()).isEqualTo(AgentLegStatus.ANSWERED);
             assertThat(now.assignPending()).isTrue();
             assertThat(now.outcome()).isNull();
+            var order = org.mockito.Mockito.inOrder(answerClaims, contactService);
+            order.verify(answerClaims).claimAnswer(TENANT, AGENT, contactId.toString());
+            order.verify(contactService).assignAgent(contactId, TENANT, AGENT);
+            order.verify(answerClaims).recordAnswered(TENANT, AGENT, contactId.toString());
+            order.verify(answerClaims).notifyAnswered(TENANT, AGENT, contactId.toString(), contactId);
             assertThat(adapter.agentLegEndRequests()).as("the agent's live call is not hung up").isEmpty();
             assertThat(endedEvents()).isEmpty();
             verify(userService).updateStatus(AGENT, new UpdateStatusRequest(UserStatus.BUSY), TENANT);

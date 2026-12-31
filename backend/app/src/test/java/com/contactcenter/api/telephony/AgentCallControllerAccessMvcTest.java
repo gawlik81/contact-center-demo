@@ -6,6 +6,12 @@ import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.exception.ContactAccessDeniedException;
 import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.domain.telephony.AgentAnswerClaims;
+import com.contactcenter.domain.websocket.WebSocketEvent;
+import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
+import com.contactcenter.support.RedisTestContainer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import com.contactcenter.domain.tenant.TenantTwilioConfigService;
 import com.contactcenter.domain.telephony.CallAccessGuard;
 import com.contactcenter.domain.telephony.CallSession;
@@ -16,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -30,16 +37,21 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -57,8 +69,14 @@ class AgentCallControllerAccessMvcTest {
     @Configuration
     @EnableAutoConfiguration
     @EnableMethodSecurity(prePostEnabled = true)
-    @Import({AgentCallController.class, CallAccessGuard.class, GlobalExceptionHandler.class})
+    @Import({AgentCallController.class, CallAccessGuard.class, GlobalExceptionHandler.class,
+            AgentAnswerClaims.class})
     static class MinimalBootConfig {
+        /** Real Redis: the FE-226 claims are Lua scripts. */
+        @Bean
+        StringRedisTemplate stringRedisTemplate() {
+            return RedisTestContainer.stringTemplate();
+        }
     }
 
     private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
@@ -69,6 +87,9 @@ class AgentCallControllerAccessMvcTest {
     private static final String CALLS = "/api/telephony/calls/";
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private StringRedisTemplate redis;
+
+    @MockitoBean private WebSocketEventBroadcaster broadcaster;
 
     @MockitoBean private com.contactcenter.domain.telephony.outbound.OutboundCallService outboundCallService;
     @MockitoBean private com.contactcenter.domain.idempotency.IdempotencyService idempotencyService;
@@ -82,6 +103,9 @@ class AgentCallControllerAccessMvcTest {
         TenantContext.setTenantId(TENANT);
         TenantContext.setUserId(ME);
         TenantContext.setUserRole("AGENT");
+        // ids are constants: claims of the previous test must not leak into this one
+        Set<String> claims = redis.keys("call-*-claim:" + TENANT + ":*");
+        redis.delete(claims);
     }
 
     @AfterEach
@@ -438,5 +462,214 @@ class AgentCallControllerAccessMvcTest {
                 .andExpect(status().isBadGateway())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
                         .jsonPath("$.code").value("TWILIO_NO_RESPONSE"));
+    }
+
+    // --- FE-226: reject of a stale ringing copy ------------------------------------------------------
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: reject of an unanswered call -> 204, hung up like /hangup")
+    void rejectUnansweredCall() throws Exception {
+        givenCall(ME, null, "ASSIGNED");
+
+        mockMvc.perform(post(CALLS + CONTACT + "/reject")).andExpect(status().isNoContent());
+
+        verify(telephonyAdapter).requireCustomerNotHandedOver(SID);
+        verify(telephonyAdapter).hangupCall(SID);
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: reject after answer -> 409 ALREADY_ANSWERED, also after a transfer; tabs are told once")
+    void rejectAfterAnswer() throws Exception {
+        givenAnswerableCall();
+
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().isOk());
+        expectAlreadyAnswered(CONTACT.toString());
+        expectAlreadyAnswered(SID);
+        givenCall(OTHER, OTHER, "COMPLETED"); // transferred away and finished: ownership is gone
+        expectAlreadyAnswered(CONTACT.toString());
+
+        verify(telephonyAdapter, never()).hangupCall(anyString());
+        ArgumentCaptor<WebSocketEvent> event = ArgumentCaptor.forClass(WebSocketEvent.class);
+        verify(broadcaster).sendToUser(org.mockito.ArgumentMatchers.eq(ME), event.capture());
+        assertThat(event.getValue().eventType()).isEqualTo("CALL_ANSWERED_BY_AGENT");
+        assertThat(event.getValue().payload())
+                .isEqualTo(new WebSocketEvent.CallAnsweredByAgentPayload(CONTACT.toString(), CONTACT.toString()));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: the answer of one agent does not stop the next agent from rejecting their own copy")
+    void nextAgentMayReject() throws Exception {
+        givenAnswerableCall();
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().isOk());
+
+        TenantContext.setUserId(OTHER);
+        givenCall(OTHER, null, "ASSIGNED");
+
+        mockMvc.perform(post(CALLS + CONTACT + "/reject")).andExpect(status().isNoContent());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226 race: reject while the answer is connecting -> 409 ANSWER_IN_PROGRESS, nothing touched")
+    void rejectDuringAnswer() throws Exception {
+        givenAnswerableCall();
+        doAnswer(inv -> {
+            expectRejectRefused(CONTACT.toString(), "ANSWER_IN_PROGRESS");
+            return null;
+        }).when(telephonyAdapter).answerCall(SID, ME);
+
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().isOk());
+
+        verify(telephonyAdapter, never()).hangupCall(anyString());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226 race: answer while the reject is hanging up -> 409 CALL_BEING_REJECTED, not connected")
+    void answerDuringReject() throws Exception {
+        givenAnswerableCall();
+        doAnswer(inv -> {
+            mockMvc.perform(post(CALLS + CONTACT + "/answer"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error").value("CALL_BEING_REJECTED"));
+            return null;
+        }).when(telephonyAdapter).hangupCall(SID);
+
+        mockMvc.perform(post(CALLS + CONTACT + "/reject")).andExpect(status().isNoContent());
+
+        verify(telephonyAdapter, never()).answerCall(anyString(), any());
+        verify(contactService, never()).assignAgent(any(), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: a failed answer releases the claim, the call stays rejectable")
+    void failedAnswerReleasesClaim() throws Exception {
+        givenAnswerableCall();
+        doThrow(new TelephonyAdapter.NoDialTargetException(SID, ME)).when(telephonyAdapter).answerCall(SID, ME);
+
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().isConflict());
+        mockMvc.perform(post(CALLS + CONTACT + "/reject")).andExpect(status().isNoContent());
+
+        verify(telephonyAdapter).hangupCall(SID);
+        verify(broadcaster, never()).sendToUser(any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: audio connected but the contact update failed -> still not rejectable")
+    void connectedAnswerKeepsClaim() throws Exception {
+        givenAnswerableCall();
+        when(contactService.assignAgent(CONTACT, TENANT, ME)).thenThrow(new InvalidOperationException("closed"));
+
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().isConflict());
+
+        expectAlreadyAnswered(CONTACT.toString());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: consulted agent who answered cannot reject, neither before nor after the bridge")
+    void consultationAnswer() throws Exception {
+        CallSession leg = consultationLeg();
+        TenantContext.setUserId(OTHER);
+        mockMvc.perform(post(CALLS + SID + "/answer")).andExpect(status().isOk());
+
+        expectAlreadyAnswered(SID);
+        UUID bridged = UUID.randomUUID();
+        when(telephonyAdapter.getSession(SID))
+                .thenReturn(Optional.of(leg.withContactId(bridged).withDirection(null)));
+        when(contactService.findContactEntity(bridged, TENANT)).thenReturn(Optional.of(Contact.builder()
+                .contactId(bridged).tenantId(TENANT).agentId(OTHER).channel("PHONE").status("ACTIVE").build()));
+        when(contactService.findCallSidByContactId(bridged, TENANT)).thenReturn(Optional.of(SID));
+        expectAlreadyAnswered(bridged.toString());
+
+        verify(telephonyAdapter, never()).hangupCall(anyString());
+    }
+
+    private void givenAnswerableCall() {
+        givenCall(ME, null, "ASSIGNED");
+        when(contactService.assignAgent(CONTACT, TENANT, ME)).thenReturn(org.mockito.Mockito.mock(ContactResponse.class));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: outbound customer-first (adapter no-op) refused by the contact -> claim released")
+    void refusedNoOpAnswerReleasesClaim() throws Exception {
+        givenOutboundCustomerAnswered();
+        when(contactService.assignAgent(CONTACT, TENANT, ME)).thenThrow(new InvalidOperationException("closed"));
+
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().isConflict());
+
+        mockMvc.perform(post(CALLS + CONTACT + "/reject")).andExpect(status().isNoContent());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: outbound customer-first with a server error -> the client stays on the call, not rejectable")
+    void failedNoOpAnswerKeepsClaim() throws Exception {
+        givenOutboundCustomerAnswered();
+        when(contactService.assignAgent(CONTACT, TENANT, ME))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"));
+
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().is5xxServerError());
+
+        expectAlreadyAnswered(CONTACT.toString());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: session.answeredByAgent is true only after a confirmed answer of the requesting agent")
+    void sessionAnsweredByAgent() throws Exception {
+        givenAnswerableCall();
+        doAnswer(inv -> {
+            expectAnsweredByAgent(SID, false); // the answer is still in flight
+            return null;
+        }).when(telephonyAdapter).answerCall(SID, ME);
+        expectAnsweredByAgent(SID, false);
+
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().isOk());
+
+        expectAnsweredByAgent(SID, true);
+        expectAnsweredByAgent(CONTACT.toString(), true);
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("FE-226: session.answeredByAgent of a consultation leg is the consulted agent's own answer")
+    void consultationSessionAnsweredByAgent() throws Exception {
+        consultationLeg();
+        TenantContext.setUserId(OTHER);
+        expectAnsweredByAgent(SID, false);
+
+        mockMvc.perform(post(CALLS + SID + "/answer")).andExpect(status().isOk());
+
+        expectAnsweredByAgent(SID, true);
+    }
+
+    private void expectAnsweredByAgent(String callId, boolean expected) throws Exception {
+        mockMvc.perform(get(CALLS + callId + "/session"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answeredByAgent").value(expected));
+    }
+
+    private void givenOutboundCustomerAnswered() {
+        givenCall(ME, ME, "ACTIVE");
+        when(telephonyAdapter.getSession(SID)).thenReturn(Optional.of(CallSession.builder().callId(SID)
+                .tenantId(TENANT).agentId(ME).contactId(CONTACT).direction("OUTBOUND")
+                .status(CallSession.CallStatus.ACTIVE).build()));
+    }
+
+    private void expectAlreadyAnswered(String callId) throws Exception {
+        expectRejectRefused(callId, "ALREADY_ANSWERED");
+    }
+
+    private void expectRejectRefused(String callId, String error) throws Exception {
+        mockMvc.perform(post(CALLS + callId + "/reject"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value(error));
     }
 }

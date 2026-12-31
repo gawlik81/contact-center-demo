@@ -23,6 +23,8 @@ import java.time.Instant;
  * @param queueId            queue UUID as String (nullable)
  * @param queueName          queue name ("" when unknown)
  * @param subject            e-mail subject from {@code channel_metadata.subject}, otherwise null
+ * @param answeredByAgent    PHONE only (false otherwise): the requesting agent has answered this call, in any tab or
+ *                           device (FE-226); an answer still in flight does not count
  */
 public record ActiveContactResponse(
         String contactId,
@@ -39,6 +41,12 @@ public record ActiveContactResponse(
         String customerName,
         String queueId,
         String queueName,
-        String subject
+        String subject,
+        boolean answeredByAgent
 ) {
+
+    public ActiveContactResponse withAnsweredByAgent(boolean answered) {
+        return new ActiveContactResponse(contactId, channel, direction, status, phase, assignedAt, startedAt, endedAt,
+                wrapUpStartedAt, customerId, customerIdentifier, customerName, queueId, queueName, subject, answered);
+    }
 }

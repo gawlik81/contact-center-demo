@@ -83,6 +83,7 @@ class RingFirstNoAnswerFlowTest {
         service = new RingFirstServiceImpl(store, adapter, resolver, devices, mock(AgentVoiceEndpointService.class),
                 mock(TenantStatusGate.class), contactService, userService, mock(ApplicationEventPublisher.class),
                 properties, exclusions, new RingFirstMetrics(meters), clock);
+        service.setAnswerClaims(mock(com.contactcenter.domain.telephony.AgentAnswerClaims.class));
         adapter.setRingFirstService(service);
         CallSession call = adapter.simulateIncomingCall(TENANT, CUSTOMER_NUMBER, "+15550100999", null);
         contactId = call.getContactId();
@@ -659,6 +660,7 @@ class RingFirstNoAnswerFlowTest {
                         mock(AgentVoiceEndpointService.class), mock(TenantStatusGate.class), contacts, users,
                         mock(ApplicationEventPublisher.class), new RingFirstProperties(), exclusions,
                         new RingFirstMetrics(new SimpleMeterRegistry()), localClock);
+                service.setAnswerClaims(mock(com.contactcenter.domain.telephony.AgentAnswerClaims.class));
                 adapter.setRingFirstService(service);
                 CallSession call = adapter.simulateIncomingCall(TENANT, CUSTOMER_NUMBER, "+15550100999", null);
                 contactId = call.getContactId();
@@ -788,6 +790,7 @@ class RingFirstNoAnswerFlowTest {
                     mock(AgentVoiceEndpointService.class), mock(TenantStatusGate.class), contacts, users,
                     mock(ApplicationEventPublisher.class), new RingFirstProperties(), exclusions,
                     new RingFirstMetrics(new SimpleMeterRegistry()), clock);
+            service.setAnswerClaims(mock(com.contactcenter.domain.telephony.AgentAnswerClaims.class));
             adapter.setRingFirstService(service);
             CallSession call = adapter.simulateIncomingCall(TENANT, CUSTOMER_NUMBER, "+15550100999", null);
             contactId = call.getContactId();

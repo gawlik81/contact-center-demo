@@ -64,4 +64,6 @@ export interface ActiveContactResponse {
   queueId?: string | null;
   queueName?: string | null;
   subject?: string | null;
+  /** True only when this agent has confirmed an answer of this voice contact. */
+  answeredByAgent?: boolean;
 }

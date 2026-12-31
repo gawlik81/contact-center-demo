@@ -229,6 +229,17 @@ jobs:
       # GitHub-hosted runner: 4 vCPU / 16 GB, nothing else running (local default: 2 workers, 3g).
       CC_GRADLE_WORKERS: '4'
       CC_GRADLE_XMX: 5g
+      CC_GRADLE_PARALLEL: 'true'
+      # Task outputs (Kotlin, Java, resources) are reused from ~/.gradle, saved by setup-gradle below.
+      CC_GRADLE_BUILD_CACHE: 'true'
+      # Gradle does not cache the CMake tasks, ccache does. React Native enables it only for :app, the
+      # launcher variables add the library modules (expo-modules-core, react-native-screens).
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: /home/runner/.cache/ccache
+      CCACHE_MAXSIZE: 500M
+      # The NDK is unpacked anew on every runner, so its mtime says nothing.
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@v4
 
@@ -261,6 +272,22 @@ jobs:
         working-directory: mobile
         run: npm ci
 
+      - name: Install ccache
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ccache
+          ccache --version | head -1
+
+      # The C++ sources come from npm packages, so one entry per lockfile is enough; this file is in
+      # the key because it sets the ABIs and the ccache options. Like the Gradle cache: PRs only read it.
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-android-${{ hashFiles('mobile/package-lock.json', 'mobile/app.config.ts', '.github/workflows/ci.yml') }}
+          restore-keys: ccache-android-
+
       # Owner decision 2026-12-26 (MOB-010): the real google-services.json never reaches CI or its
       # artifacts. A fictitious placeholder (made-up project, app ids and API key for every
       # application id) lets the build pass; push, and so incoming calls, never work in this APK.
@@ -274,7 +301,17 @@ jobs:
         working-directory: mobile
         env:
           CC_GRADLE_JAVA_HOME: ${{ steps.java.outputs.path }}
-        run: bash scripts/build-apk.sh Debug
+        run: |
+          ccache --zero-stats
+          bash scripts/build-apk.sh Debug
+          ccache --show-stats
+
+      - name: Save ccache
+        if: github.event_name != 'pull_request' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Check APK ABIs
         working-directory: mobile

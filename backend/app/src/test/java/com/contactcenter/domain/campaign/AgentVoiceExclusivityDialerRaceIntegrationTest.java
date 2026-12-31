@@ -34,6 +34,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -125,9 +126,12 @@ class AgentVoiceExclusivityDialerRaceIntegrationTest {
         return id;
     }
 
+    /** Sequential, not random: (campaign_id, phone) is unique. */
+    private final AtomicInteger phoneSequence = new AtomicInteger();
+
     private void insertPendingRecord() {
         seed.update("INSERT INTO campaign_contact (campaign_id, tenant_id, phone) VALUES (?, ?, ?)",
-                campaignId, tenantId, "+4850" + String.format("%07d", (int) (Math.random() * 9_000_000)));
+                campaignId, tenantId, "+4850" + String.format("%07d", phoneSequence.incrementAndGet()));
     }
 
     private Map<String, Object> insertQueuedPhone() {

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.domain.routing.AgentChannelEligibility;
 import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.api.user.dto.AgentStatusChangedEvent;
 import com.contactcenter.domain.user.AppUser;
@@ -113,6 +114,15 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
     @Autowired
     @Lazy
     private ProgressiveDialerService self;
+
+    private AgentChannelEligibility channelEligibility;
+    private DialerAgentLegs agentLegs;
+
+    @Autowired
+    void setMobileSupport(AgentChannelEligibility channelEligibility, @Lazy DialerAgentLegs agentLegs) {
+        this.channelEligibility = channelEligibility;
+        this.agentLegs = agentLegs;
+    }
 
     /**
      * Resolwuje numer "from" dla połączenia wychodzącego.
@@ -297,6 +307,13 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
 
     /** Przebieg po zdobyciu tokenu agenta; na ścieżkach bez połączenia zwalnia token sam. */
     private void dialPass(UUID agentId, UUID tenantId) {
+        // BE-433: an agent on MOBILE without a reachable device gets no call
+        if (channelEligibility != null && !channelEligibility.canTakePhoneCall(tenantId, agentId)) {
+            log.debug("[Dialer] Agent {} bez osiągalnego urządzenia – nie dzwonię", agentId);
+            releaseAgentLock(agentId);
+            return;
+        }
+
         // Pobierz kampanie RUNNING z typem PROGRESSIVE dla tenanta.
         // Kampanie MANUAL są celowo wykluczone – wymagają ręcznej inicjacji przez agenta
         // (endpoint POST /api/dialer/manual/call). Kampanie PREDICTIVE również wykluczone
@@ -395,8 +412,10 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
                     campaignId, recordId, PhoneMasking.mask(claim.phone()), agentId, tenantId);
 
             String fromNumber = resolveFromNumber(campaign, tenantId);
-            session = telephonyAdapter.initiateCall(tenantId, fromNumber, claim.phone(), agentId,
+            java.util.function.Supplier<CallSession> call = () -> telephonyAdapter.initiateCall(tenantId,
+                    fromNumber, claim.phone(), agentId,
                     campaignId, null); // callbackId null – połączenie z kampanii, nie oddzwonienie
+            session = agentLegs == null ? call.get() : agentLegs.placeCall(tenantId, agentId, call);
         } catch (TelephonyAdapter.TelephonyException e) {
             log.error("[Dialer] Błąd telefonii dla kontaktu {} w kampanii {}: {}",
                     recordId, campaignId, e.getMessage());
@@ -446,6 +465,11 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
                 log.error("[Dialer] Połączenie {} zainicjowane, ale zapis powiązania contact↔kontakt kampanii " +
                         "{} nie powiódł się: {}", session.getCallId(), recordId, e.getMessage(), e);
             }
+        }
+
+        // BE-433: ring-first for a MOBILE agent; after the call state, which the outcome of the leg relies on
+        if (agentLegs != null) {
+            agentLegs.ring(tenantId, agentId, session.getContactId(), session.getCallId(), claim.phone(), campaignId);
         }
 
         log.info("[Dialer] Połączenie zainicjowane: callId={}, kontakt={}, kampania={}",

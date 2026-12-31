@@ -6,7 +6,7 @@ import { Router, provideRouter } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { Subject, of } from 'rxjs';
 import { CallLifecycleService } from './call-lifecycle.service';
-import { SoftphoneService } from './softphone.service';
+import { ANSWER_LEG_HOLD_MS, SoftphoneService } from './softphone.service';
 import { ContactTabStore } from './contact-tab.store';
 import { ContactDraftStore } from './contact-draft.store';
 import { AgentStatusService } from './agent-status.service';
@@ -287,9 +287,11 @@ describe('CallLifecycleService', () => {
       (statusService.currentStatus as unknown as { set: (v: string) => void }).set(prior);
       ring('c-1');
       TestBed.tick();
+      vi.useFakeTimers();
       service.answerRingingCall();
+      // A slow answer: the leg is accepted by the fallback and the agent goes BUSY.
+      vi.advanceTimersByTime(ANSWER_LEG_HOLD_MS);
       TestBed.tick();
-      // The answer flipped the agent to BUSY.
       (statusService.currentStatus as unknown as { set: (v: string) => void }).set('BUSY');
       statusService.changeStatus.mockClear();
     };
@@ -311,6 +313,17 @@ describe('CallLifecycleService', () => {
       refuse(403);
       expect(statusService.changeStatus).toHaveBeenCalledTimes(1);
       expect(statusService.changeStatus).toHaveBeenCalledWith('BREAK', { silent: true });
+    });
+
+    it('a refusal in good time changes no status at all', async () => {
+      await setup('/agent/desktop');
+      ring('c-1');
+      TestBed.tick();
+      service.answerRingingCall();
+      TestBed.tick();
+      refuse(409);
+      expect(statusService.changeStatus).not.toHaveBeenCalled();
+      expect(softphone.session()).toBeNull();
     });
 
     it('leaves a BUSY agent (another contact) as it is', async () => {
@@ -407,7 +420,13 @@ describe('CallLifecycleService', () => {
 
       service.answerRingingCall();
       TestBed.tick();
-      expect(statusService.changeStatus).toHaveBeenLastCalledWith('BUSY');
+      // Not BUSY before the server has taken the answer (BE-433).
+      expect(statusService.changeStatus).not.toHaveBeenCalled();
+      answerRequest().flush(null);
+      TestBed.tick();
+      expect(statusService.changeStatus).toHaveBeenLastCalledWith('BUSY', {
+        yieldToMissedOffer: true,
+      });
 
       hangUpConfirmed();
       expect(statusService.changeStatus).toHaveBeenLastCalledWith('AFTER_CONTACT');

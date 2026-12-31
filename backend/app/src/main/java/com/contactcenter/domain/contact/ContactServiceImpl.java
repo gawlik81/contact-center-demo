@@ -195,6 +195,15 @@ class ContactServiceImpl implements ContactService {
         this.socialDefaultQueueResolver = socialDefaultQueueResolver;
     }
 
+    /** BE-433: a transfer target must be able to take a phone call on their voice channel. Setter: optional in tests. */
+    private com.contactcenter.domain.routing.AgentChannelEligibility channelEligibility;
+
+    @Autowired
+    @Lazy
+    public void setChannelEligibility(com.contactcenter.domain.routing.AgentChannelEligibility channelEligibility) {
+        this.channelEligibility = channelEligibility;
+    }
+
     // Single source of truth shared with the SQL of ContactRepository#abandonIfOpen
     private static final Set<String> TERMINAL_CONTACT_STATUSES = ContactRepository.TERMINAL_CONTACT_STATUSES;
 
@@ -1461,6 +1470,13 @@ class ContactServiceImpl implements ContactService {
             throw new InvalidOperationException(
                     "Transfer do kolejki jest niedozwolony dla połączeń wychodzących (outbound). " +
                     "Dla kampanii wychodzących dostępny jest wyłącznie transfer do agenta lub na numer telefonu.");
+        }
+
+        // BE-433: refused now, while the initiator still has the customer - later nobody could route the contact
+        if (TransferTargetType.AGENT == domainReq.targetType() && channelEligibility != null
+                && !channelEligibility.canTakePhoneCall(tenantId, req.agentId())) {
+            throw new InvalidOperationException("TARGET_UNAVAILABLE",
+                    "Wybrany agent nie może teraz przyjąć połączenia (telefon nieosiągalny)");
         }
 
         // 6. Wywołaj adapter (poza transakcją – zewnętrzne I/O)

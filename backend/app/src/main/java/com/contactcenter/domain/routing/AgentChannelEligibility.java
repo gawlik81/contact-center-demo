@@ -42,14 +42,14 @@ import java.util.UUID;
  */
 @Slf4j
 @Component
-class AgentChannelEligibility {
+public class AgentChannelEligibility {
 
     static final String METRIC_READ_FAILURES = "routing.channel_eligibility.read_failures";
 
     private final MobileDeviceService mobileDevices;
     private final MeterRegistry meters;
 
-    AgentChannelEligibility(MobileDeviceService mobileDevices, MeterRegistry meters) {
+    public AgentChannelEligibility(MobileDeviceService mobileDevices, MeterRegistry meters) {
         this.mobileDevices = mobileDevices;
         this.meters = meters;
     }
@@ -82,6 +82,16 @@ class AgentChannelEligibility {
             }
             return Set.copyOf(agentIds);
         }
+    }
+
+    /** BE-433: {@link #ineligibleAmong} for a phone call, for callers outside routing. */
+    public Set<UUID> ineligibleForPhoneCall(UUID tenantId, Collection<UUID> agentIds) {
+        return ineligibleAmong(tenantId, "PHONE", agentIds, null);
+    }
+
+    /** BE-433: {@link #ineligibleAmong} for one agent and a phone call (dialer, scheduled callbacks). */
+    public boolean canTakePhoneCall(UUID tenantId, UUID agentId) {
+        return ineligibleAmong(tenantId, "PHONE", java.util.List.of(agentId), null).isEmpty();
     }
 
     /**

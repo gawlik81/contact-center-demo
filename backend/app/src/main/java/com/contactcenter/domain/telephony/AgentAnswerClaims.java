@@ -34,6 +34,8 @@ public class AgentAnswerClaims {
     private static final Duration PENDING_TTL = Duration.ofMinutes(5);
     private static final Duration ANSWERED_TTL = Duration.ofHours(24);
     private static final String CONFIRMED = "answered";
+    /** BE-433: how long a late "BUSY" of the browser is refused after its offer was lost. */
+    private static final Duration OFFER_MISSED_TTL = Duration.ofSeconds(30);
 
     /** KEYS: own set, opposite set. ARGV: token, ttl seconds. Never shortens the TTL of a confirmed answer. */
     private static final RedisScript<Long> CLAIM = new DefaultRedisScript<>(
@@ -119,6 +121,40 @@ public class AgentAnswerClaims {
         } catch (RuntimeException e) {
             log.error("[AnswerClaims] Confirm failed: key={}, error={}", key, e.getMessage());
         }
+    }
+
+    /**
+     * BE-433: the agent's browser offer ended without a connection. The client's own "BUSY" (sent after
+     * {@code /answer}) may still be on its way and must not overwrite what the server set. Never throws.
+     */
+    public void markOfferMissed(UUID tenantId, UUID agentId) {
+        try {
+            redis.opsForValue().set(missedKey(tenantId, agentId), "1", OFFER_MISSED_TTL);
+        } catch (RuntimeException e) {
+            log.warn("[AnswerClaims] Missed-offer mark failed: agentId={}, error={}", agentId, e.getMessage());
+        }
+    }
+
+    /** The agent answers another call: its "BUSY" is a legitimate one. Never throws. */
+    public void clearOfferMissed(UUID tenantId, UUID agentId) {
+        try {
+            redis.delete(missedKey(tenantId, agentId));
+        } catch (RuntimeException e) {
+            log.warn("[AnswerClaims] Missed-offer mark not cleared: agentId={}, error={}", agentId, e.getMessage());
+        }
+    }
+
+    public boolean isOfferMissed(UUID tenantId, UUID agentId) {
+        try {
+            return Boolean.TRUE.equals(redis.hasKey(missedKey(tenantId, agentId)));
+        } catch (RuntimeException e) {
+            log.warn("[AnswerClaims] Missed-offer read failed: agentId={}, error={}", agentId, e.getMessage());
+            return false;
+        }
+    }
+
+    private static String missedKey(UUID tenantId, UUID agentId) {
+        return "call-offer-missed:" + tenantId + ":" + agentId;
     }
 
     /** Tells all tabs and devices of the agent to drop their ringing copy. Never throws. */

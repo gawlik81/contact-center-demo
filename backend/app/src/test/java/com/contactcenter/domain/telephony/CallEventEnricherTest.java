@@ -294,4 +294,43 @@ class CallEventEnricherTest {
             verifyNoInteractions(extensionPointPublisher, broadcaster);
         }
     }
+
+    @Test
+    @DisplayName("BE-433: CALL_OUTBOUND z webOffer=false (agent na telefonie) nie trafia do przeglądarki agenta")
+    void outboundNotOfferedToTheBrowserIsNotSent() {
+        when(cliLookupService.lookupCustomer(any(), eq(TENANT_ID))).thenReturn(Optional.empty());
+        when(extensionPointPublisher.publishPreContactConnect(any(), any()))
+                .thenReturn(PreContactConnectResult.empty());
+
+        enricher.onCallEvent(outboundEvent(Map.of("webOffer", "false")), "call.outbound");
+
+        verify(broadcaster, never()).sendToUser(any(), any());
+    }
+
+    @Test
+    @DisplayName("BE-433: zwykłe CALL_OUTBOUND nadal trafia do agenta")
+    void ordinaryOutboundIsSent() {
+        when(cliLookupService.lookupCustomer(any(), eq(TENANT_ID))).thenReturn(Optional.empty());
+        when(extensionPointPublisher.publishPreContactConnect(any(), any()))
+                .thenReturn(PreContactConnectResult.empty());
+
+        enricher.onCallEvent(outboundEvent(Map.of()), "call.outbound");
+
+        verify(broadcaster).sendToUser(eq(AGENT_ID), any(WebSocketEvent.class));
+    }
+
+    private CallEvent outboundEvent(Map<String, String> metadata) {
+        return CallEvent.builder()
+                .eventType(CallEvent.EventType.CALL_OUTBOUND)
+                .callId(CALL_ID)
+                .contactId(CONTACT_ID)
+                .tenantId(TENANT_ID)
+                .agentId(AGENT_ID)
+                .from(TO)
+                .to(FROM)
+                .timestamp(Instant.now())
+                .metadata(metadata)
+                .build();
+    }
+
 }

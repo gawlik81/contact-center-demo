@@ -65,6 +65,14 @@ public class UserController {
     // Tworzenie użytkownika
     // =========================================================================
 
+    private com.contactcenter.domain.telephony.AgentAnswerClaims answerClaims;
+
+    /** Optional only for the web-layer tests of this controller. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAnswerClaims(com.contactcenter.domain.telephony.AgentAnswerClaims answerClaims) {
+        this.answerClaims = answerClaims;
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(
@@ -299,6 +307,12 @@ public class UserController {
     ) {
         UUID userId = TenantContext.getUserId();
         UUID tenantId = TenantContext.getTenantId();
+        // BE-433: the browser's BUSY of an offer that was lost meanwhile must not overwrite BREAK / AVAILABLE
+        if (answerClaims != null && request.status() == com.contactcenter.domain.user.AppUser.UserStatus.BUSY
+                && answerClaims.isOfferMissed(tenantId, userId)) {
+            throw new com.contactcenter.domain.exception.InvalidOperationException("OFFER_MISSED",
+                    "Połączenie nie zostało zestawione - status pozostaje bez zmian");
+        }
         UserResponse response = userService.updateStatus(userId, request, tenantId);
         return ResponseEntity.ok(response);
     }

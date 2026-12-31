@@ -222,7 +222,7 @@ class OutboundCallBe360IntegrationTest {
                 Duration.ofHours(1), Duration.ofSeconds(5), Duration.ofMinutes(5), Duration.ofMillis(20));
         controller = new AgentCallController(adapter, contactService, mock(TenantTwilioConfigService.class),
                 new TwilioProperties(), mock(CallAccessGuard.class), service, idempotency,
-                mock(com.contactcenter.domain.telephony.AgentAnswerClaims.class));
+                mock(com.contactcenter.domain.telephony.AgentAnswerClaims.class), ringFirst);
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 "agent", "n/a", List.of(new SimpleGrantedAuthority("ROLE_AGENT"))));
     }

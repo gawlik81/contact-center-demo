@@ -50,6 +50,7 @@ public record WebSocketEvent(
     // =========================================================================
 
     public static final String TYPE_CALL_INCOMING           = "CALL_INCOMING";
+    public static final String TYPE_CALL_OFFER_WITHDRAWN    = "CALL_OFFER_WITHDRAWN";
     public static final String TYPE_CALL_OUTBOUND           = "CALL_OUTBOUND";
     public static final String TYPE_CALL_ANSWERED           = "CALL_ANSWERED";
     public static final String TYPE_CALL_ANSWERED_BY_AGENT  = "CALL_ANSWERED_BY_AGENT";
@@ -203,6 +204,22 @@ public record WebSocketEvent(
                 Instant.now()
         );
     }
+
+    /**
+     * BE-433: the ringing card of a dialer / callback call must go: the offer was passed on or given up.
+     *
+     * @param reason {@code NO_ANSWER}, {@code REJECTED}, {@code UNREACHABLE} or {@code CANCELED}
+     */
+    public static WebSocketEvent callOfferWithdrawn(UUID tenantId, String callId, UUID contactId, String reason) {
+        return new WebSocketEvent(
+                TYPE_CALL_OFFER_WITHDRAWN,
+                tenantId,
+                new CallOfferWithdrawnPayload(callId, contactId.toString(), reason),
+                Instant.now()
+        );
+    }
+
+    public record CallOfferWithdrawnPayload(String callId, String contactId, String reason) { }
 
     /**
      * Tworzy event CALL_HANGUP z domenowego CallEvent.

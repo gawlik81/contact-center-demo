@@ -78,6 +78,7 @@ class TelephonyEventPublisherImpl implements TelephonyEventPublisher {
                 .from(from)
                 .to(to)
                 .timestamp(Instant.now())
+                .metadata(WebOffer.isSuppressed() ? Map.of(WebOffer.METADATA_KEY, "false") : null)
                 .build());
     }
 

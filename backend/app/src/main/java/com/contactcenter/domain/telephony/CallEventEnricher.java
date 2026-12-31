@@ -200,6 +200,10 @@ class CallEventEnricher {
             WebSocketEvent enrichedWsEvent = isOutbound
                     ? WebSocketEvent.callOutbound(enrichedEvent)
                     : WebSocketEvent.callIncoming(enrichedEvent);
+            // BE-433: a call that rings on the agent's phone must not show a ringing card in their browser
+            if (isOutbound && WebOffer.isNotOffered(callEvent)) {
+                return;
+            }
             broadcaster.sendToUser(callEvent.getAgentId(), enrichedWsEvent);
 
             log.info("[CliEnricher] Wzbogacony {} wysłany: callId={}, agentId={}, customerFound={}, pluginData={}",

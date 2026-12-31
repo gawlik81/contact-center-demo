@@ -1937,6 +1937,20 @@ procedury najpierw wymień sam backend (`up -d --no-deps backend`), sprawdź jeg
 `up -d --no-deps frontend nginx`. Przy cofaniu wydania kolejność jest odwrotna: najpierw frontend. Otwarte, niezaładowane
 ponownie karty ze starym frontendem zachowują błąd do przeładowania strony.
 
+### Wydanie z ring-first dialera i oddzwonień (BE-433): dialer wyłączony na czas aktualizacji
+
+Dotyczy aktualizacji, w której instancje starej i nowej wersji działają obok siebie. Stara instancja, która obsłuży
+callback nogi agenta utworzonej przez nową, rozłączy klienta zamiast przekazać rozmowę innemu agentowi. Bez migracji.
+
+1. Wstrzymaj kampanie (albo wybierz porę bez kampanii i zaplanowanych oddzwonień) i poczekaj, aż aktywne połączenia
+   wychodzące się skończą. `DIALER_ENABLED=false` wyłącza także obsługę wyników połączeń dialera, dlatego najpierw czekaj.
+2. Ustaw `DIALER_ENABLED=false` na **wszystkich** instancjach (`.env.prod`, właściwość `dialer.enabled`) i uruchom je
+   ponownie.
+3. Zaktualizuj wszystkie instancje: najpierw backend, potem frontend.
+4. Ustaw `DIALER_ENABLED=true` (lub usuń zmienną), uruchom instancje ponownie i wznów kampanie.
+
+Otwarte karty ze starym frontendem ignorują `CALL_OFFER_WITHDRAWN` do przeładowania strony.
+
 ### Wydanie z szyfrowaniem sekretów MFA (BE-375, migracje V164 i V165): stop-all, potem start
 
 **Bez rolling deploy.** Stara wersja traktuje zaszyfrowaną wartość jak ziarno TOTP: od startu pierwszej nowej instancji

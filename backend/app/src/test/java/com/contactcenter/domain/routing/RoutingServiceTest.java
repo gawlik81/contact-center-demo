@@ -771,6 +771,56 @@ class RoutingServiceTest {
     }
 
     // =========================================================================
+    // BE-433: a transfer target must be able to take the contact on its voice channel
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-433: onDirectAgentAssignment a kanal glosowy agenta")
+    class DirectAssignmentEligibility {
+
+        private final AgentChannelEligibility eligibility = org.mockito.Mockito.mock(AgentChannelEligibility.class);
+
+        @BeforeEach
+        void wire() {
+            routingService.setAgentChannelEligibility(eligibility);
+            lenient().when(eligibility.ineligibleAmong(eq(TENANT_ID), any(), any(), any()))
+                    .thenReturn(java.util.Set.of(AGENT_ID));
+        }
+
+        private DirectAgentAssignmentMessage message() {
+            return new DirectAgentAssignmentMessage(CONTACT_ID, AGENT_ID, TENANT_ID, "Jan Kowalski", QUEUE_ID, "Q");
+        }
+
+        @Test
+        @DisplayName("kontakt juz ASSIGNED do niekwalifikujacego sie agenta: wraca do kolejki, bez contact.assigned")
+        void assignedContactGoesBackToTheQueue() {
+            Contact contact = buildContact();
+            contact.setStatus("ASSIGNED");
+            contact.setAgentId(AGENT_ID);
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+
+            routingService.onDirectAgentAssignment(message());
+
+            verify(contactService).returnUnansweredPhoneContactToQueue(CONTACT_ID, TENANT_ID, AGENT_ID);
+            verify(rabbitTemplate, never()).convertAndSend(anyString(), eq("contact.assigned"), any(Object.class));
+        }
+
+        @Test
+        @DisplayName("kontakt QUEUED: przydzielony i od razu zwrocony, zeby trafil do routingu")
+        void queuedContactIsRoutedOnwards() {
+            Contact contact = buildContact();
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(contactService.assignQueuedContactForTransfer(contact, AGENT_ID))
+                    .thenReturn(AssignmentResult.ASSIGNED);
+
+            routingService.onDirectAgentAssignment(message());
+
+            verify(contactService).returnUnansweredPhoneContactToQueue(CONTACT_ID, TENANT_ID, AGENT_ID);
+            verify(rabbitTemplate, never()).convertAndSend(anyString(), eq("contact.assigned"), any(Object.class));
+        }
+    }
+
+    // =========================================================================
     // BE-159/BE-156 code review follow-ups
     // =========================================================================
 

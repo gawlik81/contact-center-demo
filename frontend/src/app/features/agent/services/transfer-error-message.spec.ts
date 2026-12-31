@@ -9,6 +9,12 @@ const err = (status: number, error?: unknown) => new HttpErrorResponse({ status,
 const key = (name: string) => `agent.softphone.errors.transfer.${name}`;
 
 describe('transferErrorMessage', () => {
+  it('translates TARGET_UNAVAILABLE, sent as `error` (BE-433)', () => {
+    expect(
+      transferErrorMessage('AGENT', err(409, { error: 'TARGET_UNAVAILABLE', detail: 'pl' })),
+    ).toEqual({ severity: 'warning', key: key('targetUnavailable') });
+  });
+
   it.each([
     ['NO_DIAL_TARGET', 'targetNoDevice'],
     ['TRANSFER_TO_MOBILE_UNSUPPORTED', 'targetOnMobile'],

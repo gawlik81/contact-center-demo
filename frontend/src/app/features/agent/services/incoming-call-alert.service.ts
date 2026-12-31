@@ -236,6 +236,9 @@ export class IncomingCallAlertService implements OnDestroy {
       return;
     }
 
+    // Withdrawn (BE-433) before this event got here: no ghost card.
+    if (this.tabStore.closedWithin(payload.contactId, STALE_CALL_INCOMING_WINDOW_MS)) return;
+
     const reason = this.tabStore.openFromCallOutbound(payload);
 
     if (reason !== null) {

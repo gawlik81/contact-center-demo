@@ -16,6 +16,7 @@ export type WsEventType =
   | 'CALL_CONSULT_ANSWERED'
   | 'CALL_CONSULT_TRANSFERRED'
   | 'CALL_ANSWERED_BY_AGENT'
+  | 'CALL_OFFER_WITHDRAWN'
   | 'AGENT_STATUS_CHANGED'
   | 'CONTACT_ASSIGNED'
   | 'QUEUE_UPDATE'
@@ -97,4 +98,14 @@ export interface CallConsultTransferredPayload {
   contactId: string;
   callId: string;
   secondLegCallId: string;
+}
+
+/**
+ * CALL_OFFER_WITHDRAWN (BE-433): a ringing dialer / callback offer is no longer this agent's. It was
+ * never connected, so there is nothing to hang up or to dispose of.
+ */
+export interface CallOfferWithdrawnPayload {
+  callId: string;
+  contactId: string;
+  reason: 'NO_ANSWER' | 'REJECTED' | 'UNREACHABLE' | 'CANCELED';
 }

@@ -92,6 +92,15 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
     /** Coordinator the simulated status callbacks and the customer hangup are delivered to; absent in unit tests. */
     private RingFirstService ringFirst;
 
+    /** BE-433: absent in unit tests and with the dialer disabled. */
+    private com.contactcenter.domain.campaign.DialerCallbackHandler campaignCallRelease;
+
+    @Lazy
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCampaignCallRelease(com.contactcenter.domain.campaign.DialerCallbackHandler campaignCallRelease) {
+        this.campaignCallRelease = campaignCallRelease;
+    }
+
     @Lazy
     @Autowired(required = false)
     public void setRingFirstService(RingFirstService ringFirst) {
@@ -262,9 +271,35 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
         contactIdToCallId.remove(contactId);
         contactService.updateContactStatusIfNotTerminal(contactId, tenantId, agentFailed ? "ERROR" : "NOT_REACHED", now);
         if (agentFailed) {
+            releaseCampaignRecord(callId);
             eventPublisher.publishHangup(callId, contactId, tenantId, session.getAgentId(), session.getFrom(),
                     session.getTo(), OUTCOME_AGENT_LEG_FAILED);
         }
+    }
+
+    @Override
+    public void reassignCallAgent(String callId, UUID agentId) {
+        sessions.put(callId, requireSession(callId).withAgentId(agentId));
+    }
+
+    /** BE-433 (test / dev): the customer of an outbound call picked up, as Twilio's {@code in-progress} does. */
+    public void simulateCustomerAnswered(String callId) {
+        CallSession session = requireSession(callId);
+        sessions.put(callId, session.withStatus(CallSession.CallStatus.ACTIVE).withClientAnsweredAt(Instant.now()));
+        contactService.updateContactStatusIfNotTerminal(session.getContactId(), session.getTenantId(), "ACTIVE", null);
+    }
+
+    private void releaseCampaignRecord(String callId) {
+        if (campaignCallRelease != null) {
+            campaignCallRelease.releaseCallAbortedWithoutAgentTarget(callId);
+        }
+    }
+
+    private boolean noAgentTookDialerCall(CallSession session) {
+        return ringFirst != null && "OUTBOUND".equals(session.getDirection()) && session.getClientAnsweredAt() != null
+                && session.getContactId() != null
+                && ringFirst.findCurrentAttempt(session.getTenantId(), session.getContactId())
+                .filter(leg -> leg.takeover() && leg.answeredAt() == null).isPresent();
     }
 
     private CallSession placeOutbound(UUID tenantId, String from, String to, UUID agentId, UUID contactId,
@@ -399,8 +434,14 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
         // zanim agent odpowiedział (softfon dzwonił, agent nie kliknął "Odbierz").
         if (session.getContactId() != null && !"CONSULTATION".equals(session.getDirection())) {
             // as in the Twilio adapter: an outbound call nobody answered is NOT_REACHED, not ABANDONED
-            String endStatus = session.getAnsweredAt() != null ? "COMPLETED"
+            // an outbound call the customer answered was held, even if no web agent ever "answered" it (ring-first)
+            String endStatus = session.getAnsweredAt() != null
+                    || ("OUTBOUND".equals(session.getDirection()) && session.getClientAnsweredAt() != null) ? "COMPLETED"
                     : "OUTBOUND".equals(session.getDirection()) ? "NOT_REACHED" : "ABANDONED";
+            if (noAgentTookDialerCall(session)) {
+                releaseCampaignRecord(callId);
+                endStatus = "ABANDONED";
+            }
             contactService.updateContactStatusOnTelephonyEvent(
                     session.getContactId(), session.getTenantId(), endStatus, endedAt);
         }

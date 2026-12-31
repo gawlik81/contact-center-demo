@@ -2,6 +2,7 @@
 
 ## Projekt
 
+- [BE-433 ring-first dialera](project_be433_ring_first_dialer.md) — przejecie przez kolejnego agenta, decyzje ownera, pulapki testow
 - [BE-465 utracona aktualizacja tenanta](project_be465_tenant_lost_update.md) — @DynamicUpdate + refreshForUpdate dla tenant.config
 - [E2E pod RLS a kolejnosc klas](feedback_e2e_restricted_role_class_order.md) — uuid "" na starcie tylko w pelnym verify
 - [BE-338 save_data](project_be338_save_data.md) — hash collected, znacznik bot-data-closed (BE-339 musi go zdjac)

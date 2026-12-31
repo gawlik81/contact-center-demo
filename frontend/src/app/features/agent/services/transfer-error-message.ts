@@ -14,6 +14,7 @@ const KEY = 'agent.softphone.errors.transfer.';
 const CODE_KEYS: Record<string, string> = {
   NO_DIAL_TARGET: 'targetNoDevice',
   TRANSFER_TO_MOBILE_UNSUPPORTED: 'targetOnMobile',
+  TARGET_UNAVAILABLE: 'targetUnavailable',
 };
 
 /** A 404 `detail` is internal telephony text (ids, provider errors), so it is not shown. */
@@ -36,6 +37,7 @@ export function transferErrorMessage(
 
   const body = (error.error ?? {}) as {
     code?: unknown;
+    error?: unknown;
     detail?: unknown;
     message?: unknown;
     errors?: { phoneNumber?: unknown };
@@ -44,7 +46,9 @@ export function transferErrorMessage(
   if (error.status === 422 && targetType === 'PHONE' && body.errors?.phoneNumber) {
     return { severity: 'warning', key: `${KEY}invalidPhone` };
   }
-  const codeKey = typeof body.code === 'string' ? CODE_KEYS[body.code] : undefined;
+  // Telephony handlers put the code in `code`, domain refusals (InvalidOperation) in `error`.
+  const code = body.code ?? body.error;
+  const codeKey = typeof code === 'string' ? CODE_KEYS[code] : undefined;
   if (codeKey) return { severity: 'warning', key: KEY + codeKey };
   if (error.status === 404) return { severity: 'warning', key: KEY + NOT_FOUND_KEYS[targetType] };
 

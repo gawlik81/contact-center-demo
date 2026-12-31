@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { errorHandlerInterceptor } from '../../../core/interceptors/error-handler.interceptor';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TranslocoService } from '@jsverse/transloco';
 import { Subject } from 'rxjs';
@@ -506,5 +507,72 @@ describe('AgentStatusService lifecycle (FE-134)', () => {
       flushWith('BREAK', '2026-11-04T08:00:00Z');
       expect(service.statusSince()).toBe(Date.parse('2026-11-04T08:00:00Z'));
     });
+  });
+});
+
+describe('AgentStatusService BUSY refused after a missed offer (BE-433)', () => {
+  const notifications = { error: vi.fn(), warning: vi.fn() };
+  let service: AgentStatusService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([errorHandlerInterceptor])),
+        provideHttpClientTesting(),
+        {
+          provide: WebSocketService,
+          useValue: { events$: new Subject(), onConnect: () => vi.fn(), onWake: () => vi.fn() },
+        },
+        { provide: NotificationService, useValue: notifications },
+        { provide: TranslocoService, useValue: { translate: (k: string) => k } },
+      ],
+    });
+    service = TestBed.inject(AgentStatusService);
+    http = TestBed.inject(HttpTestingController);
+    service.initStatus();
+    flushMe('AVAILABLE');
+  });
+
+  afterEach(() => {
+    service.stopStatus();
+    http.verify();
+  });
+
+  const flushMe = (status: string) => http.expectOne('/api/users/me').flush({ id: 'u-1', status });
+  const refuseBusy = (error: string) => {
+    service.changeStatus('BUSY', { yieldToMissedOffer: true }).subscribe();
+    http
+      .expectOne('/api/users/me/status')
+      .flush({ error, detail: 'x' }, { status: 409, statusText: 'Conflict' });
+  };
+
+  it('says nothing and takes the server status', () => {
+    refuseBusy('OFFER_MISSED');
+    flushMe('BREAK');
+
+    expect(service.currentStatus()).toBe('BREAK');
+    expect(service.isChanging()).toBe(false);
+    expect(notifications.error).not.toHaveBeenCalled();
+    expect(notifications.warning).not.toHaveBeenCalled();
+  });
+
+  it('explains a BUSY the agent chose by hand, with one translated message', () => {
+    service.changeStatus('BUSY').subscribe();
+    http
+      .expectOne('/api/users/me/status')
+      .flush({ error: 'OFFER_MISSED' }, { status: 409, statusText: 'Conflict' });
+    flushMe('BREAK');
+
+    expect(notifications.warning).toHaveBeenCalledExactlyOnceWith('agent.status.errorOfferMissed');
+    expect(notifications.error).not.toHaveBeenCalled();
+    expect(service.currentStatus()).toBe('BREAK');
+  });
+
+  it('still reports any other refusal', () => {
+    refuseBusy('SOMETHING_ELSE');
+
+    expect(notifications.error).toHaveBeenCalledWith('agent.status.errorChange');
   });
 });

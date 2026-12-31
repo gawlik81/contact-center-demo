@@ -149,6 +149,9 @@ public interface UserService {
      */
     boolean markBreakAfterUnansweredCall(UUID userId, UUID tenantId, AgentStatusReason reason);
 
+    /** BE-433: as {@link #markBreakAfterUnansweredCall}, for a web agent who clicked "answer" (BUSY) in vain. */
+    boolean markBreakAfterUnconnectedAnswer(UUID userId, UUID tenantId, AgentStatusReason reason);
+
     /**
      * BE-359: the phone call of a MOBILE agent is over: moves them from {@code BUSY} to {@code target}
      * ({@code AFTER_CONTACT}, or {@code AVAILABLE} when the tenant's ACW time is 0) as ONE compare-and-set stamped

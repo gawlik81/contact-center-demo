@@ -169,7 +169,7 @@ describe('SoftphoneService twilioDeviceError', () => {
 
     it.each([403, 404, 409])('rolls the optimistic ACTIVE state back on %i', (status) => {
       const answered: string[] = [];
-      const refused: { contactId: string; status: number }[] = [];
+      const refused: { contactId: string; status: number; code: string | null }[] = [];
       service.answered$.subscribe((id) => answered.push(id));
       service.answerRefused$.subscribe((id) => refused.push(id));
       ring();
@@ -181,7 +181,7 @@ describe('SoftphoneService twilioDeviceError', () => {
         .flush({ message: 'no' }, { status, statusText: 'err' });
 
       expect(service.session()).toBeNull();
-      expect(refused).toEqual([{ contactId: 'c-1', status }]);
+      expect(refused).toEqual([{ contactId: 'c-1', status, code: null }]);
       expect(answered).toEqual([]);
     });
 

@@ -2122,6 +2122,27 @@ class ContactServiceTest {
         }
 
         @Test
+        @DisplayName("BE-433: transfer to an agent who cannot take a phone call is refused before the adapter")
+        void transferToAnUnreachableAgentIsRefused() {
+            UUID target = UUID.randomUUID();
+            var eligibility = org.mockito.Mockito.mock(
+                    com.contactcenter.domain.routing.AgentChannelEligibility.class);
+            org.springframework.test.util.ReflectionTestUtils.setField(contactService, "channelEligibility",
+                    eligibility);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+            TransferCallRequest request = new TransferCallRequest(TelephonyAdapter.TransferType.BLIND,
+                    com.contactcenter.domain.telephony.TransferTargetType.AGENT, null, target, null);
+
+            assertThatThrownBy(() -> contactService.initiateTransfer(CONTACT_ID.toString(), request, TENANT_ID,
+                    AGENT_ID))
+                    .isInstanceOf(InvalidOperationException.class)
+                    .extracting(e -> ((InvalidOperationException) e).getErrorCode()).isEqualTo("TARGET_UNAVAILABLE");
+
+            verify(telephonyAdapter, never()).initiateTransfer(any(), any());
+        }
+
+        @Test
         @DisplayName("bridge: own contact carrying a foreign SID cannot bridge that live call")
         void bridgeWithInjectedSidIsRefused() {
             when(contactRepository.findContactIdByCallSid("CAforeign", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));

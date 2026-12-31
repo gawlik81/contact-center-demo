@@ -248,7 +248,11 @@ export class AgentDesktopComponent implements OnInit {
       this.focusAfterRemoval(neighbour);
     });
     // A ringing card closes later than the click; CallLifecycleService removes it first.
-    merge(this.softphoneService.callRejected$, this.softphoneService.answeredElsewhere$)
+    merge(
+      this.softphoneService.callRejected$,
+      this.softphoneService.answeredElsewhere$,
+      this.softphoneService.offerLost$,
+    )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((contactId) => {
         if (this.rejectFocus?.contactId !== contactId) return;

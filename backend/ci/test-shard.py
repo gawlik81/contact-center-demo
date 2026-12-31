@@ -18,10 +18,17 @@ WEIGHTS = Path(__file__).with_name("test-weights.txt")
 DEFAULT_WEIGHT = 0.5
 # Default includes of surefire: **/Test*.java, **/*Test.java, **/*Tests.java, **/*TestCase.java
 TEST_FILE = re.compile(r"(Test.*|.*(Test|Tests|TestCase))\.java")
-HAS_TESTS = re.compile(r"@(Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate|ArchTest)\b")
+# Helpers whose names match the pattern but contain no tests: the only files allowed to have no report
+HELPERS = {
+    "com/contactcenter/support/TestcontainersSupport.java",
+    "com/contactcenter/domain/plugin/TestJarBuilder.java",
+}
 
 
 def shard(index, total):
+    # surefire.includesFile applies to every module of the build, and the list holds only app classes
+    if (BACKEND / "plugin-sdk/src/test").exists():
+        sys.exit("::error::plugin-sdk has tests now: the shards would skip them, extend test-shard.py")
     classes = [p.relative_to(TESTS).as_posix() for p in TESTS.rglob("*.java") if TEST_FILE.fullmatch(p.name)]
     if not classes:
         sys.exit(f"No test classes under {TESTS}")
@@ -45,8 +52,7 @@ def shard(index, total):
 def check(selected):
     reports = {p.name[len("TEST-"):-len(".xml")].split("$")[0] for p in REPORTS.glob("TEST-*.xml")}
     missing = [c for c in selected
-               if c[:-len(".java")].replace("/", ".") not in reports
-               and HAS_TESTS.search((TESTS / c).read_text(encoding="utf-8"))]
+               if c not in HELPERS and c[:-len(".java")].replace("/", ".") not in reports]
     if missing:
         sys.exit("::error::Selected test classes without a surefire report: " + ", ".join(missing))
     print(f"All {len(selected)} selected classes were run")

@@ -4,6 +4,7 @@
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
+    "postinstall": "patch-package --error-on-fail --error-on-warn",
     "start": "expo start",
     "android": "expo run:android",
     "prebuild": "expo prebuild --platform android --clean --no-install",
@@ -14,6 +15,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "jest",
+    "test:native": "bash scripts/test-native.sh",
     "doctor": "expo-doctor"
   },
   "dependencies": {
@@ -53,6 +55,7 @@
     "eslint-config-prettier": "~10.2.0",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.18",
+    "patch-package": "8.0.1",
     "prettier": "~3.10.3",
     "test-renderer": "1.3.0",
     "typescript": "~6.0.3"

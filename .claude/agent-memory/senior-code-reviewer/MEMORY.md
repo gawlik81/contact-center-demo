@@ -71,3 +71,4 @@
 - [BE-360 outbound review](project_be360_outbound_review.md) — 3.5, 4, then 4.5/5 (2026-12-30): open marker upgrade (N1) and ENDED-retry test (T1)
 - [FE-221 call action failures review](project_fe221_call_action_failures_review.md) — 3.5 -> 4 -> 4.5/5 (2026-12-30): open tickets BE consult-cancel notify, FE alert dismiss
 - [BE-433 dialer ring-first review](project_be433_review.md) — 3/5 (2026-12-31): web answer 200 = fake ACTIVE, reject gap, session lost update
+- [MOB-021/024 SDK patch review](project_mob021_mob024_review.md) — 3.5, re-review 4.5/5 (2026-12-31): NITs only, device checks pending

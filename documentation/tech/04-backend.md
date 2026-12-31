@@ -6,7 +6,7 @@
 > async processing), **MinIO/S3** (nagrania rozmów), **Twilio Programmable Voice** (CPaaS),
 > opcjonalna mikrousługa **Python/FastAPI** (`voicebot/`) do ASR+NLU.
 
-Build: Maven (`mvn package -pl app`). Główny moduł: `backend/app`, kod produkcyjny w
+Build: Maven (`mvn package -pl app -am`). Główny moduł: `backend/app`, kod produkcyjny w
 `backend/app/src/main/java/com/contactcenter/`, migracje SQL w
 `backend/src/main/resources/db/migration/` (146 plików, V001…V073+).
 
@@ -2650,9 +2650,9 @@ ContactCenterApplicationIT.java   – smoke test (Spring context + actuator/heal
 ### 8.3 Uruchamianie
 
 ```bash
-mvn test -pl app                           # wszystkie testy
-mvn test -pl app -Dtest=JwtServiceTest     # jedna klasa
-mvn verify -pl app                         # pełna weryfikacja (bez pakowania)
+mvn test -pl app -am                       # wszystkie testy
+mvn test -pl app -am -Dtest=JwtServiceTest -Dsurefire.failIfNoSpecifiedTests=false  # jedna klasa
+mvn verify -pl app -am                     # pełna weryfikacja (bez pakowania)
 ```
 
 ---

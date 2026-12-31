@@ -120,6 +120,7 @@ class ElevenLabsMultiTenantClientTest {
     private VoicebotPlatformProperties platform;
     private ListAppender<ILoggingEvent> logs;
     private Logger rootLogger;
+    private Level previousRootLevel;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -136,12 +137,14 @@ class ElevenLabsMultiTenantClientTest {
         logs = new ListAppender<>();
         logs.start();
         rootLogger.addAppender(logs);
+        previousRootLevel = rootLogger.getLevel();
         rootLogger.setLevel(Level.DEBUG);
     }
 
     @AfterEach
     void tearDown() {
         rootLogger.detachAppender(logs);
+        rootLogger.setLevel(previousRootLevel); // a leaked DEBUG root floods the whole test JVM
         us.close();
         eu.close();
     }

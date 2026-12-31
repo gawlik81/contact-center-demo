@@ -62,16 +62,17 @@ docker compose --env-file .env.local-demo -f docker-compose.yml -f docker-compos
 Stos: Java 25, Spring Boot 4.0.x (Spring 7, Security 7, Hibernate 7, Jackson 3). Build wymaga pełnego JDK 25 z `javac`; sam JRE kończy się mylącym błędem „release version 25 not supported”.
 
 ```bash
-mvn package -pl app -DskipTests            # build
-mvn test -pl app                           # wszystkie testy
-mvn test -pl app -Dtest=JwtServiceTest     # jeden test class
-mvn verify -pl app                         # weryfikacja bez pakowania
+# -am buduje też plugin-sdk; bez niego build pada, gdy tego modułu nie ma w ~/.m2
+mvn package -pl app -am -DskipTests        # build
+mvn test -pl app -am                       # wszystkie testy
+mvn test -pl app -am -Dtest=JwtServiceTest -Dsurefire.failIfNoSpecifiedTests=false  # jeden test class
+mvn verify -pl app -am                     # pełna weryfikacja (testy + pakowanie)
 cd app && mvn spring-boot:run -Dspring-boot.run.profiles=dev  # uruchomienie lokalne
 ```
 
 #### Kiedy pełny `mvn verify`
 
-Pełny `mvn verify -pl app` trwa 17–28 min (~560 klas, jeden fork) — najdłuższa operacja w projekcie. CI powtarza go dla każdego PR i pusha na `develop`.
+Pełny `mvn verify -pl app -am` trwa 17–28 min (~560 klas, jeden fork) — najdłuższa operacja w projekcie. CI powtarza go dla każdego PR i pusha na `develop`.
 
 - **W trakcie pracy** (implementacja, każda runda poprawek po review): uruchamiaj celowane klasy `-Dtest=A,B,…` — testy zmienionego kodu plus strażnicy, których obszaru dotyka zmiana:
   - nowy bean / zależność / konfiguracja → `FullApplicationContextStartupTest`

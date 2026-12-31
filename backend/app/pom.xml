@@ -538,6 +538,10 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} --enable-native-access=ALL-UNNAMED</argLine>
+                    <systemPropertyVariables>
+                        <!-- Quiet logging for tests without Spring Boot; Boot tests keep logback-spring.xml -->
+                        <logback.configurationFile>logback-plain-tests.xml</logback.configurationFile>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
 

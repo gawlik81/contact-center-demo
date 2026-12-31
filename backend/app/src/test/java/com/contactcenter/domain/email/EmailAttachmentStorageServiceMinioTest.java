@@ -5,6 +5,9 @@ import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
 import com.contactcenter.support.TestcontainersSupport;
+import com.github.dockerjava.api.DockerClient;
+import com.github.dockerjava.api.command.PullImageResultCallback;
+import com.github.dockerjava.api.exception.NotFoundException;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -14,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
@@ -29,11 +33,13 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
+import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,6 +85,8 @@ class EmailAttachmentStorageServiceMinioTest {
     private static final DockerImageName MINIO_IMAGE =
             DockerImageName.parse("quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z");
 
+    private static final Duration PULL_TIMEOUT = Duration.ofSeconds(60);
+
     private static GenericContainer<?> minio;
     private static S3Client s3;
     private static EmailAttachmentStorageServiceImpl storage;
@@ -91,6 +99,7 @@ class EmailAttachmentStorageServiceMinioTest {
     @BeforeAll
     static void start() {
         TestcontainersSupport.ensureDockerApiVersion();
+        assumeImageAvailable();
         minio = new GenericContainer<>(MINIO_IMAGE)
                 .withEnv("MINIO_ROOT_USER", "minioadmin")
                 .withEnv("MINIO_ROOT_PASSWORD", "minioadmin")
@@ -98,26 +107,8 @@ class EmailAttachmentStorageServiceMinioTest {
                 .withExposedPorts(9000)
                 .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000).forStatusCode(200)
                         .withStartupTimeout(Duration.ofSeconds(90)));
-        try {
-            minio.start();
-        } catch (RuntimeException e) {
-            // Przy błędzie pobrania obrazu Testcontainers rzuca albo ContainerLaunchException
-            // (opakowujący ContainerFetchException jako cause), albo — zależnie od tego, w którym
-            // miejscu cyklu startu nastąpi błąd — ContainerFetchException bezpośrednio
-            // (testcontainers 1.20.4: GenericContainer.getDockerImageName()/doStart()). Obie klasy
-            // dziedziczą wprost po RuntimeException i nie mają wspólnego przodka poza nim, stąd
-            // złapanie RuntimeException zamiast wymieniania obu typów.
-            //
-            // Rejestry publiczne (Docker Hub, a od 2026-09 także quay.io) coraz częściej nie
-            // serwują już obrazu MinIO anonimowo — patrz BE-144 w TASKS-BACKEND.md (docelowy mirror
-            // obrazu w rejestrze kontrolowanym przez zespół). Do czasu naprawy pomijamy tę klasę
-            // testów zamiast psuć build na świeżym runnerze CI bez lokalnego cache'u obrazu.
-            Assumptions.assumeTrue(false,
-                    "Pominięto " + EmailAttachmentStorageServiceMinioTest.class.getSimpleName()
-                            + ": obraz MinIO niedostępny w rejestrze (" + MINIO_IMAGE + "). "
-                            + "Patrz BE-144 (TASKS-BACKEND.md) — przepięcie/mirror obrazu MinIO do rejestru "
-                            + "kontrolowanego przez zespół. Przyczyna startu kontenera: " + e);
-        }
+        // Not guarded: with the image present, a container start failure is a real test failure.
+        minio.start();
 
         s3 = clientFor("http://" + minio.getHost() + ":" + minio.getMappedPort(9000));
         s3.createBucket(CreateBucketRequest.builder().bucket(BUCKET).build());
@@ -134,6 +125,42 @@ class EmailAttachmentStorageServiceMinioTest {
                 new Class<?>[]{EmailMessageRepository.class, EmailMessageServiceImpl.class},
                 c -> c.getBeanFactory().registerSingleton("attachmentStorageService", storage));
         service = ctx.getBean(EmailMessageService.class);
+    }
+
+    /**
+     * Skips the class only when the image is neither in the local Docker cache nor pullable.
+     *
+     * <p>Public registries (Docker Hub, and since 2026-09 also quay.io) no longer serve the MinIO image
+     * anonymously, see BE-144 in TASKS-BACKEND.md (target: a mirror in a registry controlled by the team).
+     * The pull is done here, once and with a time limit, because {@code GenericContainer.start()} retries a
+     * failing pull for minutes. Docker itself being unavailable is not treated as a reason to skip.
+     */
+    private static void assumeImageAvailable() {
+        DockerClient docker = DockerClientFactory.instance().client();
+        try {
+            docker.inspectImageCmd(MINIO_IMAGE.asCanonicalNameString()).exec();
+            return;
+        } catch (NotFoundException e) {
+            // not cached locally: try to pull
+        }
+        String failure = null;
+        try (PullImageResultCallback pull = docker.pullImageCmd(MINIO_IMAGE.getUnversionedPart())
+                .withTag(MINIO_IMAGE.getVersionPart())
+                .exec(new PullImageResultCallback())) {
+            if (!pull.awaitCompletion(PULL_TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
+                failure = "pull not finished within " + PULL_TIMEOUT;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while pulling " + MINIO_IMAGE, e);
+        } catch (IOException | RuntimeException e) {
+            failure = e.toString();
+        }
+        Assumptions.assumeTrue(failure == null,
+                "Pominięto " + EmailAttachmentStorageServiceMinioTest.class.getSimpleName()
+                        + ": obraz MinIO niedostępny w rejestrze (" + MINIO_IMAGE + "). "
+                        + "Patrz BE-144 (TASKS-BACKEND.md) — przepięcie/mirror obrazu MinIO do rejestru "
+                        + "kontrolowanego przez zespół. Przyczyna błędu pobrania obrazu: " + failure);
     }
 
     @AfterAll

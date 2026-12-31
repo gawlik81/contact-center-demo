@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logging for tests that do not start Spring Boot (without it logback falls back to root DEBUG).
+  Wired through the logback.configurationFile system property in the surefire configuration (pom.xml).
+  Do NOT rename to logback-test.xml / logback.xml: Spring Boot would then use it instead of
+  logback-spring.xml and lose the turbo filters that keep secrets out of the logs. Spring Boot
+  ignores the system property (with a warning).
+  A test that needs DEBUG/TRACE from a logger outside com.contactcenter sets the level itself.
+-->
+<configuration>
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <logger name="com.contactcenter" level="DEBUG"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

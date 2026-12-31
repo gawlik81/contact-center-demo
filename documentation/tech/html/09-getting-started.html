@@ -52,10 +52,10 @@ hasłami i mogą uszkodzić dane wolumenów.</p>
 </code></pre>
 <h2 id="93-backend-uruchamianie-lokalnie-poza-kontenerem">9.3 Backend (uruchamianie lokalnie, poza kontenerem)</h2>
 <pre><code class="language-bash">cd backend
-mvn package -pl app -DskipTests            # build
-mvn test -pl app                           # wszystkie testy
-mvn test -pl app -Dtest=JwtServiceTest     # jeden test
-mvn verify -pl app                         # weryfikacja bez pakowania
+mvn package -pl app -am -DskipTests        # build
+mvn test -pl app -am                       # wszystkie testy
+mvn test -pl app -am -Dtest=JwtServiceTest -Dsurefire.failIfNoSpecifiedTests=false  # jeden test
+mvn verify -pl app -am                     # weryfikacja bez pakowania
 cd app &amp;&amp; mvn spring-boot:run -Dspring-boot.run.profiles=dev   # start lokalny (port 8080)
 </code></pre>
 <p>Po starcie:</p>

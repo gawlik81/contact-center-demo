@@ -27,10 +27,10 @@ docker compose --env-file .env.local-demo -f docker-compose.yml -f docker-compos
 
 ```bash
 cd backend
-mvn package -pl app -DskipTests            # build
-mvn test -pl app                           # wszystkie testy
-mvn test -pl app -Dtest=JwtServiceTest     # jeden test
-mvn verify -pl app                         # weryfikacja bez pakowania
+mvn package -pl app -am -DskipTests        # build
+mvn test -pl app -am                       # wszystkie testy
+mvn test -pl app -am -Dtest=JwtServiceTest -Dsurefire.failIfNoSpecifiedTests=false  # jeden test
+mvn verify -pl app -am                     # weryfikacja bez pakowania
 cd app && mvn spring-boot:run -Dspring-boot.run.profiles=dev   # start lokalny (port 8080)
 ```
 

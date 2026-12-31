@@ -253,8 +253,8 @@ Przedrostek `poc` w nazwach jest historyczny; dotyczy też rozmów na konfigurac
 Wymagany JDK 25 i Docker (Testcontainers). Z katalogu `backend/`:
 
 ```bash
-mvn test -pl app -Dtest='*Voicebot*Test,ElevenLabs*Test,IvrEngineElevenLabsTest,Db108Db109TenantVoicebotMigrationsTest'
-mvn verify -pl app
+mvn test -pl app -am -Dtest='*Voicebot*Test,ElevenLabs*Test,IvrEngineElevenLabsTest,Db108Db109TenantVoicebotMigrationsTest' -Dsurefire.failIfNoSpecifiedTests=false
+mvn verify -pl app -am
 ```
 
 | Obszar | Przykładowe klasy |

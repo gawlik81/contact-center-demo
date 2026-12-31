@@ -137,6 +137,7 @@ class VoicebotSecretServiceIntegrationTest {
 
     private ListAppender<ILoggingEvent> logs;
     private Logger appLogger;
+    private Level previousLevel;
 
     @BeforeAll
     static void start() {
@@ -166,6 +167,7 @@ class VoicebotSecretServiceIntegrationTest {
         Mockito.reset(tenantService, auditLogService, limiter);
         when(tenantService.isAiAgentsEnabled(any())).thenReturn(true);
         appLogger = (Logger) LoggerFactory.getLogger("com.contactcenter");
+        previousLevel = appLogger.getLevel();
         appLogger.setLevel(Level.TRACE);
         logs = new ListAppender<>();
         logs.start();
@@ -175,6 +177,7 @@ class VoicebotSecretServiceIntegrationTest {
     @AfterEach
     void tearDown() {
         appLogger.detachAppender(logs);
+        appLogger.setLevel(previousLevel);
         TenantContext.clear();
     }
 

@@ -1058,8 +1058,8 @@ dalej rozszerzać `contact` o coraz więcej opcjonalnych, rzadko wypełnionych k
 7. **Build i testy:**
    ```bash
    cd backend
-   mvn package -pl app -DskipTests   # weryfikacja, że migracja się aplikuje przy starcie
-   mvn test -pl app                  # testy integracyjne (Testcontainers + Flyway)
+   mvn package -pl app -am -DskipTests  # weryfikacja, że migracja się aplikuje przy starcie
+   mvn test -pl app -am                 # testy integracyjne (Testcontainers + Flyway)
    ```
    Jeśli aplikacja nie wstaje z błędem walidacji checksumy – **ktoś edytował już
    zastosowaną migrację**. Nie wyłączaj walidacji – znajdź i napraw przyczynę (sekcja 1.2).

@@ -18,6 +18,9 @@ permissions:
 jobs:
   backend:
     name: Backend (Maven)
+    needs: changes
+    # Skipped only on an explicit "false": when the detection job fails, the tests still run.
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +41,8 @@ jobs:
 
   frontend:
     name: Frontend (Angular)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -73,14 +78,17 @@ jobs:
 
   # ---------------------------------------------------------------------------------------------
   # Mobile app (mobile/, EPIC-36, MOB-005). Runs only when mobile/** (without *.md), the
-  # WebSocket event goldens the mobile contract tests read (MOB-007) or this workflow change; the
-  # backend and frontend jobs above are not filtered. Branch protection
+  # WebSocket event goldens the mobile contract tests read (MOB-007) or this workflow change. The
+  # backend and frontend jobs above are skipped only on PRs that change nothing but *.md (see the filter
+  # step for the *.md files that backend tests read). Branch protection
   # requires "Mobile (gate)", which also passes when the mobile jobs were skipped.
   # ---------------------------------------------------------------------------------------------
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
     outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
       mobile: ${{ steps.filter.outputs.mobile }}
     steps:
       - uses: actions/checkout@v4
@@ -98,13 +106,27 @@ jobs:
           if [ "$EVENT_NAME" = pull_request ]; then base="${GITHUB_SHA}^1"; else base="$PUSH_BEFORE_SHA"; fi
           if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
             echo "Base commit '${base}' unknown (new branch or force push): running everything"
-            echo "mobile=true" >> "$GITHUB_OUTPUT"
+            printf '%s\n' backend=true frontend=true mobile=true >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          changed="$(git diff --name-only --no-renames "$base" "$GITHUB_SHA")"
+
+          # Backend and frontend: always on push (a newer push replaces a queued run, so a docs-only
+          # push could otherwise hide untested code); on a PR: any file other than *.md.
+          # Backend tests also read two documents (UploadLimitsConsistencyTest,
+          # NginxTenantLookupLimitTest, SchedulerLockCoverageTest):
+          # a test that starts reading another *.md needs that file added here.
+          code="$(grep -vE '\.md$' <<< "$changed" || true)"
+          tested_docs="$(grep -xE 'DEPLOYMENT\.md|documentation/tech/04-backend\.md' <<< "$changed" || true)"
+          backend=false; frontend=false
+          if [ "$EVENT_NAME" != pull_request ] || [ -n "$code" ]; then backend=true; frontend=true; fi
+          if [ -n "$tested_docs" ]; then backend=true; fi
+          echo "backend=$backend frontend=$frontend"
+          printf '%s\n' "backend=$backend" "frontend=$frontend" >> "$GITHUB_OUTPUT"
+
           # Markdown under mobile/ (README, notes) does not need the mobile jobs; the WebSocket
           # goldens do (mobile/__tests__/contract reads them).
-          matched="$(git diff --name-only "$base" "$GITHUB_SHA" \
-            | grep -E '^(mobile/|backend/app/src/test/resources/golden/websocket/.*\.json$|\.github/workflows/ci\.yml$)' \
+          matched="$(grep -E '^(mobile/|backend/app/src/test/resources/golden/websocket/.*\.json$|\.github/workflows/ci\.yml$)' <<< "$changed" \
             | grep -vE '^mobile/.*\.md$' || true)"
           if [ -n "$matched" ]; then
             echo "Mobile changes:"; head -20 <<< "$matched"

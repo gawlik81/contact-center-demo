@@ -551,6 +551,8 @@
 **Fala:** W5
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
 
+**Uwaga 2026-12-31:** po BE-433 ✅ dialer progresywny sam dzwoni na telefon; część o ofertach PROGRESSIVE zależy od decyzji o zakresie BE-365. Zdarzenie `CALL_OFFER_WITHDRAWN` jest w modelu WS aplikacji.
+
 **Opis:** Lista rekordów, wybór powodu pominięcia, ekran oferty z odliczaniem.
 
 **Założenie do potwierdzenia (§14 pyt. 5):** oferta tylko przy aplikacji na pierwszym planie.
@@ -577,6 +579,8 @@
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W5
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
+
+**Uwaga 2026-12-31:** po BE-433 ✅ oddzwonienie w terminie dzwoni na telefon automatycznie; „zadzwoń teraz” (BE-366) pozostaje.
 
 **Opis:** Istniejące `/api/dialer/callbacks`, `/api/contacts/{id}/callback`, `/api/callbacks/manual` + „zadzwoń teraz”. Przypomnienie jako lokalne powiadomienie, synchronizowane z listą.
 

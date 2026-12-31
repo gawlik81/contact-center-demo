@@ -143,6 +143,7 @@ class MobileAfterContactCycleIntegrationTest {
                     }
                 }, new RingFirstProperties(), mock(com.contactcenter.domain.routing.ReleaseExclusionStore.class),
                 new RingFirstMetrics(meters), clock);
+        ringFirst.setAnswerClaims(mock(com.contactcenter.domain.telephony.AgentAnswerClaims.class));
         adapter.setRingFirstService(ringFirst);
         when(devices.mobileRingTimeoutSeconds(tenantId)).thenReturn(30);
         when(resolver.resolve(tenantId, agentId)).thenReturn(Optional.of(

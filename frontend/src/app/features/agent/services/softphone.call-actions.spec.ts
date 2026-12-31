@@ -132,27 +132,36 @@ describe('SoftphoneService call action failures (FE-221)', () => {
   describe('reject', () => {
     beforeEach(() => service.session.set({ ...service.session()!, state: 'RINGING' }));
 
-    it('says nothing on success', () => {
+    it('ends the ringing call once the server confirms, without a second request', () => {
       service.rejectCall();
-      req('/calls/c-1/hangup').flush(null);
+      service.rejectCall();
+      expect(service.session()?.state).toBe('RINGING');
+      expect(service.isPending('reject')).toBe(true);
+      req('/calls/c-1/reject').flush(null);
+      expect(service.session()).toBeNull();
       expect(actions()).toEqual([]);
     });
 
-    it.each(FAILURES)('reports $name', ({ status }) => {
+    it.each(FAILURES)('keeps the call on $name and allows a retry', ({ status }) => {
       service.rejectCall();
-      fail('/calls/c-1/hangup', status);
-      expect(service.session()).toBeNull();
+      fail('/calls/c-1/reject', status);
+      expect(service.session()?.state).toBe('RINGING');
       expect(failures.map((f) => [f.action, f.error.status])).toEqual([['reject', status]]);
+
+      service.rejectCall();
+      req('/calls/c-1/reject').flush(null);
+      expect(service.session()).toBeNull();
     });
 
     it('stays silent on 404 and after logout', () => {
       service.rejectCall();
-      fail('/calls/c-1/hangup', 404);
+      fail('/calls/c-1/reject', 404);
+      expect(service.session()).toBeNull();
 
       ring();
       service.rejectCall();
       service.resetForLogout();
-      fail('/calls/c-1/hangup', 502);
+      fail('/calls/c-1/reject', 502);
 
       expect(actions()).toEqual([]);
     });
@@ -562,12 +571,12 @@ describe('SoftphoneService call action failures (FE-221)', () => {
       expect(actions()).toEqual(['bridge', action]);
     });
 
-    it('a second tab that rejects its ringing copy gets one message and no live session', () => {
+    it('a failed reject of a new ringing call gives one message and no live call', () => {
       ring('c-7');
       service.rejectCall();
-      fail('/calls/c-7/hangup', 502);
+      fail('/calls/c-7/reject', 502);
 
-      expect(service.session()).toBeNull();
+      expect(service.session()?.state).toBe('RINGING');
       expect(actions()).toEqual(['reject']);
     });
   });

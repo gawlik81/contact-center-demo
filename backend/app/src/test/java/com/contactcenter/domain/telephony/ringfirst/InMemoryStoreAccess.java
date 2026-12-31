@@ -5,6 +5,7 @@ import com.contactcenter.domain.mobiledevice.AgentVoiceAddressResolver;
 import com.contactcenter.domain.mobiledevice.AgentVoiceEndpointService;
 import com.contactcenter.domain.mobiledevice.MobileDeviceService;
 import com.contactcenter.domain.routing.ReleaseExclusionStore;
+import com.contactcenter.domain.telephony.AgentAnswerClaims;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.tenant.TenantStatusGate;
 import com.contactcenter.domain.user.UserService;
@@ -25,8 +26,10 @@ public final class InMemoryStoreAccess {
                                                MobileDeviceService devices, ContactService contacts,
                                                UserService users, ApplicationEventPublisher events,
                                                RingFirstProperties properties, Clock clock) {
-        return new RingFirstServiceImpl(new InMemoryAgentLegStore(), adapter, resolver, devices,
+        RingFirstServiceImpl service = new RingFirstServiceImpl(new InMemoryAgentLegStore(), adapter, resolver, devices,
                 mock(AgentVoiceEndpointService.class), mock(TenantStatusGate.class), contacts, users, events,
                 properties, mock(ReleaseExclusionStore.class), new RingFirstMetrics(new SimpleMeterRegistry()), clock);
+        service.setAnswerClaims(mock(AgentAnswerClaims.class));
+        return service;
     }
 }

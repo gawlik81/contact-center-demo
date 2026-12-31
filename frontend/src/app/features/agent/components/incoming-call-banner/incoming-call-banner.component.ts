@@ -11,6 +11,7 @@ import {
 import { Router } from '@angular/router';
 import { IncomingCallAlertService } from '../../services/incoming-call-alert.service';
 import { CallLifecycleService } from '../../services/call-lifecycle.service';
+import { SoftphoneService } from '../../services/softphone.service';
 import { currentUrlSignal } from '../../../../shared/utils/router-url.util';
 import { ContactTabStore } from '../../services/contact-tab.store';
 import { AGENT_SHORTCUTS } from '../../models/agent-shortcuts.model';
@@ -26,6 +27,7 @@ export class IncomingCallBannerComponent {
   protected readonly alertService = inject(IncomingCallAlertService);
   private readonly tabStore = inject(ContactTabStore);
   private readonly calls = inject(CallLifecycleService);
+  protected readonly softphone = inject(SoftphoneService);
   private readonly router = inject(Router);
   private readonly url = currentUrlSignal();
   private readonly bannerEl = viewChild<ElementRef<HTMLElement>>('banner');

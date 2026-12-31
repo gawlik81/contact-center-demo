@@ -39,6 +39,13 @@ describe('errorHandlerInterceptor', () => {
     expect(notifications.warning).toHaveBeenCalledWith(`t:agent.softphone.errors.answer.${name}`);
   });
 
+  it('translates an `error` code as well', () => {
+    fail({ error: 'CALL_BEING_REJECTED', detail: 'D' }, 409);
+    expect(notifications.warning).toHaveBeenCalledWith(
+      't:agent.softphone.errors.answer.beingRejected',
+    );
+  });
+
   it('uses body.message first', () => {
     fail({ message: 'M', error: 'E', detail: 'D' });
     expect(notifications.warning).toHaveBeenCalledWith('M');

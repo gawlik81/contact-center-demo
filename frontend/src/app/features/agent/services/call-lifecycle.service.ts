@@ -20,6 +20,7 @@ import {
   CallBridgeCompletePayload,
   CallConsultCancelledPayload,
   CallConsultAnsweredPayload,
+  CallAnsweredByAgentPayload,
   CallConsultTransferredPayload,
 } from '../models/ws-event.model';
 
@@ -133,6 +134,16 @@ export class CallLifecycleService {
         }
         this.restoreStatusBeforeAnswer();
       });
+    this.softphoneService.callRejected$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((contactId) => this.closeRingingCard(contactId));
+    // This tab's ringing copy was stale: drop its card. No status change, no /hangup.
+    this.softphoneService.answeredElsewhere$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((contactId) => {
+        this.closeRingingCard(contactId);
+        this.notifications.info(this.transloco.translate('agent.incomingCall.answeredElsewhere'));
+      });
     this.softphoneService.transferFailed$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((failure) => this.notifyTransferFailed(failure));
@@ -201,7 +212,7 @@ export class CallLifecycleService {
    */
   answerRingingCall(): boolean {
     const session = this.softphoneService.session();
-    if (session?.state !== 'RINGING') return false;
+    if (session?.state !== 'RINGING' || this.softphoneService.isPending('reject')) return false;
 
     const modalOpen = document.querySelector('dialog[open]') !== null;
     this.softphoneService.answerCall();
@@ -220,18 +231,23 @@ export class CallLifecycleService {
   }
 
   /**
-   * Rejects the ringing call and drops its PHONE tab, so a rejected call never leaves a tab
-   * occupying the single phone slot. Used by the banner, the softphone button and the hotkey.
+   * Rejects the ringing call. Its PHONE tab and alert go once the server confirms (`callRejected$`),
+   * so a failed request leaves the card to retry from. Used by the banner, the softphone button,
+   * the tab close and the hotkey.
    */
   rejectRingingCall(): boolean {
     const session = this.softphoneService.session();
     if (session?.state !== 'RINGING') return false;
 
     this.softphoneService.rejectCall();
-    const tab = this.findPhoneTab(session.contactId);
-    if (tab) this.tabStore.closeTab(tab.id);
-    this.alerts.dismissAlert();
     return true;
+  }
+
+  /** A rejected or stale call must not leave a tab occupying the single phone slot. */
+  private closeRingingCard(contactId: string): void {
+    const tab = this.findPhoneTab(contactId);
+    if (tab) this.tabStore.closeTab(tab.id);
+    if (this.alerts.pendingAlert()?.contactId === contactId) this.alerts.dismissAlert();
   }
 
   /** Hangs up an active / held call, or rejects a ringing one. Returns false with no call. */
@@ -268,9 +284,14 @@ export class CallLifecycleService {
 
     if (consultTab) {
       // No customer on this side: no ACW. The backend has already made the agent available.
+      // The agent's own reject ends the leg too; this event may beat the response.
+      const ownReject =
+        session?.contactId === consultTab.contactId && this.softphoneService.isPending('reject');
       if (session?.contactId === consultTab.contactId) this.softphoneService.cancelConsultSession();
       this.tabStore.closeTab(consultTab.id);
-      this.notifications.info(this.transloco.translate('agent.desktop.consultCancelled'));
+      if (!ownReject) {
+        this.notifications.info(this.transloco.translate('agent.desktop.consultCancelled'));
+      }
       return;
     }
 
@@ -431,6 +452,16 @@ export class CallLifecycleService {
       )
       .subscribe((e: WsEvent) =>
         this.softphoneService.confirmHandover(e.payload as CallConsultTransferredPayload),
+      );
+
+    // Unicast on answer to every tab of the agent: the ones still ringing drop their copy.
+    this.ws.events$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        filter((e: WsEvent) => e.eventType === 'CALL_ANSWERED_BY_AGENT'),
+      )
+      .subscribe((e: WsEvent) =>
+        this.softphoneService.answeredByAgent(e.payload as CallAnsweredByAgentPayload),
       );
 
     // Cel konsultacji odebrał połączenie — odblokuj przycisk "Przekaż" u inicjatora.

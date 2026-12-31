@@ -49,7 +49,13 @@ describe('IncomingCallAlertService', () => {
   let router: Router;
   let events$: Subject<WsEvent>;
   const session = signal<CallSession | null>(null);
-  const softphone = { session, incomingCall: vi.fn(), updateCustomerName: vi.fn() };
+  const rejectPending = signal(false);
+  const softphone = {
+    session,
+    incomingCall: vi.fn(),
+    updateCustomerName: vi.fn(),
+    isPending: () => rejectPending(),
+  };
   const notifications = { warning: vi.fn(), info: vi.fn() };
   const contactApi = { acceptContact: vi.fn() };
   const lookupByPhone = vi.fn();
@@ -115,6 +121,35 @@ describe('IncomingCallAlertService', () => {
       eventType: 'CONTACT_ASSIGNED',
       payload: { contactId, type, customerName: 'Anna', customerIdentifier: 'anna@example.com' },
     } as WsEvent);
+
+  describe('ringtone while a reject is in flight (FE-226)', () => {
+    it('stops on the click, and returns only if the reject fails', async () => {
+      await setup('/agent/customers');
+      const audio = service as unknown as { playAudio(): void; stopAudio(): void };
+      const play = vi.spyOn(audio, 'playAudio');
+      const stop = vi.spyOn(audio, 'stopAudio');
+      session.set(ringing('c-phone'));
+      service.pendingAlert.set(phoneAlert());
+      TestBed.tick();
+
+      rejectPending.set(true);
+      TestBed.tick();
+      expect(stop).toHaveBeenCalled();
+      expect(play).not.toHaveBeenCalled();
+      expect(service.pendingAlert()).not.toBeNull();
+
+      rejectPending.set(false);
+      TestBed.tick();
+      expect(play).toHaveBeenCalledTimes(1);
+
+      rejectPending.set(true);
+      TestBed.tick();
+      session.set(null);
+      rejectPending.set(false);
+      TestBed.tick();
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+  });
 
   describe('CALL_CONSULT_CANCELLED', () => {
     const cancelled = (callId: string) =>

@@ -453,7 +453,8 @@
         "stillUnavailable": "Weiterhin nicht verfügbar",
         "answer": {
           "noDialTarget": "Sie haben kein aktives Mobilgerät. Melden Sie sich in der Mobil-App an oder wechseln Sie den Kanal auf den Browser.",
-          "answerOnMobile": "Ihr Sprachkanal ist das Telefon. Nehmen Sie den Anruf in der Mobil-App an."
+          "answerOnMobile": "Ihr Sprachkanal ist das Telefon. Nehmen Sie den Anruf in der Mobil-App an.",
+          "beingRejected": "Der Anruf wird gerade in einem anderen Tab oder auf einem anderen Gerät abgelehnt."
         },
         "transfer": {
           "targetNoDevice": "Nicht übergeben. Dieser Agent hat kein aktives Mobilgerät. Wählen Sie einen anderen Agenten oder eine Warteschlange.",
@@ -469,7 +470,8 @@
         "tokenRefresh": "Der Telefoniezugang konnte nicht erneuert werden. Neue Anrufe kommen eventuell nicht mehr an. Erneut versuchen; bei wiederholtem Fehler die Seite nach dem Gespräch neu laden.",
         "action": {
           "hangup": "Der Anruf wurde nicht beendet. Der Kunde ist eventuell noch in der Leitung. Legen Sie erneut auf.",
-          "reject": "Der Anruf konnte nicht abgelehnt werden. Der Kunde wartet eventuell noch in der Leitung. Kommt der Anruf wieder, lehnen Sie ihn erneut ab.",
+          "reject": "Der Anruf konnte nicht abgelehnt werden. Der Kunde wartet eventuell noch in der Leitung. Versuchen Sie es erneut.",
+          "rejectWhileAnswering": "Der Anruf wird gerade in einem anderen Tab oder auf einem anderen Gerät angenommen. Falls er weiter klingelt, lehnen Sie ihn erneut ab.",
           "hold": "Der Anruf wurde nicht gehalten. Der Kunde hört Sie weiterhin.",
           "holdUnconfirmed": "Das Halten wurde nicht bestätigt. Gehen Sie davon aus, dass der Kunde Sie hört.",
           "resume": "Der Anruf wurde nicht fortgesetzt. Der Kunde wird weiterhin gehalten. Versuchen Sie es erneut.",
@@ -572,6 +574,7 @@
       "limitMaxTotal": "Sie haben das Maximum von 4 aktiven Kontakten erreicht.",
       "limitGeneral": "Sie haben das Limit aktiver Kontakte erreicht.",
       "endedBeforeAnswer": "Der Anruf wurde beendet, bevor er angenommen werden konnte.",
+      "answeredElsewhere": "Der Anruf wurde bereits in einem anderen Tab oder auf einem anderen Gerät angenommen.",
       "systemNotificationTitle": "Eingehender Anruf",
       "labelAsync": "Neuer Kontakt",
       "goToContact": "Zum Kontakt",

@@ -23,6 +23,8 @@ export interface ActiveContactResponse {
   queueId?: string | null;
   queueName?: string | null;
   subject?: string | null;
+  /** Voice only: this agent's answer is confirmed, whatever `status` says (FE-226). */
+  answeredByAgent?: boolean;
 }
 
 /** Why a contact did not get a card on recovery. */

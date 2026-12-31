@@ -473,6 +473,7 @@ export class AgentRecoveryService {
     const closeMark = this.tabStore.closeMark();
     const parkMark = this.parkSeq;
     const statusMark = this.status.statusEpisode();
+    this.reconcileRingingLeg();
     let fetched: Fetched | null;
     try {
       fetched = await this.fetchActiveContacts();
@@ -497,6 +498,33 @@ export class AgentRecoveryService {
     }
     const outcome = this.apply(fetched, this.tabStore.closedSince(closeMark), statusMark, parkMark);
     this.lastRun.set({ id, ok: true, degraded: !fetched.complete, ...outcome, source });
+  }
+
+  /**
+   * A ringing consultation leg is in no active-contacts list, so its session is asked whether this
+   * agent has answered it elsewhere (CALL_ANSWERED_BY_AGENT may have been missed). No answer, or
+   * no flag: it keeps ringing.
+   */
+  private reconcileRingingLeg(): void {
+    const session = this.softphoneService.session();
+    if (session?.state !== 'RINGING') return;
+    const leg = session.contactId;
+    const tab = this.tabStore.tabs().find((t) => t.contactId === leg);
+    if (tab?.originalContactId === undefined) return;
+    const generation = this.generation;
+    this.http
+      .get<{ answeredByAgent?: boolean }>(
+        `${environment.apiUrl}/telephony/calls/${encodeURIComponent(leg)}/session`,
+        { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+      )
+      .pipe(timeout(RECOVERY_TIMEOUT_MS))
+      .subscribe({
+        next: (body) => {
+          if (generation !== this.generation || body?.answeredByAgent !== true) return;
+          this.softphoneService.answeredByAgent({ callId: leg, contactId: null });
+        },
+        error: () => undefined,
+      });
   }
 
   // ── Fetching ───────────────────────────────────────────────────────────────
@@ -595,8 +623,21 @@ export class AgentRecoveryService {
       }
     };
 
-    fetched.contacts.forEach((contact, index) => {
+    fetched.contacts.forEach((listed, index) => {
+      // Answered by this agent: never a ringing card again, even while the status lags behind.
+      const answered = listed.answeredByAgent === true;
+      const contact: ActiveContactResponse =
+        answered && listed.phase === 'RINGING' ? { ...listed, phase: 'IN_PROGRESS' } : listed;
       const item: Item = { contact, type: toContactType(contact.channel), index };
+      // A copy still ringing here is stale (the event was missed): drop it.
+      const current = this.softphoneService.session();
+      if (answered && current?.state === 'RINGING' && current.contactId === contact.contactId) {
+        this.softphoneService.answeredByAgent({
+          callId: contact.contactId,
+          contactId: contact.contactId,
+        });
+        return;
+      }
       // Closed, rejected, released or finished here after the request left: the answer is stale.
       if (closedSince.has(contact.contactId)) return;
       if (item.type === null) {

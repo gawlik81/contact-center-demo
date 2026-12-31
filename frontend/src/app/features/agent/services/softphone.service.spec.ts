@@ -275,13 +275,13 @@ describe('SoftphoneService twilioDeviceError', () => {
       hangup.flush(null);
     });
 
-    it('rejectCall hangup request is quiet and a 403 leaves no session behind', () => {
+    it('rejectCall request is quiet and a 403 keeps the card for a retry', () => {
       ring();
       service.rejectCall();
-      const req = http.expectOne((r) => r.url.endsWith('/hangup'));
+      const req = http.expectOne((r) => r.url.endsWith('/reject'));
       expect(req.request.context.get(SKIP_ERROR_TOAST)).toBe(true);
       req.flush(null, { status: 403, statusText: 'err' });
-      expect(service.session()).toBeNull();
+      expect(service.session()?.state).toBe('RINGING');
     });
   });
 
@@ -516,17 +516,18 @@ describe('SoftphoneService stored Twilio leg', () => {
     expect(service.callOrLegActive()).toBe(true);
   });
 
-  it('clears the leg even when reject() throws on an already cancelled call (no-session timeout)', () => {
+  it('only ignores a leg without a session, also when ignore() throws', () => {
     vi.useFakeTimers();
-    const call = fakeCall();
-    call.reject.mockImplementation(() => {
+    const call = { ...fakeCall(), ignore: vi.fn() };
+    call.ignore.mockImplementation(() => {
       throw new Error('already cancelled');
     });
     internals().handleIncomingCall(call);
 
     vi.advanceTimersByTime(1500);
 
-    expect(call.reject).toHaveBeenCalled();
+    expect(call.ignore).toHaveBeenCalled();
+    expect(call.reject).not.toHaveBeenCalled();
     expect(service.callOrLegActive()).toBe(false);
   });
 

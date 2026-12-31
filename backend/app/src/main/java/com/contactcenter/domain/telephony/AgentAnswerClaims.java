@@ -1,0 +1,144 @@
+package com.contactcenter.domain.telephony;
+
+import com.contactcenter.domain.websocket.WebSocketEvent;
+import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * FE-226: "this agent answered this call", shared by all instances, so that a stale ringing copy (second tab,
+ * another device) cannot reject - and thereby disconnect - a call the agent is already on.
+ *
+ * <p>The fact belongs to (agent, assignment): {@code ref} is the contact id (every new call and every transfer gets
+ * a new one) or, for a consultation leg, the leg's call id (it carries the initiator's contact).
+ *
+ * <p>Answer and reject exclude each other atomically: each side holds a Redis set of request tokens and is only
+ * granted a token while the other side's set is absent. Sets, not single values, so that two tabs doing the same
+ * thing do not release each other's claim.
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class AgentAnswerClaims {
+
+    /** Outlives a slow request; frees the claim of an instance that died half way. */
+    private static final Duration PENDING_TTL = Duration.ofMinutes(5);
+    private static final Duration ANSWERED_TTL = Duration.ofHours(24);
+    private static final String CONFIRMED = "answered";
+
+    /** KEYS: own set, opposite set. ARGV: token, ttl seconds. Never shortens the TTL of a confirmed answer. */
+    private static final RedisScript<Long> CLAIM = new DefaultRedisScript<>(
+            "if redis.call('exists', KEYS[2]) == 1 then return 0 end "
+                    + "redis.call('sadd', KEYS[1], ARGV[1]) "
+                    + "if redis.call('ttl', KEYS[1]) < tonumber(ARGV[2]) then redis.call('expire', KEYS[1], ARGV[2]) end "
+                    + "return 1",
+            Long.class);
+    private static final RedisScript<Long> CONFIRM = new DefaultRedisScript<>(
+            "redis.call('sadd', KEYS[1], ARGV[1]) return redis.call('expire', KEYS[1], ARGV[2])",
+            Long.class);
+
+    private final StringRedisTemplate redis;
+    private final WebSocketEventBroadcaster broadcaster;
+
+    /** A granted claim of one request. Neither method throws: the call outcome is already decided by then. */
+    public final class Claim {
+        private final String key;
+        private final String token = UUID.randomUUID().toString();
+
+        private Claim(String key) {
+            this.key = key;
+        }
+
+        /** Makes an answer claim permanent. Only for claims granted by {@link #claimAnswer}. */
+        public void confirm() {
+            markAnswered(key);
+        }
+
+        public void release() {
+            try {
+                redis.opsForSet().remove(key, token);
+            } catch (RuntimeException e) {
+                log.warn("[AnswerClaims] Release failed: key={}, error={}", key, e.getMessage());
+            }
+        }
+    }
+
+    /** @return the claim, or empty when a reject of this call is running */
+    public Optional<Claim> claimAnswer(UUID tenantId, UUID agentId, String ref) {
+        return claim(key("answer", tenantId, agentId, ref), key("reject", tenantId, agentId, ref));
+    }
+
+    /** @return the claim (release it when the reject is over), or empty when the agent answered or is answering
+     *         ({@link #isAnswered} tells which) */
+    public Optional<Claim> claimReject(UUID tenantId, UUID agentId, String ref) {
+        return claim(key("reject", tenantId, agentId, ref), key("answer", tenantId, agentId, ref));
+    }
+
+    /** {@code true} only for a finished answer; one still in flight (a pending token) does not count. */
+    public boolean isAnswered(UUID tenantId, UUID agentId, String ref) {
+        return Boolean.TRUE.equals(redis.opsForSet().isMember(key("answer", tenantId, agentId, ref), CONFIRMED));
+    }
+
+    /**
+     * {@link #isAnswered} under any of the refs, for read endpoints: never throws, {@code false} when Redis fails.
+     * Not for the reject decision, which must not treat a failure as "not answered".
+     */
+    public boolean isAnsweredForRead(UUID tenantId, UUID agentId, String... refs) {
+        try {
+            for (String ref : refs) {
+                if (isAnswered(tenantId, agentId, ref)) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException e) {
+            log.warn("[AnswerClaims] Read failed: agentId={}, error={}", agentId, e.getMessage());
+        }
+        return false;
+    }
+
+    /**
+     * Records an answer that has already happened, claim or not (a phone that connected while a reject was running:
+     * a retry of that reject must not hang the call up). Never throws.
+     */
+    public void recordAnswered(UUID tenantId, UUID agentId, String ref) {
+        markAnswered(key("answer", tenantId, agentId, ref));
+    }
+
+    private void markAnswered(String key) {
+        try {
+            redis.execute(CONFIRM, List.of(key), CONFIRMED, String.valueOf(ANSWERED_TTL.toSeconds()));
+        } catch (RuntimeException e) {
+            log.error("[AnswerClaims] Confirm failed: key={}, error={}", key, e.getMessage());
+        }
+    }
+
+    /** Tells all tabs and devices of the agent to drop their ringing copy. Never throws. */
+    public void notifyAnswered(UUID tenantId, UUID agentId, String callId, UUID contactId) {
+        try {
+            broadcaster.sendToUser(agentId, WebSocketEvent.callAnsweredByAgent(tenantId, callId, contactId));
+        } catch (RuntimeException e) {
+            log.warn("[AnswerClaims] CALL_ANSWERED_BY_AGENT not sent: agentId={}, callId={}, error={}",
+                    agentId, callId, e.getMessage());
+        }
+    }
+
+    private Optional<Claim> claim(String own, String opposite) {
+        Claim claim = new Claim(own);
+        Long granted = redis.execute(CLAIM, List.of(own, opposite), claim.token,
+                String.valueOf(PENDING_TTL.toSeconds()));
+        return Long.valueOf(1).equals(granted) ? Optional.of(claim) : Optional.empty();
+    }
+
+    private static String key(String side, UUID tenantId, UUID agentId, String ref) {
+        return "call-" + side + "-claim:" + tenantId + ":" + agentId + ":" + ref;
+    }
+}

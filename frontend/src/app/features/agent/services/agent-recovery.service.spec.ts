@@ -1383,4 +1383,78 @@ describe('AgentRecoveryService (FE-136)', () => {
       expect(urls.some((u) => u.endsWith('/release'))).toBe(false);
     });
   });
+
+  describe('answeredByAgent (FE-226)', () => {
+    const phone = (over: Partial<ActiveContactResponse> = {}) =>
+      contact({
+        contactId: 'p',
+        channel: 'PHONE',
+        phase: 'RINGING',
+        status: 'ASSIGNED',
+        ...over,
+      });
+    const ringHere = async () => {
+      respond([phone()]);
+      await service.recoverAfterReconnect();
+      expect(softphone.session()?.state).toBe('RINGING');
+    };
+
+    it('drops the ringing copy after a reconnect, as answered elsewhere', async () => {
+      const elsewhere: string[] = [];
+      softphone.answeredElsewhere$.subscribe((id) => elsewhere.push(id));
+      await ringHere();
+
+      respond([phone({ phase: 'IN_PROGRESS', status: 'ACTIVE', answeredByAgent: true })]);
+      await service.recoverAfterReconnect();
+
+      expect(softphone.session()).toBeNull();
+      expect(elsewhere).toEqual(['p']);
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it.each([false, undefined])(
+      'keeps ringing when the flag is %s, whatever the status says',
+      async (answeredByAgent) => {
+        await ringHere();
+        respond([phone({ phase: 'IN_PROGRESS', status: 'ACTIVE', answeredByAgent })]);
+        await service.recoverAfterReconnect();
+        expect(softphone.session()?.state).toBe('RINGING');
+      },
+    );
+
+    it('never recreates a ringing card for an answered call, even while still ASSIGNED', async () => {
+      respond([phone({ answeredByAgent: true })]);
+      await service.recoverAfterReconnect();
+
+      expect(softphone.session()).toBeNull();
+      expect(tabs.tabs()).toMatchObject([{ contactId: 'p', callNotRestored: true }]);
+    });
+
+    describe('consultation leg', () => {
+      const leg = async (body: object) => {
+        tabs.openTab({ ...tabInput('leg', 'PHONE'), contactId: 'leg-2', originalContactId: 'c-0' });
+        softphone.incomingCall({
+          contactId: 'leg-2',
+          customerName: 'x',
+          customerPhone: '+48XXXXXXXXX',
+          queueName: '',
+        });
+        get.mockImplementation((url: string) => of(url.endsWith('/session') ? body : []));
+        await service.recoverAfterReconnect();
+        expect(get.mock.calls.map((c) => c[0])).toContainEqual(
+          expect.stringContaining('/telephony/calls/leg-2/session'),
+        );
+      };
+
+      it('is dropped when its session says this agent answered', async () => {
+        await leg({ status: 'ACTIVE', answeredByAgent: true });
+        expect(softphone.session()).toBeNull();
+      });
+
+      it('keeps ringing without the flag, also on an ACTIVE session', async () => {
+        await leg({ status: 'ACTIVE' });
+        expect(softphone.session()?.state).toBe('RINGING');
+      });
+    });
+  });
 });

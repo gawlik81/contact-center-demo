@@ -24,6 +24,7 @@ import {
   TransferTargetType,
 } from '../models/call-session.model';
 import {
+  CallAnsweredByAgentPayload,
   CallConsultTransferredPayload,
   CallIncomingPayload,
   ContactAssignedPayload,
@@ -43,6 +44,8 @@ export const CALL_ACTION_TIMEOUT_MS = 30_000;
 /** Refresh retries: the token is renewed 5 minutes before it expires, so all fit in that window. */
 export const TOKEN_REFRESH_RETRIES = 3;
 export const TOKEN_REFRESH_RETRY_MS = 30_000;
+/** An answer request this slow no longer holds the Twilio leg back: the agent gets the audio. */
+export const ANSWER_LEG_HOLD_MS = 10_000;
 /** Asking again cannot change these answers. */
 const TOKEN_REFRESH_FINAL_STATUSES = [401, 403, 404];
 
@@ -52,7 +55,7 @@ export interface CallActionFailure {
 }
 
 /** Actions that wait for the server; a second click is ignored until the first one is settled. */
-export type PendingAction = 'hangup' | 'hold' | 'mute' | 'bridge' | 'cancel';
+export type PendingAction = 'hangup' | 'reject' | 'hold' | 'mute' | 'bridge' | 'cancel';
 
 export interface TransferFailure {
   targetType: TransferTargetType;
@@ -157,6 +160,23 @@ export class SoftphoneService implements OnDestroy {
   isHangupBlocked(): boolean {
     return this.isBridgeUnconfirmed() || this.isPending('bridge');
   }
+
+  private readonly callRejectedSubject = new Subject<string>();
+  /** Contact id of a ringing call the server has confirmed as rejected (or as already gone). */
+  readonly callRejected$ = this.callRejectedSubject.asObservable();
+
+  private readonly answeredElsewhereSubject = new Subject<string>();
+  /**
+   * Contact id of a ringing copy this tab gave up because the call was answered in another tab,
+   * browser or device (FE-226). Nothing was sent to the server about it.
+   */
+  readonly answeredElsewhere$ = this.answeredElsewhereSubject.asObservable();
+
+  /** Contact whose answer the server has not settled yet: its Twilio leg is not accepted. */
+  private answerUnconfirmed: string | null = null;
+  private answerHoldTimeout: ReturnType<typeof setTimeout> | null = null;
+  /** Last leg this tab accepted: it can only be dropped with disconnect(). */
+  private acceptedLeg: TwilioCall | null = null;
 
   // ── Twilio Voice SDK state ─────────────────────────────────────────────────
   private twilioDevice: Device | null = null;
@@ -388,18 +408,12 @@ export class SoftphoneService implements OnDestroy {
           console.warn(
             '[SoftphoneService] Incoming Twilio call received but no active softphone session — rejecting.',
           );
-          if (this.activeCall === call) {
-            try {
-              call.reject();
-            } catch {
-              // the leg may already be cancelled; it is gone either way
-            } finally {
-              this.activeCall = null;
-            }
-          }
+          // Not reject(): it may end the leg for every device of the agent, and this tab does not
+          // know whether another one is answering it.
+          if (this.activeCall === call) this.ignoreIncomingCall();
         } else if (currentSession.state === 'ACTIVE') {
-          if (this.activeCall === call) {
-            call.accept();
+          if (this.activeCall === call && this.answerUnconfirmed !== currentSession.contactId) {
+            this.acceptIncomingCall();
           }
         }
         // state RINGING: wait for answerCall() to call acceptIncomingCall()
@@ -407,15 +421,15 @@ export class SoftphoneService implements OnDestroy {
       return;
     }
 
-    if (session.state === 'ACTIVE') {
+    if (session.state === 'ACTIVE' && this.answerUnconfirmed !== session.contactId) {
       // Agent clicked "Odbierz" before Twilio call arrived — accept immediately
       console.log(
         '[SoftphoneService] Auto-accepting Twilio incoming call for contact:',
         session.contactId,
       );
-      call.accept();
+      this.acceptIncomingCall();
     }
-    // state === 'RINGING': store the call and wait for answerCall() to call acceptIncomingCall()
+    // RINGING or answer unconfirmed: keep the leg, answerCall() accepts it
   }
 
   /**
@@ -427,6 +441,7 @@ export class SoftphoneService implements OnDestroy {
       console.warn('[SoftphoneService] acceptIncomingCall: brak aktywnego połączenia Twilio.');
       return;
     }
+    this.acceptedLeg = this.activeCall;
     this.activeCall.accept();
   }
 
@@ -439,6 +454,17 @@ export class SoftphoneService implements OnDestroy {
     }
     try {
       this.activeCall.reject();
+    } catch {
+      // the leg may already be cancelled; it is gone either way
+    } finally {
+      this.activeCall = null;
+    }
+  }
+
+  /** Silences the stored leg in this tab only. */
+  private ignoreIncomingCall(): void {
+    try {
+      this.activeCall?.ignore();
     } catch {
       // the leg may already be cancelled; it is gone either way
     } finally {
@@ -505,6 +531,7 @@ export class SoftphoneService implements OnDestroy {
     this.forgetConsultation();
     this.unknownBridge = null;
     this.pending.set({});
+    this.answerUnconfirmed = null;
     this.session.set({
       contactId: payload.contactId,
       customerName: payload.customerName,
@@ -533,17 +560,19 @@ export class SoftphoneService implements OnDestroy {
 
   answerCall(): void {
     const s = this.session();
-    if (!s || s.state !== 'RINGING') return;
-    // Optimistically update UI state; fire-and-forget the HTTP request
+    if (!s || s.state !== 'RINGING' || this.isPending('reject')) return;
+    // Optimistically update UI state; the Twilio leg waits for the server
     const now = new Date();
     this.session.set({ ...s, state: 'ACTIVE', startedAt: now });
     this.startDurationTimer();
 
-    // If a Twilio incoming call is already waiting (race condition: arrived before answerCall),
-    // accept it now. If it has not arrived yet, handleIncomingCall() will auto-accept it.
-    if (this.activeCall) {
-      this.acceptIncomingCall();
-    }
+    // Accepted only once the server takes the answer: another tab may be rejecting the call, and
+    // accepting first would take the leg away from it (FE-226).
+    this.answerUnconfirmed = s.contactId;
+    this.answerHoldTimeout = setTimeout(
+      () => this.acceptAnsweredLeg(s.contactId),
+      ANSWER_LEG_HOLD_MS,
+    );
 
     this.answerCallHttp(s.contactId)
       .pipe(
@@ -557,8 +586,23 @@ export class SoftphoneService implements OnDestroy {
         }),
       )
       .subscribe((ok) => {
-        if (ok) this.answeredSubject.next(s.contactId);
+        if (!ok) return;
+        this.acceptAnsweredLeg(s.contactId);
+        this.answeredSubject.next(s.contactId);
       });
+  }
+
+  /** A leg that has not arrived yet is accepted by handleIncomingCall() when it does. */
+  private acceptAnsweredLeg(contactId: string): void {
+    if (this.answerUnconfirmed !== contactId) return;
+    this.answerUnconfirmed = null;
+    this.clearAnswerHold();
+    if (this.isLiveCall(contactId) && this.activeCall) this.acceptIncomingCall();
+  }
+
+  private clearAnswerHold(): void {
+    if (this.answerHoldTimeout !== null) clearTimeout(this.answerHoldTimeout);
+    this.answerHoldTimeout = null;
   }
 
   /**
@@ -569,12 +613,17 @@ export class SoftphoneService implements OnDestroy {
     const current = this.session();
     if (current?.contactId !== contactId) return;
     this.clearTimers();
+    this.answerUnconfirmed = null;
     this.session.set(null);
-    try {
-      this.rejectIncomingCall();
-    } catch {
+    // A refusal that comes after the fallback accept: the agent must not stay on a hidden line.
+    if (this.activeCall && this.activeCall === this.acceptedLeg) {
+      try {
+        this.activeCall.disconnect();
+      } catch {
+        // the leg may already be gone
+      }
       this.activeCall = null;
-    }
+    } else this.ignoreIncomingCall();
     this.answerRefusedSubject.next({ contactId, status });
   }
 
@@ -639,6 +688,7 @@ export class SoftphoneService implements OnDestroy {
       return;
     }
     this.stopDurationTimer();
+    this.clearAnswerHold();
     this.forgetConsultation();
     if (s.state === 'RINGING') {
       if (this.activeCall) {
@@ -736,21 +786,68 @@ export class SoftphoneService implements OnDestroy {
     this.startDurationTimer();
   }
 
+  /**
+   * Asks the server to reject the ringing call. The server refuses when the call is already
+   * answered elsewhere, so a stale copy can never drop the customer (FE-226). The session stays
+   * RINGING until the server has spoken: a failed request can be retried, a Twilio leg arriving
+   * meanwhile is kept, and closing the browser tab still asks for confirmation.
+   */
   rejectCall(): void {
     const s = this.session();
-    if (!s || s.state !== 'RINGING') return;
+    if (!s || s.state !== 'RINGING' || this.isPending('reject')) return;
+    const generation = this.initGeneration;
+    const rejected = () => {
+      if (generation !== this.initGeneration) return;
+      // CALL_HANGUP may have cleared the session already; a newer call must be left alone.
+      if (this.session() !== null) {
+        if (!this.isRinging(s.contactId)) return;
+        this.clearTimers();
+        this.session.set(null);
+        this.rejectIncomingCall();
+      }
+      this.callRejectedSubject.next(s.contactId);
+    };
+    this.runAction('reject', s.contactId, this.rejectCallHttp(s.contactId), rejected, (error) => {
+      if (generation !== this.initGeneration) return;
+      // The problem+json body carries the machine-readable code in `error`.
+      const code = (error.error as { error?: string } | null)?.error;
+      // 404: the caller is already gone, which is what rejecting was after.
+      if (error.status === 404) rejected();
+      else if (error.status === 409 && code === 'ALREADY_ANSWERED') {
+        this.dropStaleCopy(s.contactId);
+      } else if (this.isRinging(s.contactId)) {
+        // Not answered yet: another tab is trying, so the card stays.
+        const answering = error.status === 409 && code === 'ANSWER_IN_PROGRESS';
+        this.reportFailure(answering ? 'rejectWhileAnswering' : 'reject', error);
+      }
+    });
+  }
+
+  /**
+   * CALL_ANSWERED_BY_AGENT reaches every tab of the agent. The tab that answered is no longer
+   * RINGING; a tab still ringing for exactly this call gives its copy up.
+   */
+  answeredByAgent(event: CallAnsweredByAgentPayload): void {
+    const s = this.session();
+    if (!s) return;
+    if (s.contactId === event.callId || s.contactId === event.contactId) {
+      this.dropStaleCopy(s.contactId);
+    }
+  }
+
+  private isRinging(contactId: string): boolean {
+    const s = this.session();
+    return s?.state === 'RINGING' && s.contactId === contactId;
+  }
+
+  /** Lets go of the ringing copy without telling the server: the call is live somewhere else. */
+  private dropStaleCopy(contactId: string): void {
+    if (!this.isRinging(contactId)) return;
     this.clearTimers();
     this.session.set(null);
-    this.rejectIncomingCall();
-    const generation = this.initGeneration;
-    this.hangupCallHttp(s.contactId).subscribe({
-      error: (error: HttpErrorResponse) => {
-        // 404: the caller is already gone, which is what rejecting was after.
-        if (error.status !== 404 && generation === this.initGeneration) {
-          this.reportFailure('reject', error);
-        }
-      },
-    });
+    // Not reject(): that would end the leg of the tab that answered.
+    this.ignoreIncomingCall();
+    this.answeredElsewhereSubject.next(contactId);
   }
 
   toggleMute(): void {
@@ -1237,6 +1334,15 @@ export class SoftphoneService implements OnDestroy {
     );
   }
 
+  /** Reject a ringing call; refused with 409 ALREADY_ANSWERED once someone has answered it. */
+  rejectCallHttp(callId: string): Observable<void> {
+    return this.http.post<void>(
+      `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/reject`,
+      null,
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
+  }
+
   /** Place a call on hold or take it off hold. */
   holdCallHttp(callId: string, hold: boolean): Observable<void> {
     return this.http.post<void>(
@@ -1352,6 +1458,7 @@ export class SoftphoneService implements OnDestroy {
     this.secondLegCallId = null;
     this.unconfirmedBridge.set(null);
     this.handedOverContactId = null;
+    this.answerUnconfirmed = null;
     this.unknownBridge = null;
     this.droppedLegs.clear();
     this.pending.set({});
@@ -1446,6 +1553,7 @@ export class SoftphoneService implements OnDestroy {
 
   private clearTimers(): void {
     this.stopDurationTimer();
+    this.clearAnswerHold();
     if (this.cleanupTimeout !== null) {
       clearTimeout(this.cleanupTimeout);
       this.cleanupTimeout = null;

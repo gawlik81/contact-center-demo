@@ -8,11 +8,13 @@ import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactAccessPolicy;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.exception.BusinessValidationException;
+import com.contactcenter.domain.exception.InvalidOperationException;
 import com.contactcenter.domain.idempotency.IdempotencyScope;
 import com.contactcenter.domain.idempotency.IdempotencyService;
 import com.contactcenter.domain.idempotency.RequestFingerprint;
 import com.contactcenter.domain.telephony.outbound.OutboundCallService;
 import com.contactcenter.domain.tenant.TenantTwilioConfigService;
+import com.contactcenter.domain.telephony.AgentAnswerClaims;
 import com.contactcenter.domain.telephony.CallAccessGuard;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
@@ -24,6 +26,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
@@ -72,6 +75,7 @@ public class AgentCallController {
     private final CallAccessGuard callAccessGuard;
     private final OutboundCallService outboundCallService;
     private final IdempotencyService idempotencyService;
+    private final AgentAnswerClaims answerClaims;
 
     static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
     static final String IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed";
@@ -218,7 +222,8 @@ public class AgentCallController {
                     @ApiResponse(responseCode = "404", description = "Call session or contact not found"),
                     @ApiResponse(responseCode = "409", description = "Contact already assigned to a different agent, or "
                             + "(code NO_DIAL_TARGET) the agent is on the mobile channel without a live device, or "
-                            + "(code ANSWER_ON_MOBILE) the agent is on the mobile channel and answers in the app"),
+                            + "(code ANSWER_ON_MOBILE) the agent is on the mobile channel and answers in the app, or "
+                            + "(error CALL_BEING_REJECTED) the agent is rejecting this call elsewhere"),
                     @ApiResponse(responseCode = "403", description = "JWT missing or insufficient role")
             }
     )
@@ -236,6 +241,56 @@ public class AgentCallController {
         log.info("[AgentCallController] ANSWER: callId={}, resolvedCallSid={}, agentId={}, tenant={}",
                 callId, resolvedCallSid, agentId, tenantId);
 
+        // FE-226: claimed BEFORE the call is connected, so that a concurrent /reject cannot hang it up
+        AgentAnswerClaims.Claim claim = answerClaims.claimAnswer(tenantId, agentId, claimRef(call))
+                .orElseThrow(() -> new InvalidOperationException("CALL_BEING_REJECTED",
+                        "Połączenie jest właśnie odrzucane: " + callId));
+        boolean accepted = false;
+        boolean refused = false;
+        boolean answered = false;
+        try {
+            accepted = connectAgent(callId, resolvedCallSid, agentId) && call.contactId() != null;
+            ResponseEntity<ContactResponse> response = takeContact(callId, call, tenantId, agentId);
+            answered = response.getStatusCode().is2xxSuccessful();
+            return response;
+        } catch (InvalidOperationException | EntityNotFoundException e) {
+            refused = true; // 4xx: the client drops the call
+            throw e;
+        } finally {
+            if (answered) {
+                claim.confirm();
+                answerClaims.notifyAnswered(tenantId, agentId, callId,
+                        call.consultationLeg() ? null : call.contactId());
+            } else if (accepted && (dialledByAnswer(call) || !refused)) {
+                // the agent's leg is up, or (server error) the client stays on the call: still not rejectable
+                claim.confirm();
+            } else {
+                claim.release();
+            }
+        }
+    }
+
+    /**
+     * Whether {@code answerCall} itself connects the agent, judged on the session as it was before. Not so when the
+     * adapter ignores an already active session, or for outbound (the agent is dialled when the customer picks up).
+     */
+    private static boolean dialledByAnswer(CallAccessGuard.AuthorizedCall call) {
+        CallSession session = call.session();
+        if (session == null) {
+            return false;
+        }
+        if (call.consultationLeg()) {
+            return true; // the agent's own leg, joined through its TwiML
+        }
+        if (session.getStatus() == CallSession.CallStatus.ACTIVE) {
+            return false;
+        }
+        return !"OUTBOUND".equals(session.getDirection())
+                || session.getStatus() == CallSession.CallStatus.TRANSFERRED;
+    }
+
+    /** @return {@code true} when the adapter accepted the answer */
+    private boolean connectAgent(String callId, String resolvedCallSid, UUID agentId) {
         // Step 1 – notify the telephony adapter (updates session state, publishes CALL_ANSWERED event)
         try {
             telephonyAdapter.answerCall(resolvedCallSid, agentId);
@@ -252,8 +307,13 @@ public class AgentCallController {
             log.warn("[AgentCallController] Adapter answerCall failed for callId={}: {}", callId, e.getMessage());
             // Do not abort – the call may already be ACTIVE (idempotent scenario).
             // We still want to update agent_id in the DB if the session exists.
+            return false;
         }
+        return true;
+    }
 
+    private ResponseEntity<ContactResponse> takeContact(String callId, CallAccessGuard.AuthorizedCall call,
+                                                        UUID tenantId, UUID agentId) {
         // Step 2 – the contact the call is handled under (resolved and authorized by the guard)
         UUID contactId = call.contactId();
         if (contactId == null) {
@@ -318,9 +378,80 @@ public class AgentCallController {
         UUID tenantId = TenantContext.getTenantId();
         CallAccessGuard.AuthorizedCall call =
                 callAccessGuard.authorize(callId, tenantId, agentId, currentUserIsAgent());
-        String resolvedCallSid = call.resolvedCallSid();
-        log.info("[AgentCallController] HANGUP: callId={}, resolvedCallSid={}, agentId={}", callId, resolvedCallSid, agentId);
+        log.info("[AgentCallController] HANGUP: callId={}, resolvedCallSid={}, agentId={}",
+                callId, call.resolvedCallSid(), agentId);
 
+        terminate(callId, call, tenantId, agentId);
+        return ResponseEntity.noContent().build();
+    }
+
+    // =========================================================================
+    // Reject a ringing call (FE-226)
+    // =========================================================================
+
+    /**
+     * Rejects a ringing call: the same as hangup, but refused once this agent has answered it (in any tab or
+     * device), so a stale ringing copy cannot disconnect the customer.
+     */
+    @PostMapping("/{callId}/reject")
+    @PreAuthorize("hasAnyRole('AGENT', 'SUPERVISOR', 'ADMIN')")
+    @Operation(
+            summary = "Reject a ringing call",
+            description = "Terminates a call the agent has not answered.",
+            responses = {
+                    @ApiResponse(responseCode = "204", description = "Call rejected"),
+                    @ApiResponse(responseCode = "403", description = "Agent is not a party of the call"),
+                    @ApiResponse(responseCode = "404", description = "Call session not found"),
+                    @ApiResponse(responseCode = "409", description = "error=ALREADY_ANSWERED: this agent answered the "
+                            + "call; error=ANSWER_IN_PROGRESS: an answer is still running (retry later). Nothing was "
+                            + "done in either case. Also: the consultation leg is being bridged right now"),
+                    @ApiResponse(responseCode = "502", description = "Twilio did not answer (code TELEPHONY_UNAVAILABLE): the call may still be live")
+            }
+    )
+    public ResponseEntity<Void> rejectCall(@PathVariable String callId) {
+        UUID agentId = TenantContext.getUserId();
+        UUID tenantId = TenantContext.getTenantId();
+        // before the ownership check: after a transfer the agent no longer owns the call, but still answered it
+        requireNotAnswered(tenantId, agentId, callId, callId);
+        CallAccessGuard.AuthorizedCall call =
+                callAccessGuard.authorize(callId, tenantId, agentId, currentUserIsAgent());
+        // a consultation is claimed under its leg id, which is also the id of the session after the bridge
+        requireNotAnswered(tenantId, agentId, callId, call.resolvedCallSid());
+
+        AgentAnswerClaims.Claim claim = answerClaims.claimReject(tenantId, agentId, claimRef(call))
+                .orElseThrow(() -> answerClaims.isAnswered(tenantId, agentId, claimRef(call))
+                        ? alreadyAnswered(callId)
+                        : new InvalidOperationException("ANSWER_IN_PROGRESS",
+                                "Połączenie jest właśnie odbierane: " + callId));
+        try {
+            log.info("[AgentCallController] REJECT: callId={}, resolvedCallSid={}, agentId={}",
+                    callId, call.resolvedCallSid(), agentId);
+            terminate(callId, call, tenantId, agentId);
+        } finally {
+            claim.release();
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    private void requireNotAnswered(UUID tenantId, UUID agentId, String callId, String ref) {
+        if (answerClaims.isAnswered(tenantId, agentId, ref)) {
+            throw alreadyAnswered(callId);
+        }
+    }
+
+    private static InvalidOperationException alreadyAnswered(String callId) {
+        return new InvalidOperationException("ALREADY_ANSWERED", "Połączenie zostało już odebrane: " + callId);
+    }
+
+    /** What an answer / reject claim is about: see {@link AgentAnswerClaims}. */
+    private static String claimRef(CallAccessGuard.AuthorizedCall call) {
+        return call.consultationLeg() || call.contactId() == null
+                ? call.resolvedCallSid()
+                : call.contactId().toString();
+    }
+
+    private void terminate(String callId, CallAccessGuard.AuthorizedCall call, UUID tenantId, UUID agentId) {
+        String resolvedCallSid = call.resolvedCallSid();
         if (call.consultationLeg()) {
             // BE-466: never cut a leg that is being bridged; a bridge finished meanwhile makes the initiator a 403
             contactService.runUnlessBridging(tenantId, resolvedCallSid, () -> {
@@ -335,7 +466,6 @@ public class AgentCallController {
             telephonyAdapter.requireCustomerNotHandedOver(resolvedCallSid);
             hangup(callId, resolvedCallSid);
         }
-        return ResponseEntity.noContent().build();
     }
 
     private void hangup(String callId, String resolvedCallSid) {
@@ -582,7 +712,8 @@ public class AgentCallController {
     @Operation(
             summary = "Get call session state",
             description = "Returns current session state for a given callId. " +
-                    "Useful for debugging or status reconciliation.",
+                    "Useful for debugging or status reconciliation. answeredByAgent: the requesting agent has " +
+                    "answered this call, in any tab or device.",
             responses = {
                     @ApiResponse(responseCode = "200", description = "Session found"),
                     @ApiResponse(responseCode = "404", description = "No session for this callId")
@@ -591,12 +722,17 @@ public class AgentCallController {
     public ResponseEntity<Map<String, Object>> getSession(
             @PathVariable String callId
     ) {
-        CallSession session = callAccessGuard.authorize(
-                callId, TenantContext.getTenantId(), TenantContext.getUserId(), currentUserIsAgent()).session();
-        if (session == null) {
+        UUID tenantId = TenantContext.getTenantId();
+        UUID agentId = TenantContext.getUserId();
+        CallAccessGuard.AuthorizedCall call =
+                callAccessGuard.authorize(callId, tenantId, agentId, currentUserIsAgent());
+        if (call.session() == null) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.ok(sessionToMap(session));
+        Map<String, Object> body = sessionToMap(call.session());
+        body.put("answeredByAgent",
+                answerClaims.isAnsweredForRead(tenantId, agentId, claimRef(call), call.resolvedCallSid()));
+        return ResponseEntity.ok(body);
     }
 
     // =========================================================================

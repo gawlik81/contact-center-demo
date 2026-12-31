@@ -76,6 +76,7 @@ class RevokedTokenReturns401MvcTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private io.micrometer.core.instrument.MeterRegistry meters;
 
+    @MockitoBean private com.contactcenter.domain.telephony.AgentAnswerClaims answerClaims;
     @MockitoBean private JwtParser jwtParser;
     @MockitoBean private TokenBlacklistService tokenBlacklistService;
     @MockitoBean private TokenRevocationService tokenRevocationService;

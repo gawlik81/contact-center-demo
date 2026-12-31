@@ -179,7 +179,11 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
         { provide: NotificationService, useValue: notifications },
         {
           provide: IncomingCallAlertService,
-          useValue: { dismissAlert: vi.fn(), markCallInProgress: vi.fn() },
+          useValue: {
+            dismissAlert: vi.fn(),
+            markCallInProgress: vi.fn(),
+            pendingAlert: signal(null),
+          },
         },
         { provide: QueueStateService, useValue: { queueItems: signal([]) } },
         { provide: PluginAdminService, useValue: { listAgentInstallations: () => of([]) } },
@@ -383,8 +387,9 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
       expect(dialog()).toBeNull();
     });
 
-    it('rejects a ringing call after confirmation and removes its tab', async () => {
+    it('rejects a ringing call after confirmation, removes its tab and focuses the neighbour', async () => {
       const reject = vi.spyOn(softphone, 'rejectCall');
+      open('e', 'EMAIL');
       open('p', 'PHONE');
       softphone.session.set(session('c-p', 'RINGING'));
       await settle();
@@ -395,7 +400,8 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
       dialogButton(1).click();
       await settle();
       expect(reject).toHaveBeenCalledTimes(1);
-      expect(store.tabs()).toHaveLength(0);
+      expect(store.tabs().map((t) => t.id)).toEqual(['e']);
+      expect(document.activeElement).toBe(tabEl('tab-e'));
     });
 
     it('removes a stale PHONE tab (no live call) without a dialog', async () => {

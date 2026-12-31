@@ -353,6 +353,20 @@ class WebSocketEventGoldenJsonTest {
     }
 
     @Test
+    @DisplayName("CALL_ANSWERED_BY_AGENT: call id and contact id")
+    void callAnsweredByAgent() {
+        GoldenJson.assertMatches("websocket/call-answered-by-agent.json",
+                wire(WebSocketEvent.callAnsweredByAgent(TENANT, CONTACT.toString(), CONTACT)));
+    }
+
+    @Test
+    @DisplayName("CALL_ANSWERED_BY_AGENT of a consultation leg: contactId is an explicit null")
+    void callAnsweredByAgentConsultation() {
+        GoldenJson.assertMatches("websocket/call-answered-by-agent-consult.json",
+                wire(WebSocketEvent.callAnsweredByAgent(TENANT, "CA-fake-leg2", null)));
+    }
+
+    @Test
     @DisplayName("CALL_TRANSFER_CONSULT: original contact, originating agent, customer name from CLI")
     void callTransferConsult() {
         CallEvent call = incomingCall().eventType(CallEvent.EventType.CALL_TRANSFER_CONSULT)

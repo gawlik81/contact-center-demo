@@ -35,6 +35,7 @@
       <button
         type="button"
         class="banner__cta"
+        [attr.aria-disabled]="softphone.isPending('reject')"
         [attr.aria-keyshortcuts]="shortcuts.answer.aria"
         [title]="('agent.softphone.answer' | transloco) + ' (' + shortcuts.answer.label + ')'"
         (click)="answer()"
@@ -44,6 +45,8 @@
       <button
         type="button"
         class="banner__reject"
+        [attr.aria-disabled]="softphone.isPending('reject')"
+        [attr.aria-busy]="softphone.isPending('reject')"
         [attr.aria-keyshortcuts]="shortcuts.hangup.aria"
         [title]="('agent.softphone.reject' | transloco) + ' (' + shortcuts.hangup.label + ')'"
         (click)="reject()"

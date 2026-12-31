@@ -19,7 +19,7 @@ import {
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { catchError, of } from 'rxjs';
+import { catchError, of, merge } from 'rxjs';
 import { WebSocketService } from '../../../../core/services/websocket.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { AgentStatusService } from '../../services/agent-status.service';
@@ -231,6 +231,8 @@ export class AgentDesktopComponent implements OnInit {
   /** Element that had focus when the confirmation opened (or the trigger when it had none). */
   private closeFocusTarget: HTMLElement | null = null;
   private destroyed = false;
+  /** Where focus goes once the server confirms the reject asked for in the close dialog. */
+  private rejectFocus: { contactId: string; neighbour: ContactTab | null } | null = null;
   /** Tabs already on the desktop at creation are not "new" (the store outlives the component). */
   private knownTabIds = new Set(this.tabStore.tabs().map((t) => t.id));
 
@@ -245,6 +247,20 @@ export class AgentDesktopComponent implements OnInit {
       const neighbour = this.tabs().find((t) => t.id === e.neighbourTabId) ?? null;
       this.focusAfterRemoval(neighbour);
     });
+    // A ringing card closes later than the click; CallLifecycleService removes it first.
+    merge(this.softphoneService.callRejected$, this.softphoneService.answeredElsewhere$)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((contactId) => {
+        if (this.rejectFocus?.contactId !== contactId) return;
+        this.focusAfterRemoval(this.rejectFocus.neighbour);
+        this.rejectFocus = null;
+      });
+    // The card stays, so a later removal of it must not move focus on behalf of this click.
+    this.softphoneService.actionFailed$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ action }) => {
+        if (action === 'reject' || action === 'rejectWhileAnswering') this.rejectFocus = null;
+      });
   }
 
   /**
@@ -786,9 +802,8 @@ export class AgentDesktopComponent implements OnInit {
       // CallLifecycleService reacts to ENDED: the tab goes to WRAPPING and shows the disposition.
       this.softphoneService.hangupCall();
     } else if (pending.kind === 'REJECT') {
-      const neighbour = this.neighbourOf(tab);
+      this.rejectFocus = { contactId: tab.contactId, neighbour: this.neighbourOf(tab) };
       this.calls.rejectRingingCall();
-      this.focusAfterRemoval(neighbour);
     } else {
       this.returnToQueue(tab);
     }

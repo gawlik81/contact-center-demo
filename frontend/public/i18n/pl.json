@@ -453,7 +453,8 @@
         "stillUnavailable": "Nadal niedostępne",
         "answer": {
           "noDialTarget": "Nie masz aktywnego urządzenia mobilnego. Zaloguj się w aplikacji mobilnej albo przełącz kanał na przeglądarkę.",
-          "answerOnMobile": "Twój kanał głosowy to telefon. Odbierz połączenie w aplikacji mobilnej."
+          "answerOnMobile": "Twój kanał głosowy to telefon. Odbierz połączenie w aplikacji mobilnej.",
+          "beingRejected": "Połączenie jest właśnie odrzucane w innej karcie lub na innym urządzeniu."
         },
         "transfer": {
           "targetNoDevice": "Nie przekazano. Ten agent nie ma aktywnego urządzenia mobilnego. Wybierz innego agenta lub kolejkę.",
@@ -469,7 +470,8 @@
         "tokenRefresh": "Nie udało się odświeżyć dostępu do telefonii. Nowe połączenia mogą przestać przychodzić. Spróbuj ponownie, a gdy błąd się powtarza, odśwież stronę po zakończeniu rozmowy.",
         "action": {
           "hangup": "Nie rozłączono. Klient może nadal być na linii. Spróbuj rozłączyć ponownie.",
-          "reject": "Nie udało się odrzucić połączenia. Klient może nadal czekać na linii. Jeśli połączenie wróci, odrzuć je ponownie.",
+          "reject": "Nie udało się odrzucić połączenia. Klient może nadal czekać na linii. Spróbuj ponownie.",
+          "rejectWhileAnswering": "Połączenie jest właśnie odbierane w innej karcie lub na innym urządzeniu. Jeśli nadal dzwoni, spróbuj odrzucić je ponownie.",
           "hold": "Nie wstrzymano rozmowy. Klient nadal Cię słyszy.",
           "holdUnconfirmed": "Brak potwierdzenia wstrzymania. Zakładaj, że klient Cię słyszy.",
           "resume": "Nie wznowiono rozmowy. Klient nadal czeka na wstrzymaniu. Spróbuj ponownie.",
@@ -572,6 +574,7 @@
       "limitMaxTotal": "Osiągnąłeś maksymalny limit 4 aktywnych kontaktów.",
       "limitGeneral": "Osiągnąłeś limit aktywnych kontaktów.",
       "endedBeforeAnswer": "Połączenie zakończyło się, zanim udało się je odebrać.",
+      "answeredElsewhere": "Połączenie odebrano już w innej karcie lub na innym urządzeniu.",
       "systemNotificationTitle": "Przychodzące połączenie",
       "labelAsync": "Nowy kontakt",
       "goToContact": "Przejdź do kontaktu",

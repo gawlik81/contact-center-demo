@@ -60,7 +60,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29; nowy FE-225 ⬜ 2026-12-30) | 2 | 0 | 5 | 0 | 7 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30; nowy FE-226 ⬜ 2026-12-31) | 2 | 0 | 9 | 0 | 11 | 🔧 W toku |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30; nowy FE-226 2026-12-31, ✅ 2026-12-31) | 3 | 0 | 8 | 0 | 11 | 🔧 W toku |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29; FE-222 ✅ 2026-12-30) | 2 | 0 | 2 | 0 | 4 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
@@ -184,7 +184,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-221 – Softphone: pozostałe połknięte błędy akcji rozmowy (zakończenie i anulowanie transferu, rozłączenie, odrzucenie, token, wstrzymanie, wyciszenie) (Should Have, M; zależy od FE-210 ✅) — ✅ (Zrobione 2026-12-30)
 - FE-223 – Odbieranie połączenia: błąd sieci lub 5xx traktowany jak odebranie (Should Have, S) — ⬜ (założony 2026-12-30)
 - FE-224 – Żądania transferu bez limitu czasu (Could Have, S) — ⬜ (założony 2026-12-30)
-- FE-226 – Druga karta przeglądarki: „Odrzuć” na nieaktualnej dzwoniącej kopii może rozłączyć klienta (Must Have, S) — ⬜ (założony 2026-12-31)
+- FE-226 – Druga karta przeglądarki: „Odrzuć” na nieaktualnej dzwoniącej kopii może rozłączyć klienta (Must Have, S) — ✅ 2026-12-31
 
 **Bez epiku – Logowanie web i reset hasła**
 
@@ -9977,24 +9977,34 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-31 z review BE-466, zatwierdzony przez właściciela 2026-12-31)
-**Blokuje:** brak; powiązane: FE-221 ✅, BE-466 ✅
+**Status:** ✅ Zrobione (2026-12-31, gałąź `fix/fe226-second-tab-reject`; założony 2026-12-31 z review BE-466, zatwierdzony przez właściciela 2026-12-31)
+**Blokuje:** MOB-030; powiązane: FE-221 ✅, BE-466 ✅
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
 
 **Opis:** Druga karta przeglądarki może trzymać dzwoniącą kopię rozmowy już odebranej w pierwszej karcie. „Odrzuć” albo zamknięcie tej kopii wysyła `/hangup` i może rozłączyć klienta. Znalezione przez odczyt `rejectCall()` w `softphone.service.ts`; **nie odtworzone**.
 
 **Kryteria akceptacji:**
-- [ ] Problem odtworzony (dwie karty tego samego agenta: odebranie w pierwszej, „Odrzuć” i osobno zamknięcie karty kontaktu w drugiej) albo wykazane, że nie występuje — z notatką, dlaczego
-- [ ] Karta przeglądarki porzuca dzwoniącą kopię, gdy rozmowę odebrano gdzie indziej
-- [ ] „Odrzuć” i zamknięcie nieaktualnej kopii nie wysyłają `/hangup` dla rozmowy odebranej w innej karcie
-- [ ] Odrzucenie nieodebranej rozmowy działa jak dotąd
+- [x] Problem odtworzony (dwie karty tego samego agenta: odebranie w pierwszej, „Odrzuć” i osobno zamknięcie karty kontaktu w drugiej) albo wykazane, że nie występuje — z notatką, dlaczego *(odtworzony testem jednostkowym; ręczna próba w dwóch kartach pozostaje otwarta)*
+- [x] Karta przeglądarki porzuca dzwoniącą kopię, gdy rozmowę odebrano gdzie indziej
+- [x] „Odrzuć” i zamknięcie nieaktualnej kopii nie wysyłają `/hangup` dla rozmowy odebranej w innej karcie
+- [x] Odrzucenie nieodebranej rozmowy działa jak dotąd
+
+**Wynik (2026-12-31, gałąź `fix/fe226-second-tab-reject`):**
+- **Odtworzenie:** testem jednostkowym, nie ręcznie w dwóch kartach (ta próba pozostaje otwarta).
+- **Zakres:** decyzją właściciela 2026-12-31 zmiana backendowa należy do tego ticketu. Bez migracji.
+- **Backend:** `POST /api/telephony/calls/{callId}/reject` (409 `ALREADY_ANSWERED` / `ANSWER_IN_PROGRESS`), atomowe wykluczenie odebrania i odrzucenia w Redis (`AgentAnswerClaims`), 409 `CALL_BEING_REJECTED` na `/answer`, zdarzenie WS `CALL_ANSWERED_BY_AGENT` do agenta, pole `answeredByAgent` w aktywnych kontaktach i w sesji rozmowy.
+- **Frontend:** „Odrzuć” i zamknięcie dzwoniącej kopii używają `/reject`; karta zostaje do potwierdzenia serwera; noga Twilio jest przyjmowana po `/answer` (awaryjnie po 10 s); brak `reject()` w Twilio bez zgody serwera; nieaktualne kopie porzucane po zdarzeniu WS i przy odtwarzaniu po ponownym połączeniu.
+- **Mobile:** tylko typy (zdarzenie i pole).
+- **Testy:** backend pełny `mvn verify`: 7403 testy, 0 failures, 0 errors, 2 skipped; frontend `npm test`: 155 plików, 2463 testy, lint, format i build OK; mobile: 43 zestawy, 756 testów.
+- **Code review:** 2/5 (wnioskowanie „odebrane” ze statusu kontaktu psuło połączenia wychodzące) → 3,5/5 → 4,5/5.
+- **Znane ograniczenia:** aplikacja mobilna nie wysyła sygnału przy „Odbierz” (→ MOB-030); stare, zbuforowane klienty web mają błąd do przeładowania; backend trzeba wdrożyć przed frontendem (nowy frontend czyta 404 z brakującego `/reject` jako „rozmowy już nie ma”; `DEPLOYMENT.md` §14); zgubione zdarzenie WS bez ponownego połączenia zostawia dzwoniącą kartę („Odrzuć” pozostaje bezpieczne); osierocona noga agenta bez sesji dzwoni teraz aż do limitu czasu Twilio; kolejność uruchamiania dźwięku niesprawdzona z prawdziwym Twilio; po porzuceniu kopii odtwarzanie używa nieaktualnego stanu „live” (NIT).
 
 **Testy:** Vitest (`SoftphoneService`, `CallLifecycleService`); ręcznie dwie karty na local-demo; `npm run lint`, `npm run format:check`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` brak; `Blokuje` brak.
+**Zależności po realizacji:** `Zależy od` brak; `Blokuje` MOB-030; powiązane FE-221 ✅, BE-466 ✅.
 
 ---
 

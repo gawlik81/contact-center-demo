@@ -56,7 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@code com.contactcenter.app}, więc automatyczne wyszukiwanie {@code @SpringBootConfiguration}
  * w hierarchii pakietów testu ({@code com.contactcenter.api}) i tak by go nie znalazło; ponadto
  * ma {@code @EnableJpaRepositories}/{@code @EntityScan} wymagające realnego
- * {@code EntityManagerFactory} (wzorzec analogiczny do {@code PluginUiSdkStaticAssetIT}).
+ * {@code EntityManagerFactory} (wzorzec analogiczny do {@code PluginUiSdkStaticAssetTest}).
  */
 @WebMvcTest(controllers = CustomerImportController.class)
 @AutoConfigureMockMvc(addFilters = false)

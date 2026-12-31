@@ -52,7 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, PasswordEncoderConfig.class, JwtAuthFilter.class, TenantFilter.class,
         UserDetailsServiceImpl.class, UnauthorizedEntryPoint.class})
 @DisplayName("GET /plugin-ui-sdk.js – plik statyczny PluginUiSdk, publiczny bez JWT (EPIC-28)")
-class PluginUiSdkStaticAssetIT {
+class PluginUiSdkStaticAssetTest {
 
     /** Minimalna klasa rozruchowa – bez {@code @EnableJpaRepositories}/{@code @EntityScan}. */
     @SpringBootConfiguration

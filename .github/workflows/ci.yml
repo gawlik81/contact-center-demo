@@ -16,12 +16,19 @@ permissions:
   contents: read
 
 jobs:
-  backend:
-    name: Backend (Maven)
+  # Backend tests in parallel shards, each on its own runner (own JVM and containers).
+  # backend/ci/test-shard.py assigns every test class on disk to exactly one shard.
+  backend-tests:
+    name: Backend tests (${{ matrix.shard }}/3)
     needs: changes
     # Skipped only on an explicit "false": when the detection job fails, the tests still run.
     if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,9 +42,34 @@ jobs:
           cache: maven
           cache-dependency-path: backend/**/pom.xml
 
+      - name: Select test classes
+        working-directory: backend
+        run: python3 ci/test-shard.py select ${{ matrix.shard }} 3 > "$RUNNER_TEMP/test-classes.txt"
+
       - name: Verify (build + test)
         working-directory: backend
-        run: mvn -B -pl app -am verify
+        run: mvn -B -pl app -am verify -Dsurefire.includesFile="$RUNNER_TEMP/test-classes.txt"
+
+      - name: Check that every selected class ran
+        working-directory: backend
+        run: python3 ci/test-shard.py check ${{ matrix.shard }} 3
+
+  # The one backend check to require in branch protection: passes when all shards succeeded or the
+  # backend was skipped on purpose (docs-only PR).
+  backend:
+    name: Backend (Maven)
+    if: always()
+    needs: [changes, backend-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the shard results
+        env:
+          BACKEND: ${{ needs.changes.outputs.backend }}
+          TESTS: ${{ needs.backend-tests.result }}
+        run: |
+          echo "backend=${BACKEND:-?} tests=$TESTS"
+          if [ "$BACKEND" = false ]; then expected=skipped; else expected=success; fi
+          [ "$TESTS" = "$expected" ] || { echo "::error::Backend tests: $TESTS, expected $expected"; exit 1; }
 
   frontend:
     name: Frontend (Angular)

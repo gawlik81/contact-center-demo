@@ -786,6 +786,10 @@
     font-weight: 700;
     color: oklch(45% 0.18 310);
     margin: 0;
+    // Long agent / queue names must wrap instead of pushing the buttons out of the panel.
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: center;
   }
 
   &__transferring-spinner {

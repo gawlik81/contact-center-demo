@@ -1,5 +1,10 @@
 package com.contactcenter.domain.contact;
 
+import java.util.function.Supplier;
+import java.util.concurrent.atomic.AtomicReference;
+import java.nio.charset.StandardCharsets;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.contact.dto.ActiveContactResponse;
 import com.contactcenter.api.contact.dto.ContactPhase;
@@ -104,6 +109,10 @@ import java.util.stream.Collectors;
 class ContactServiceImpl implements ContactService {
 
     private static final int MAX_PAGE_SIZE = 100;
+    /** BE-466: in-request attempts to record a handover that has already happened in the telephony. */
+    private static final int BRIDGE_RECORD_ATTEMPTS = 3;
+    private static final long BRIDGE_RETRY_BACKOFF_MS = 200;
+
     /** Between the transcripts of the bot sessions of one call in the text handed to the AI summary (BE-339). */
     static final String BOT_TRANSCRIPT_SEPARATOR = "\n---\n";
     private static final int RECORDING_URL_TTL_MINUTES = 15;
@@ -128,6 +137,10 @@ class ContactServiceImpl implements ContactService {
     private final ReleaseExclusionStore releaseExclusionStore;
     /** BE-374: counter of writes skipped for anonymised contacts. */
     private final ObjectProvider<MeterRegistry> meterRegistry;
+    /** BE-466: lock and "recorded" note of the attended transfer bridge. */
+    private final ConsultBridgeLock consultBridgeLock;
+    /** BE-466: the bridge splits its DB work into separate transactions. */
+    private final PlatformTransactionManager transactionManager;
 
     /**
      * Wymagany do rozwiązywania nazw agentów (resolveAgentName, transfer metadata).
@@ -1598,10 +1611,64 @@ class ContactServiceImpl implements ContactService {
     // Bridge calls – finalizacja attended transfer (BE-078)
     // =========================================================================
 
-    @Transactional
+    /**
+     * BE-466: not {@code @Transactional} as a whole - authorization reads, the telephony bridge and the record of its
+     * outcome are separate steps, so no DB failure after the customer was moved turns a handover into an error.
+     * Repeating a successful request is a no-op (the second leg already carries {@link #transferContactId}).
+     */
     @Override
     public void bridgeCalls(String callId, String secondCallId, UUID tenantId, UUID userId) {
+        runUnlessBridging(tenantId, secondCallId, () -> bridgeLocked(callId, secondCallId, tenantId, userId));
+    }
 
+    @Override
+    public void runUnlessBridging(UUID tenantId, String consultationCallId, Runnable action) {
+        try (ConsultBridgeLock.Lease lease = consultBridgeLock.tryAcquire(tenantId, consultationCallId)
+                .orElseThrow(() -> new InvalidOperationException(
+                        "Przekazanie tej rozmowy jest już w toku: " + consultationCallId))) {
+            action.run();
+        }
+    }
+
+    /** Result of the checks; {@code done} = the legs were already bridged by an earlier request. */
+    private record BridgeRequest(Contact contact, CallSession secondSession, String originalLegCallId,
+                                 UUID newContactId, boolean done) {
+    }
+
+    /** Stable per (original contact, consultation leg): a retried bridge reaches the same conference and contact. */
+    static UUID transferContactId(UUID contactId, String secondCallId) {
+        return UUID.nameUUIDFromBytes(
+                ("consult-transfer:" + contactId + ":" + secondCallId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void bridgeLocked(String callId, String secondCallId, UUID tenantId, UUID userId) {
+        BridgeRequest request = inTransaction(() -> authorizeBridge(callId, secondCallId, tenantId, userId));
+        UUID contactId = request.contact().getContactId();
+
+        if (!request.done()) {
+            log.info("[ContactService] Inicjowanie bridge: callId={}, secondCallId={}, " +
+                     "contactId={}, agentId={}, tenant={}",
+                    callId, secondCallId, contactId, userId, tenantId);
+            telephonyAdapter.bridgeCalls(callId, secondCallId, request.newContactId());
+        } else {
+            log.info("[ContactService] Bridge już wykonany (ponowienie): contactId={}, secondCallId={}",
+                    contactId, secondCallId);
+        }
+
+        // From here the customer is handed over: nothing may fail the request
+        recordBridgeOutcome(request, secondCallId, tenantId);
+        try {
+            eventPublisher.publishConsultTransferred(
+                    request.originalLegCallId(), tenantId, userId, contactId, secondCallId);
+        } catch (RuntimeException e) {
+            log.error("[ContactService] Nie wysłano CALL_CONSULT_TRANSFERRED: contactId={}, error={}",
+                    contactId, e.getMessage(), e);
+        }
+        log.info("[ContactService] Bridge wykonany: callId={}, secondCallId={}, contactId={}",
+                callId, secondCallId, contactId);
+    }
+
+    private BridgeRequest authorizeBridge(String callId, String secondCallId, UUID tenantId, UUID userId) {
         // 1. Znajdź kontakt – najpierw próbujemy callId jako contactId (UUID),
         //    dla Twilio CA... szukamy przez channel_metadata->>'sip_call_id'.
         UUID contactId = resolveContactIdFromCallId(callId, tenantId);
@@ -1624,7 +1691,6 @@ class ContactServiceImpl implements ContactService {
             throw new InvalidOperationException(
                     "Agent nie jest właścicielem kontaktu (bridge niedozwolony): " + contactId);
         }
-        requireSessionMatchesContact(callId, contact, tenantId);
 
         // 3b. Weryfikacja cross-tenant dla drugiej nogi – pobierz sesję do późniejszego użycia
         CallSession secondSession = telephonyAdapter.getSession(secondCallId)
@@ -1634,40 +1700,126 @@ class ContactServiceImpl implements ContactService {
             throw new CrossTenantAccessException(contactId, tenantId, secondSession.getTenantId());
         }
 
+        // Only a finished bridge of exactly this contact and leg puts this id on the second leg's session
+        UUID newContactId = transferContactId(contactId, secondCallId);
+        boolean done = newContactId.equals(secondSession.getContactId())
+                || consultBridgeLock.isRecorded(tenantId, newContactId);
+        if (!done) {
+            // a finished bridge is not held to this: a later transfer by Agent2 re-points the customer's session
+            requireSessionMatchesContact(callId, contact, tenantId);
+        }
+
         // BE-361: the second leg must be the consultation leg opened from THIS call - otherwise an agent could
         // pull any other call of the tenant (another agent's consultation or call) into their own bridge
-        if (!"CONSULTATION".equals(secondSession.getDirection())
-                || !contactId.equals(secondSession.getContactId())) {
+        if (!done && (!"CONSULTATION".equals(secondSession.getDirection())
+                || !contactId.equals(secondSession.getContactId()))) {
             throw new InvalidOperationException(
                     "Druga noga nie jest konsultacją tego połączenia (bridge niedozwolony): " + secondCallId);
         }
 
-        log.info("[ContactService] Inicjowanie bridge: callId={}, secondCallId={}, " +
-                 "contactId={}, agentId={}, tenant={}",
-                callId, secondCallId, contactId, userId, tenantId);
+        CallSession firstSession = telephonyAdapter.getSession(callId)
+                .or(() -> contactRepository.findCallSidByContactId(contactId, tenantId)
+                        .flatMap(telephonyAdapter::getSession))
+                .orElse(null);
+        String originalLegCallId = firstSession != null ? firstSession.getCallId() : callId;
 
-        // 4. Wygeneruj newContactId PRZED wywołaniem adaptera – adapter zapisze go w sesji Redis
-        UUID agent2Id = secondSession.getAgentId();
+        return new BridgeRequest(contact, secondSession, originalLegCallId, newContactId, done);
+    }
 
-        // Utwórz nowy kontakt dla Agent2 PRZED bridgeCalls, żeby adapter mógł użyć newContactId
-        // przy tworzeniu indeksu Redis (contact-session-index:{newContactId}).
-        UUID newContactId = null;
+    /**
+     * Records the handover in one transaction, once, and tells Agent2 about their contact. A final failure of the
+     * write is only logged, because the call is already with Agent2. The client has its 204 then and will not ask
+     * again on its own: the history stays incomplete unless the request is repeated by hand.
+     */
+    private void recordBridgeOutcome(BridgeRequest request, String secondCallId, UUID tenantId) {
+        if (!writeBridgeOutcomeWithRetry(request, secondCallId, tenantId)) {
+            return;
+        }
+        // Outside the retry of the write and independent of it; also re-sent when a finished bridge is repeated
+        UUID agent2Id = request.secondSession().getAgentId();
         if (agent2Id != null) {
-            Contact newContact = createTransferContact(contact, agent2Id, secondCallId, tenantId, UUID.randomUUID());
-            newContactId = newContact.getContactId();
+            withRetry("CALL_BRIDGE_COMPLETE", request.newContactId(),
+                    () -> notifyAgent2(request, secondCallId, tenantId, agent2Id));
+        }
+    }
+
+    private boolean writeBridgeOutcomeWithRetry(BridgeRequest request, String secondCallId, UUID tenantId) {
+        try {
+            if (consultBridgeLock.isRecorded(tenantId, request.newContactId())) {
+                return true;
+            }
+        } catch (RuntimeException e) {
+            log.warn("[ContactService] Bridge: brak odczytu znacznika zapisu: newContactId={}, error={}",
+                    request.newContactId(), e.getMessage());
+        }
+        AtomicReference<String> insertedStatus = new AtomicReference<>();
+        boolean written = withRetry("zapis przekazania", request.newContactId(), () -> insertedStatus.set(
+                inTransaction(() -> writeBridgeOutcome(request, secondCallId, tenantId))));
+        if (written) {
+            String inserted = insertedStatus.get();
+            if (inserted != null && !"ACTIVE".equals(inserted)) {
+                publishSuccessorEnd(request.newContactId(), tenantId, inserted);
+            }
+            try {
+                consultBridgeLock.markRecorded(tenantId, request.newContactId());
+            } catch (RuntimeException e) {
+                log.warn("[ContactService] Bridge: nie zapisano znacznika: newContactId={}, error={}",
+                        request.newContactId(), e.getMessage());
+            }
+            closeSuccessorIfCallEnded(request, secondCallId, tenantId);
+        }
+        return written;
+    }
+
+    private boolean withRetry(String step, UUID newContactId, Runnable action) {
+        for (int attempt = 1; attempt <= BRIDGE_RECORD_ATTEMPTS; attempt++) {
+            try {
+                action.run();
+                return true;
+            } catch (RuntimeException e) {
+                log.error("[ContactService] Bridge: {} - próba {}/{} nieudana: newContactId={}, error={}",
+                        step, attempt, BRIDGE_RECORD_ATTEMPTS, newContactId, e.getMessage(), e);
+                if (attempt < BRIDGE_RECORD_ATTEMPTS && !backoff(BRIDGE_RETRY_BACKOFF_MS * attempt)) {
+                    break;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean backoff(long millis) {
+        try {
+            Thread.sleep(millis);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** @return status the successor contact was inserted with, or null when this call inserted none */
+    private String writeBridgeOutcome(BridgeRequest request, String secondCallId, UUID tenantId) {
+        Contact contact = request.contact();
+        UUID contactId = contact.getContactId();
+        UUID agent2Id = request.secondSession().getAgentId();
+        UUID newContactId = request.newContactId();
+
+        String successorStatus = null;
+        if (agent2Id != null) {
+            if (contactRepository.findById(newContactId, tenantId).isPresent()) {
+                return null;
+            }
+            // Recorded late (manual retry) or after a quick hangup: nothing would ever close an ACTIVE successor
+            successorStatus = successorStatus(request, secondCallId);
+            createTransferContact(contact, agent2Id, secondCallId, tenantId, newContactId, successorStatus);
         }
 
-        // 5. Wywołaj adapter – redirect klienta + Agent2 do nowej konferencji, aktualizacja sesji Redis
-        //    Adapter sam aktualizuje sesję Redis drugiej nogi (contactId, conferenceName, customerCallSid)
-        UUID finalNewContactId = newContactId != null ? newContactId : UUID.randomUUID();
-        telephonyAdapter.bridgeCalls(callId, secondCallId, finalNewContactId);
-
-        // 6. Zamknij etapy CONSULTING, AGENT i ON_HOLD na oryginalnym kontakcie
+        // Zamknij etapy CONSULTING, AGENT i ON_HOLD na oryginalnym kontakcie
         contactEventService.closeConsulting(contactId, tenantId);
         contactEventService.closeAgent(contactId, tenantId);
         contactEventService.closeHold(contactId, tenantId);
 
-        // 7. Zapisz zdarzenie TRANSFER na oryginalnym kontakcie
+        // Zapisz zdarzenie TRANSFER na oryginalnym kontakcie
         Map<String, Object> transferMeta = new HashMap<>();
         transferMeta.put("target_type", "AGENT");
         if (agent2Id != null) {
@@ -1684,26 +1836,102 @@ class ContactServiceImpl implements ContactService {
                 transferMeta
         );
 
-        // 8. Otwórz etap AGENT na nowym kontakcie i powiadom Agent2
-        if (agent2Id != null) {
-            // Otwórz etap AGENT na nowym kontakcie (sesja Redis już zaktualizowana przez bridgeCalls)
-            contactEventService.openAgent(finalNewContactId, tenantId, agent2Id, null);
+        if ("ACTIVE".equals(successorStatus)) {
+            contactEventService.openAgent(newContactId, tenantId, agent2Id, null);
+        }
+        return successorStatus;
+    }
 
-            // Pobierz nazwę kolejki z oryginalnego kontaktu, żeby frontend Agent2 mógł ją wyświetlić
-            String queueName = contact.getQueueId() != null
+    /**
+     * The status Agent2's contact should have now, from the consultation leg's session (re-read) and the customer's
+     * one: TRANSFERRED when Agent2 has passed the call on, COMPLETED when the call is over (or a repeated request
+     * finds the leg's session gone), otherwise ACTIVE.
+     */
+    private String successorStatus(BridgeRequest request, String secondCallId) {
+        CallSession second = telephonyAdapter.getSession(secondCallId).orElse(null);
+        if (second == null) {
+            return request.done() ? "COMPLETED" : "ACTIVE";
+        }
+        if (second.getStatus() == CallSession.CallStatus.TRANSFERRED) {
+            return "TRANSFERRED";
+        }
+        if (second.getStatus() == CallSession.CallStatus.ENDED) {
+            return "COMPLETED";
+        }
+        String customerCallSid = second.getCustomerCallSid();
+        boolean customerGone = customerCallSid != null && telephonyAdapter.getSession(customerCallSid)
+                .map(customer -> customer.getStatus() == CallSession.CallStatus.ENDED)
+                .orElse(false);
+        return customerGone ? "COMPLETED" : "ACTIVE";
+    }
+
+    /** The call may end between the check and the commit; no callback could find the successor until then. */
+    private void closeSuccessorIfCallEnded(BridgeRequest request, String secondCallId, UUID tenantId) {
+        if (request.secondSession().getAgentId() == null) {
+            return;
+        }
+        try {
+            String status = successorStatus(request, secondCallId);
+            if ("ACTIVE".equals(status)) {
+                return;
+            }
+            UUID newContactId = request.newContactId();
+            boolean closed = inTransaction(() -> {
+                boolean updated = contactRepository.updateContactStatusIfNotTerminal(
+                        newContactId, tenantId, status, Instant.now());
+                if (updated) {
+                    contactEventService.closeAgent(newContactId, tenantId);
+                }
+                return updated;
+            });
+            if (closed) {
+                publishSuccessorEnd(newContactId, tenantId, status);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[ContactService] Bridge: nie sprawdzono końca rozmowy: newContactId={}, error={}",
+                    request.newContactId(), e.getMessage());
+        }
+    }
+
+    /** End-of-contact effects of a successor that the bridge itself closed; after commit, never fails the request. */
+    private void publishSuccessorEnd(UUID newContactId, UUID tenantId, String status) {
+        try {
+            publishPostContactEndIfTerminal(newContactId, tenantId, status, Instant.now());
+        } catch (RuntimeException e) {
+            log.warn("[ContactService] Bridge: nie ogłoszono końca kontaktu: contactId={}, error={}",
+                    newContactId, e.getMessage());
+        }
+    }
+
+    /**
+     * Agent2 updates their session.contactId and queueName from this. A duplicate carries the same values, and it
+     * is only sent while the successor contact is still ACTIVE, so it cannot reach Agent2's next call.
+     */
+    private void notifyAgent2(BridgeRequest request, String secondCallId, UUID tenantId, UUID agent2Id) {
+        Contact contact = request.contact();
+        String queueName = inTransaction(() -> {
+            boolean active = contactRepository.findById(request.newContactId(), tenantId)
+                    .map(successor -> "ACTIVE".equals(successor.getStatus()))
+                    .orElse(false);
+            if (!active) {
+                return null;
+            }
+            return contact.getQueueId() != null
                     ? queueService.findQueueEntity(contact.getQueueId(), tenantId)
                             .map(q -> q.getName())
                             .orElse("")
                     : "";
-
-            // Powiadom Agent2 przez WS aby zaktualizował swoje session.contactId i queueName
-            eventPublisher.publishBridgeComplete(
-                    secondCallId, finalNewContactId, tenantId, agent2Id,
-                    secondSession.getFrom(), secondSession.getTo(), queueName);
+        });
+        if (queueName == null) {
+            return;
         }
+        CallSession second = request.secondSession();
+        eventPublisher.publishBridgeComplete(secondCallId, request.newContactId(), tenantId, agent2Id,
+                second.getFrom(), second.getTo(), queueName);
+    }
 
-        log.info("[ContactService] Bridge wykonany: callId={}, secondCallId={}, contactId={}",
-                callId, secondCallId, contactId);
+    private <T> T inTransaction(Supplier<T> action) {
+        return new TransactionTemplate(transactionManager).execute(status -> action.get());
     }
 
     /**
@@ -1718,7 +1946,8 @@ class ContactServiceImpl implements ContactService {
      * @return nowo utworzony kontakt Agent2
      */
     private Contact createTransferContact(Contact original, UUID agentId,
-                                           String secondCallSid, UUID tenantId, UUID newContactId) {
+                                           String secondCallSid, UUID tenantId, UUID newContactId,
+                                           String status) {
         Instant now = Instant.now();
         Map<String, Object> metadata = new HashMap<>();
         metadata.put("sip_call_id", secondCallSid);
@@ -1729,7 +1958,8 @@ class ContactServiceImpl implements ContactService {
                 .channel(original.getChannel())
                 .direction(original.getDirection())
                 .remoteAddress(original.getRemoteAddress())
-                .status("ACTIVE")
+                .status(status)
+                .endedAt("ACTIVE".equals(status) ? null : now)
                 .agentId(agentId)
                 .customerId(original.getCustomerId())
                 .queueId(original.getQueueId())
@@ -1983,9 +2213,21 @@ class ContactServiceImpl implements ContactService {
 
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void updateContactStatusRequiresNew(UUID contactId, UUID tenantId, String newStatus, Instant endedAt) {
-        contactRepository.updateContactStatusRequiresNew(contactId, tenantId, newStatus, endedAt);
-        publishPostContactEndIfTerminal(contactId, tenantId, newStatus, endedAt);
+    public void markContactTransferPending(UUID contactId, UUID tenantId, Instant endedAt) {
+        contactRepository.updateContactStatusRequiresNew(contactId, tenantId, "TRANSFERRED", endedAt);
+    }
+
+    @Override
+    public void confirmContactTransfer(UUID contactId, UUID tenantId, Instant endedAt) {
+        publishPostContactEndIfTerminal(contactId, tenantId, "TRANSFERRED", endedAt);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void releaseContactTransferMark(UUID contactId, UUID tenantId, String status, Instant endedAt) {
+        if (contactRepository.restoreStatusIfTransferred(contactId, tenantId, status, endedAt) > 0) {
+            publishPostContactEndIfTerminal(contactId, tenantId, status, endedAt);
+        }
     }
 
     @Override

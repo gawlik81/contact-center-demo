@@ -11,6 +11,7 @@ export type WsEventType =
   | 'CALL_BRIDGE_COMPLETE'
   | 'CALL_CONSULT_CANCELLED'
   | 'CALL_CONSULT_ANSWERED'
+  | 'CALL_CONSULT_TRANSFERRED'
   | 'AGENT_STATUS_CHANGED'
   | 'CONTACT_ASSIGNED'
   | 'QUEUE_UPDATE'
@@ -141,6 +142,19 @@ export interface CallConsultCancelledPayload {
   from: string | null;
   to: string | null;
   eventType: string | null;
+}
+
+/**
+ * Payload of CALL_CONSULT_TRANSFERRED: the bridge handed the customer over. Sent to the initiator
+ * of the attended transfer, and sent again when the bridge request is retried (BE-466).
+ */
+export interface CallConsultTransferredPayload {
+  /** UUID of the original contact. */
+  contactId: string;
+  /** Call id of the original (customer) leg. */
+  callId: string;
+  /** Call id of the consultation leg the customer was bridged to. */
+  secondLegCallId: string;
 }
 
 export interface ContactAssignedPayload {

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.contact;
 
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.infrastructure.aspect.AuditAspect;
@@ -89,6 +90,9 @@ class ContactServiceTest {
     @Mock private TelephonyEventPublisher eventPublisher;
     @Mock private ExtensionPointPublisher extensionPointPublisher;
 
+    @Mock private ConsultBridgeLock consultBridgeLock;
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     @InjectMocks
     private ContactServiceImpl contactService;
 
@@ -97,6 +101,8 @@ class ContactServiceTest {
         // Setter-injected @Lazy dependencies — @InjectMocks nie wywołuje setterów
         // gdy użyto konstruktora; ustawiamy ręcznie dla obu cykli zależności.
         contactService.setUserService(userService);
+        org.mockito.Mockito.lenient().when(consultBridgeLock.tryAcquire(any(), any()))
+                .thenReturn(Optional.of(() -> { }));
         contactService.setExtensionPointPublisher(extensionPointPublisher);
 
         TenantContext.setTenantId(TENANT_ID);
@@ -2189,6 +2195,259 @@ class ContactServiceTest {
             // the first agent can no longer bridge the already-bridged leg (direction was cleared, contact moved)
             assertThatThrownBy(() -> contactService.bridgeCalls(CONTACT_ID.toString(), "CA3", TENANT_ID, AGENT_ID))
                     .isInstanceOf(InvalidOperationException.class);
+        }
+
+        // --- BE-466: retry, failures, confirmation to the initiator -----------------------------------
+
+        private UUID bridgeable(UUID agent2) {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+            when(telephonyAdapter.getSession("CA1")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA1").tenantId(TENANT_ID).contactId(CONTACT_ID).agentId(AGENT_ID)
+                    .status(CallSession.CallStatus.ON_HOLD).build()));
+            when(telephonyAdapter.getSession("CA2")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA2").tenantId(TENANT_ID).contactId(CONTACT_ID).agentId(agent2)
+                    .direction("CONSULTATION").status(CallSession.CallStatus.ACTIVE).build()));
+            return ContactServiceImpl.transferContactId(CONTACT_ID, "CA2");
+        }
+
+        private void bridged(UUID newContactId) {
+            when(telephonyAdapter.getSession("CA2")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA2").tenantId(TENANT_ID).contactId(newContactId).agentId(OTHER_AGENT)
+                    .status(CallSession.CallStatus.ACTIVE).build()));
+        }
+
+        private void bridgeCa1() {
+            contactService.bridgeCalls("CA1", "CA2", TENANT_ID, AGENT_ID);
+        }
+
+        @Test
+        @DisplayName("bridge: success confirms the handover to the initiator with the original contact and both legs")
+        void bridgeConfirmsToInitiator() {
+            when(contactRepository.findContactIdByCallSid("CA1", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            bridgeable(OTHER_AGENT);
+
+            bridgeCa1();
+
+            verify(eventPublisher).publishConsultTransferred("CA1", TENANT_ID, AGENT_ID, CONTACT_ID, "CA2");
+        }
+
+        @Test
+        @DisplayName("bridge: repeating a finished bridge succeeds, re-sends the confirmation and changes nothing else")
+        void bridgeRetryAfterSuccess() {
+            when(contactRepository.findContactIdByCallSid("CA1", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            UUID newContactId = bridgeable(OTHER_AGENT);
+            bridged(newContactId);
+            when(contactRepository.findById(newContactId, TENANT_ID))
+                    .thenReturn(Optional.of(contactOf(OTHER_AGENT, "ACTIVE")));
+
+            assertThatNoException().isThrownBy(this::bridgeCa1);
+
+            verify(telephonyAdapter, never()).bridgeCalls(any(), any(), any());
+            verify(contactRepository, never()).insert(any(Contact.class));
+            verify(contactEventService, never()).closeAgent(any(), any());
+            verifyAgent2Notified(1);
+            verify(eventPublisher).publishConsultTransferred("CA1", TENANT_ID, AGENT_ID, CONTACT_ID, "CA2");
+        }
+
+        @Test
+        @DisplayName("bridge: a finished bridge is not replayed for somebody who does not own the original contact")
+        void bridgeRetryNeedsOwnership() {
+            when(contactRepository.findContactIdByCallSid("CA1", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            bridged(bridgeable(OTHER_AGENT));
+
+            assertThatThrownBy(() -> contactService.bridgeCalls("CA1", "CA2", TENANT_ID, OTHER_AGENT))
+                    .isInstanceOf(InvalidOperationException.class);
+
+            verify(eventPublisher, never()).publishConsultTransferred(any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("bridge: a telephony failure records nothing and confirms nothing")
+        void bridgeTelephonyFailure() {
+            when(contactRepository.findContactIdByCallSid("CA1", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            bridgeable(OTHER_AGENT);
+            doThrow(new TelephonyAdapter.TelephonyException("CA1", "no"))
+                    .when(telephonyAdapter).bridgeCalls(any(), any(), any());
+
+            assertThatThrownBy(this::bridgeCa1).isInstanceOf(TelephonyAdapter.TelephonyException.class);
+
+            verify(contactRepository, never()).insert(any(Contact.class));
+            verify(contactEventService, never()).recordTransfer(any(), any(), any(), any(), any(), any());
+            verify(eventPublisher, never()).publishConsultTransferred(any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("bridge: a DB failure after the customer was moved does not fail the request")
+        void bridgeDbFailureAfterHandover() {
+            when(contactRepository.findContactIdByCallSid("CA1", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            bridgeable(OTHER_AGENT);
+            when(contactRepository.insert(any(Contact.class))).thenThrow(new IllegalStateException("db down"));
+
+            assertThatNoException().isThrownBy(this::bridgeCa1);
+
+            verify(contactRepository, times(3)).insert(any(Contact.class));
+            verify(eventPublisher, never()).publishBridgeComplete(any(), any(), any(), any(), any(), any(), any());
+            verify(eventPublisher).publishConsultTransferred("CA1", TENANT_ID, AGENT_ID, CONTACT_ID, "CA2");
+        }
+
+        @Test
+        @DisplayName("bridge: retry after Agent2 re-pointed the customer's session still succeeds, never 403/409")
+        void bridgeRetryAfterSessionMoved() {
+            when(contactRepository.findContactIdByCallSid("CA1", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            bridged(bridgeable(OTHER_AGENT));
+            when(telephonyAdapter.getSession("CA1")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA1").tenantId(TENANT_ID).contactId(UUID.randomUUID())
+                    .status(CallSession.CallStatus.TRANSFERRED).build()));
+
+            assertThatNoException().isThrownBy(this::bridgeCa1);
+
+            verify(telephonyAdapter, never()).bridgeCalls(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("bridge: the lease of the consultation leg is closed after the action; a held one refuses")
+        void bridgeHoldsTheLegLock() {
+            java.util.List<String> events = new java.util.ArrayList<>();
+            when(consultBridgeLock.tryAcquire(TENANT_ID, "CA2"))
+                    .thenReturn(Optional.of(() -> events.add("released")), Optional.empty());
+
+            contactService.runUnlessBridging(TENANT_ID, "CA2", () -> events.add("first"));
+            assertThatThrownBy(() -> contactService.runUnlessBridging(TENANT_ID, "CA2", () -> events.add("second")))
+                    .isInstanceOf(InvalidOperationException.class);
+
+            assertThat(events).containsExactly("first", "released");
+        }
+
+        @Test
+        @DisplayName("bridge: a concurrent duplicate is refused before anything happens")
+        void bridgeConcurrentDuplicate() {
+            when(consultBridgeLock.tryAcquire(TENANT_ID, "CA2")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(this::bridgeCa1).isInstanceOf(InvalidOperationException.class);
+
+            verify(telephonyAdapter, never()).bridgeCalls(any(), any(), any());
+        }
+
+        /** The successor contact as the database would return it: absent until inserted. */
+        private UUID successorStored() {
+            when(contactRepository.findContactIdByCallSid("CA1", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            UUID newContactId = bridgeable(OTHER_AGENT);
+            java.util.concurrent.atomic.AtomicReference<Contact> stored = new java.util.concurrent.atomic.AtomicReference<>();
+            when(contactRepository.findById(newContactId, TENANT_ID))
+                    .thenAnswer(i -> Optional.ofNullable(stored.get()));
+            when(contactRepository.insert(any(Contact.class))).thenAnswer(i -> {
+                stored.set(i.getArgument(0));
+                return i.getArgument(0);
+            });
+            return newContactId;
+        }
+
+        private void verifyAgent2Notified(int times) {
+            verify(eventPublisher, times(times)).publishBridgeComplete(
+                    eq("CA2"), any(), eq(TENANT_ID), eq(OTHER_AGENT), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("bridge: Agent2 is told although the first write attempt and the 'recorded' note failed")
+        void agent2NotificationSurvivesFailures() {
+            successorStored();
+            doThrow(new IllegalStateException("events")).doNothing()
+                    .when(contactEventService).closeConsulting(CONTACT_ID, TENANT_ID);
+            doThrow(new IllegalStateException("redis")).when(consultBridgeLock).markRecorded(any(), any());
+
+            bridgeCa1();
+
+            verifyAgent2Notified(1);
+        }
+
+        @Test
+        @DisplayName("bridge: a failed Agent2 publication is retried and re-sent when the request is repeated")
+        void agent2NotificationIsRetriedAndResent() {
+            UUID newContactId = successorStored();
+            doThrow(new IllegalStateException("broker")).doNothing().when(eventPublisher)
+                    .publishBridgeComplete(any(), any(), any(), any(), any(), any(), any());
+
+            bridgeCa1();
+            verifyAgent2Notified(2);
+
+            bridged(newContactId);
+            bridgeCa1();
+            verifyAgent2Notified(3);
+        }
+
+        @Test
+        @DisplayName("bridge: recorded after the call ended -> the successor is COMPLETED, not left open")
+        void lateRecordingDoesNotOpenASuccessor() {
+            UUID newContactId = successorStored();
+            when(telephonyAdapter.getSession("CA2")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA2").tenantId(TENANT_ID).contactId(newContactId).agentId(OTHER_AGENT)
+                    .status(CallSession.CallStatus.ENDED).build()));
+
+            bridgeCa1();
+
+            ArgumentCaptor<Contact> successor = ArgumentCaptor.forClass(Contact.class);
+            verify(contactRepository).insert(successor.capture());
+            assertThat(successor.getValue().getStatus()).isEqualTo("COMPLETED");
+            assertThat(successor.getValue().getEndedAt()).isNotNull();
+            verify(contactEventService, never()).openAgent(any(), any(), any(), any());
+            verifyAgent2Notified(0);
+            verify(extensionPointPublisher).publishPostContactEnd(eq(TENANT_ID), argThat(
+                    event -> newContactId.equals(event.contactId())));
+        }
+
+        private CallSession secondLeg(UUID contactId, CallSession.CallStatus status) {
+            return CallSession.builder().callId("CA2").tenantId(TENANT_ID).contactId(contactId).agentId(OTHER_AGENT)
+                    .status(status).build();
+        }
+
+        @Test
+        @DisplayName("bridge: retried after Agent2 passed the call on -> successor TRANSFERRED, not ACTIVE")
+        void lateRecordingAfterOnwardTransfer() {
+            UUID newContactId = successorStored();
+            when(telephonyAdapter.getSession("CA2")).thenReturn(Optional.of(
+                    secondLeg(newContactId, CallSession.CallStatus.TRANSFERRED)));
+
+            bridgeCa1();
+
+            ArgumentCaptor<Contact> successor = ArgumentCaptor.forClass(Contact.class);
+            verify(contactRepository).insert(successor.capture());
+            assertThat(successor.getValue().getStatus()).isEqualTo("TRANSFERRED");
+            verify(contactEventService, never()).openAgent(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("bridge: call ending during the write -> successor closed, AGENT stage closed, end published")
+        void successorClosedAfterCommitHasEndEffects() {
+            UUID newContactId = successorStored();
+            // authorization, the write, then the check after commit
+            when(telephonyAdapter.getSession("CA2")).thenReturn(
+                    Optional.of(CallSession.builder().callId("CA2").tenantId(TENANT_ID).contactId(CONTACT_ID)
+                            .agentId(OTHER_AGENT).direction("CONSULTATION")
+                            .status(CallSession.CallStatus.ACTIVE).build()),
+                    Optional.of(secondLeg(newContactId, CallSession.CallStatus.ACTIVE)),
+                    Optional.of(secondLeg(newContactId, CallSession.CallStatus.ENDED)));
+            when(contactRepository.updateContactStatusIfNotTerminal(
+                    eq(newContactId), eq(TENANT_ID), eq("COMPLETED"), any())).thenReturn(true);
+
+            bridgeCa1();
+
+            verify(contactEventService).openAgent(eq(newContactId), eq(TENANT_ID), eq(OTHER_AGENT), any());
+            verify(contactEventService).closeAgent(newContactId, TENANT_ID);
+            verify(extensionPointPublisher).publishPostContactEnd(eq(TENANT_ID), argThat(
+                    event -> newContactId.equals(event.contactId())));
+        }
+
+        @Test
+        @DisplayName("release of the mark publishes the end only when a row was restored")
+        void releaseWithoutRowPublishesNothing() {
+            when(contactRepository.restoreStatusIfTransferred(CONTACT_ID, TENANT_ID, "COMPLETED", null))
+                    .thenReturn(0, 1);
+
+            contactService.releaseContactTransferMark(CONTACT_ID, TENANT_ID, "COMPLETED", null);
+            verify(extensionPointPublisher, never()).publishPostContactEnd(any(), any());
+
+            contactService.releaseContactTransferMark(CONTACT_ID, TENANT_ID, "COMPLETED", null);
+            verify(extensionPointPublisher).publishPostContactEnd(eq(TENANT_ID), any());
         }
 
         // --- BE-313 rule shared with BE-315 ------------------------------------------------------------

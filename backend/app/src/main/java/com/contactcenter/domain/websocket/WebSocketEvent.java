@@ -57,6 +57,7 @@ public record WebSocketEvent(
     public static final String TYPE_CALL_CONSULT_CANCELLED  = "CALL_CONSULT_CANCELLED";
     public static final String TYPE_CALL_CONSULT_ANSWERED   = "CALL_CONSULT_ANSWERED";
     public static final String TYPE_CALL_BRIDGE_COMPLETE    = "CALL_BRIDGE_COMPLETE";
+    public static final String TYPE_CALL_CONSULT_TRANSFERRED = "CALL_CONSULT_TRANSFERRED";
     public static final String TYPE_AGENT_STATUS_CHANGED    = "AGENT_STATUS_CHANGED";
     public static final String TYPE_CONTACT_ASSIGNED        = "CONTACT_ASSIGNED";
     public static final String TYPE_QUEUE_UPDATE            = "QUEUE_UPDATE";
@@ -159,6 +160,18 @@ public record WebSocketEvent(
                 TYPE_CALL_BRIDGE_COMPLETE,
                 callEvent.getTenantId(),
                 CallBridgeCompletePayload.from(callEvent),
+                callEvent.getTimestamp() != null ? callEvent.getTimestamp() : Instant.now()
+        );
+    }
+
+    /**
+     * Tworzy event CALL_CONSULT_TRANSFERRED – unicast do Agent1: rozmowa została przekazana (BE-466).
+     */
+    public static WebSocketEvent callConsultTransferred(CallEvent callEvent) {
+        return new WebSocketEvent(
+                TYPE_CALL_CONSULT_TRANSFERRED,
+                callEvent.getTenantId(),
+                CallConsultTransferredPayload.from(callEvent),
                 callEvent.getTimestamp() != null ? callEvent.getTimestamp() : Instant.now()
         );
     }
@@ -624,6 +637,21 @@ public record WebSocketEvent(
                     callEvent.getCallId(),
                     callEvent.getContactId() != null ? callEvent.getContactId().toString() : null,
                     queueName
+            );
+        }
+    }
+
+    /** Payload eventu CALL_CONSULT_TRANSFERRED: oryginalny kontakt i obie nogi. */
+    public record CallConsultTransferredPayload(
+            String contactId,
+            String callId,
+            String secondLegCallId
+    ) {
+        public static CallConsultTransferredPayload from(CallEvent callEvent) {
+            return new CallConsultTransferredPayload(
+                    callEvent.getContactId() != null ? callEvent.getContactId().toString() : null,
+                    callEvent.getCallId(),
+                    callEvent.getMetadata() != null ? callEvent.getMetadata().get("secondLegCallId") : null
             );
         }
     }

@@ -414,6 +414,26 @@ public interface ContactService {
     void bridgeCalls(String callId, String secondCallId, UUID tenantId, UUID userId);
 
     /**
+     * BE-466: runs {@code action} on a consultation leg only while no bridge of that leg is in progress.
+     *
+     * @throws com.contactcenter.domain.exception.InvalidOperationException (409) when the leg is being bridged
+     */
+    void runUnlessBridging(UUID tenantId, String consultationCallId, Runnable action);
+
+    /**
+     * BE-466: marks the contact TRANSFERRED in its own transaction before the call legs are moved, without
+     * announcing the contact as ended. Followed by {@link #confirmContactTransfer} or
+     * {@link #releaseContactTransferMark}.
+     */
+    void markContactTransferPending(UUID contactId, UUID tenantId, Instant endedAt);
+
+    /** BE-466: the transfer happened - announces the end of the original contact. */
+    void confirmContactTransfer(UUID contactId, UUID tenantId, Instant endedAt);
+
+    /** BE-466: the transfer failed - restores {@code status} if the contact is still TRANSFERRED (own transaction). */
+    void releaseContactTransferMark(UUID contactId, UUID tenantId, String status, Instant endedAt);
+
+    /**
      * Kończy kontakty w statusie QUEUED, które są uznawane za błędne.
      *
      * <p>Kontakt jest uznawany za błędny jeśli:
@@ -659,12 +679,6 @@ public interface ContactService {
 
     /** BE-360: closes (ERROR) the agent's ad hoc reservations whose call was never created; returns their number. */
     int failOrphanedDialReservations(UUID tenantId, UUID agentId);
-
-    /**
-     * Identyczna logika co {@link #updateContactStatusOnTelephonyEvent}, ale z propagacją
-     * {@code REQUIRES_NEW} – zawiesza zewnętrzną transakcję i commituje natychmiast.
-     */
-    void updateContactStatusRequiresNew(UUID contactId, UUID tenantId, String newStatus, Instant endedAt);
 
     /**
      * Aktualizuje {@code queue_id} kontaktu będącego w statusie QUEUED lub IVR.

@@ -10,6 +10,10 @@ export type CallAction =
   | 'mute'
   | 'unmute'
   | 'bridge'
+  /** A retried bridge got no usable answer: the outcome is still unknown. */
+  | 'bridgeUnconfirmed'
+  /** The server refuses to hang up until the bridge is retried: the customer may be handed over. */
+  | 'bridgeRetryNeeded'
   /** An unconfirmed bridge turned out to be done; the call was closed on this side. */
   | 'bridgeHandedOver'
   /** The consultation leg is still tied to the call: the agent can cancel again. */

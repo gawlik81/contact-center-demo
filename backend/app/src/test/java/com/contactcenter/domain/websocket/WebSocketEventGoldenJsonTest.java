@@ -393,6 +393,16 @@ class WebSocketEventGoldenJsonTest {
                 wire(WebSocketEvent.callBridgeComplete(call)));
     }
 
+    @Test
+    @DisplayName("CALL_CONSULT_TRANSFERRED: original contact, original leg, consultation leg")
+    void callConsultTransferred() {
+        CallEvent call = incomingCall().eventType(CallEvent.EventType.CALL_CONSULT_TRANSFERRED)
+                .callId("CA-fake-leg1").metadata(java.util.Map.of("secondLegCallId", "CA-fake-leg2")).build();
+
+        GoldenJson.assertMatches("websocket/call-consult-transferred.json",
+                wire(WebSocketEvent.callConsultTransferred(call)));
+    }
+
     // =========================================================================
     // Mapper provenance
     // =========================================================================

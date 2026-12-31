@@ -20,6 +20,7 @@ import {
   CallBridgeCompletePayload,
   CallConsultCancelledPayload,
   CallConsultAnsweredPayload,
+  CallConsultTransferredPayload,
 } from '../models/ws-event.model';
 
 /**
@@ -138,6 +139,11 @@ export class CallLifecycleService {
     this.softphoneService.actionFailed$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((failure) => this.notifyActionFailed(failure));
+    this.softphoneService.handoverConfirmed$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() =>
+        this.notifications.info(this.transloco.translate('agent.softphone.bridgeConfirmed')),
+      );
   }
 
   private notifyActionFailed({ action, error }: CallActionFailure): void {
@@ -367,29 +373,34 @@ export class CallLifecycleService {
       .subscribe((e: WsEvent) => {
         const payload = e.payload as CallBridgeCompletePayload;
 
-        // Find the PHONE tab with the consultation SID so we can read the customerName.
+        // Only the consultation this event is about. The event may be delivered twice, and by then
+        // the agent can have a newer call or consultation that must keep its own contactId.
         const phoneTab = this.tabStore
           .tabs()
-          .find(
-            (t) =>
-              t.type === 'PHONE' &&
-              (t.contactId === payload.secondLegCallId || t.originalContactId !== undefined),
-          );
+          .find((t) => t.type === 'PHONE' && t.contactId === payload.secondLegCallId);
+        const session = this.softphoneService.session();
+        const ownSession = session?.contactId === payload.secondLegCallId ? session : null;
+        if (!phoneTab && !ownSession) return;
 
         // BUG #1/#3 fix: strip "[Konsultacja] " prefix from customerName and
         // use the tab's queueName (if any) when updating the softphone session.
         const CONSULT_PREFIX = '[Konsultacja] ';
-        const rawName =
-          phoneTab?.customerName ?? this.softphoneService.session()?.customerName ?? '';
+        const rawName = phoneTab?.customerName ?? ownSession?.customerName ?? '';
         const cleanName = rawName.startsWith(CONSULT_PREFIX)
           ? rawName.slice(CONSULT_PREFIX.length)
           : rawName;
         // Prefer queueName from the bridge event (copied from original contact by backend).
         // Fall back to current session only when backend doesn't send it (old version).
-        const queueName = payload.queueName ?? this.softphoneService.session()?.queueName ?? '';
+        const queueName = payload.queueName ?? ownSession?.queueName ?? '';
 
         // Update softphone session: new contactId + clean customerName + queueName.
-        this.softphoneService.updateSessionAfterBridge(payload.newContactId, cleanName, queueName);
+        if (ownSession) {
+          this.softphoneService.updateSessionAfterBridge(
+            payload.newContactId,
+            cleanName,
+            queueName,
+          );
+        }
 
         // Update the PHONE tab: new contactId + clean customerName.
         if (phoneTab) {
@@ -411,6 +422,16 @@ export class CallLifecycleService {
         console.warn('[CallLifecycle] CALL_CONSULT_CANCELLED:', payload);
         this.onConsultCancelled(payload);
       });
+
+    // The bridge handed the customer over: ends the initiator's call even if the response was lost.
+    this.ws.events$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        filter((e: WsEvent) => e.eventType === 'CALL_CONSULT_TRANSFERRED'),
+      )
+      .subscribe((e: WsEvent) =>
+        this.softphoneService.confirmHandover(e.payload as CallConsultTransferredPayload),
+      );
 
     // Cel konsultacji odebrał połączenie — odblokuj przycisk "Przekaż" u inicjatora.
     // Emitujemy do SoftphoneService zamiast bezpośrednio do komponentu, żeby nie

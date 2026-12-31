@@ -2198,6 +2198,8 @@ class ContactRepository extends TenantAwareRepository {
     if (contactId == null || tenantId == null) {
       return;
     }
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
     int updated = jdbcTemplate.update(
         """
             UPDATE contact
@@ -2218,6 +2220,34 @@ class ContactRepository extends TenantAwareRepository {
       log.info("[ContactRepo] Status kontaktu zaktualizowany (REQUIRES_NEW): contactId={}, status={}, endedAt={}",
           contactId, newStatus, endedAt);
     }
+  }
+
+  /**
+   * BE-466: restores the status of a contact whose transfer failed. No effect unless it is still TRANSFERRED.
+   *
+   * @return number of rows restored (0 or 1)
+   */
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public int restoreStatusIfTransferred(UUID contactId, UUID tenantId, String status, Instant endedAt) {
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+    int updated = jdbcTemplate.update(
+        """
+            UPDATE contact
+               SET status   = CAST(? AS VARCHAR),
+                   ended_at = ?
+             WHERE contact_id = ?
+               AND tenant_id  = ?
+               AND status     = 'TRANSFERRED'
+            """,
+        status,
+        endedAt != null ? java.sql.Timestamp.from(endedAt) : null,
+        contactId,
+        tenantId
+    );
+    log.info("[ContactRepo] Cofnięcie oznaczenia TRANSFERRED: contactId={}, status={}, rows={}",
+        contactId, status, updated);
+    return updated;
   }
 
   // =========================================================================

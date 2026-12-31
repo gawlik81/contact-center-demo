@@ -414,6 +414,7 @@
       "transferring": "Übergabe an",
       "connecting": "Verbinden...",
       "hangingUp": "Wird aufgelegt…",
+      "bridgeConfirmed": "Weiterleitung bestätigt. Der Kunde spricht mit der anderen Person, daher wurde der Anruf bei Ihnen beendet.",
       "bridgeUnconfirmedHint": "Die Übergabe wurde nicht bestätigt. Wählen Sie „Abschließen“, um es erneut zu versuchen, oder „Abbrechen“, um die Rückfrage zu beenden.",
       "callEnded": "Anruf beendet",
       "callDurationLabel": "Dauer:",
@@ -479,6 +480,7 @@
           "unmuteUnconfirmed": "Das Einschalten des Mikrofons wurde nicht bestätigt. Prüfen Sie, ob der Kunde Sie hört.",
           "bridge": "Nicht übergeben. Die Rückfrage läuft noch. Versuchen Sie es erneut oder brechen Sie die Übergabe ab.",
           "bridgeUnconfirmed": "Die Übergabe wurde nicht bestätigt. Prüfen Sie, ob der Kunde in der Leitung ist, bevor Sie erneut übergeben oder abbrechen.",
+          "bridgeRetryNeeded": "Nicht getrennt, weil der Kunde bereits weitergeleitet sein könnte. Wählen Sie „Abschließen“, um das zu prüfen.",
           "bridgeHandedOver": "Die Übergabe war wahrscheinlich erfolgreich, daher wurde der Anruf bei Ihnen beendet. Fragen Sie im Zweifel beim Empfänger nach.",
           "consultCancel": "Die Rückfrage wurde nicht beendet. Die Gegenseite ist eventuell noch in der Leitung. Brechen Sie erneut ab.",
           "consultLeft": "Die Rückfrage wurde nicht beendet. Die Gegenseite ist eventuell noch in der Leitung."

@@ -14,6 +14,7 @@ export type WsEventType =
   | 'CALL_BRIDGE_COMPLETE'
   | 'CALL_CONSULT_CANCELLED'
   | 'CALL_CONSULT_ANSWERED'
+  | 'CALL_CONSULT_TRANSFERRED'
   | 'AGENT_STATUS_CHANGED'
   | 'CONTACT_ASSIGNED'
   | 'QUEUE_UPDATE'
@@ -88,4 +89,11 @@ export interface ContactMessageReceivedPayload {
 
 export interface RecordingReadyPayload {
   contactId: string;
+}
+
+/** The bridge of an attended transfer handed the customer over (sent to the initiator, BE-466). */
+export interface CallConsultTransferredPayload {
+  contactId: string;
+  callId: string;
+  secondLegCallId: string;
 }

@@ -91,7 +91,7 @@ class Be317CallSidIdempotencyIntegrationTest {
                             mock(ContactEventService.class), mock(TelephonyAdapter.class),
                             mock(TelephonyEventPublisher.class), JsonMappers.legacy(), mock(RabbitTemplate.class),
                             mock(ReleaseExclusionStore.class),
-                            c.getBeanProvider(io.micrometer.core.instrument.MeterRegistry.class)));
+                            c.getBeanProvider(io.micrometer.core.instrument.MeterRegistry.class), null, null));
                 });
         contactService = ctx.getBean(ContactService.class);
         contactRepository = ctx.getBean(ContactRepository.class);

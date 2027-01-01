@@ -1,5 +1,6 @@
 package com.contactcenter.domain;
 
+import com.contactcenter.support.PhoneLeakCapture;
 import com.contactcenter.support.RedisSessionCasStub;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.mobiledevice.AgentVoiceAddress;
@@ -1613,6 +1614,48 @@ class TwilioTelephonyAdapterTest {
             }
         }
 
+        @Test
+        @DisplayName("BE-469: odrzucenie z numerem w komunikacie Twilio - brak numeru w logach i wyjatku, kod i status zostaja")
+        void rejectionQuotingTheNumberDoesNotLeakIt() {
+            ApiException apiError = new ApiException("The 'To' number " + PhoneLeakCapture.NUMBER + " is not valid",
+                    21211, null, 400, null);
+            try (PhoneLeakCapture logs = new PhoneLeakCapture();
+                 MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator creator = creatorReturning(apiError);
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(creator);
+
+                Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                        () -> adapter.initiateCall(TENANT_ID, FROM, PhoneLeakCapture.NUMBER, AGENT_ID, null, null));
+
+                assertThat(thrown).isInstanceOf(TelephonyAdapter.TelephonyException.class)
+                        .hasMessageContaining("code=21211 status=400");
+                assertThat(org.assertj.core.util.Throwables.getStackTrace(thrown))
+                        .doesNotContain(PhoneLeakCapture.DIGITS);
+                assertThat(logs.text()).contains("21211").doesNotContain(PhoneLeakCapture.DIGITS);
+            }
+        }
+
+        @Test
+        @DisplayName("BE-469: utracona odpowiedz create() - ani wyjatek, ani suppressed z lookupu nie niosa numeru")
+        void lostResponseQuotingTheNumberDoesNotLeakIt() {
+            try (PhoneLeakCapture logs = new PhoneLeakCapture();
+                 MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator creator = creatorReturning(new com.twilio.exception.ApiConnectionException(
+                        "POST To=" + PhoneLeakCapture.NUMBER + " timed out"));
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(creator);
+                mockedCall.when(Call::reader).thenThrow(
+                        new ApiException("bad " + PhoneLeakCapture.NUMBER, 21211, null, 400, null));
+
+                Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                        () -> adapter.initiateCall(TENANT_ID, FROM, PhoneLeakCapture.NUMBER, AGENT_ID, null, null));
+
+                assertThat(thrown).isInstanceOf(com.twilio.exception.ApiConnectionException.class);
+                assertThat(org.assertj.core.util.Throwables.getStackTrace(thrown))
+                        .doesNotContain(PhoneLeakCapture.DIGITS);
+                assertThat(logs.text()).doesNotContain(PhoneLeakCapture.DIGITS);
+            }
+        }
+
         private CallCreator creatorReturning(Object result) {
             CallCreator mockCreator = mock(CallCreator.class);
             when(mockCreator.setStatusCallback(any(java.net.URI.class))).thenReturn(mockCreator);
@@ -1769,7 +1812,7 @@ class TwilioTelephonyAdapterTest {
 
                 assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
                         .isInstanceOf(com.twilio.exception.ApiConnectionException.class)
-                        .hasMessageContaining("Read timed out");
+                        .hasMessage("ApiConnectionException");
 
                 assertThat(meters.get("dialer.call_lookup").tags("source", "adapter", "result", "UNKNOWN")
                         .counter().count()).isEqualTo(1.0);
@@ -2443,7 +2486,7 @@ class TwilioTelephonyAdapterTest {
                 assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
                         .isInstanceOf(com.twilio.exception.ApiConnectionException.class)
                         .isNotInstanceOf(TelephonyAdapter.TelephonyException.class)
-                        .hasCause(original);
+                        .hasCauseInstanceOf(ApiException.class);
             }
             assertThat(meters.get("dialer.call_state_lost").tags("source", "adapter").counter().count())
                     .isEqualTo(1.0);
@@ -2786,6 +2829,50 @@ class TwilioTelephonyAdapterTest {
 
                 verify(updater).setStatus(Call.UpdateStatus.COMPLETED);
             }
+        }
+    }
+
+    @Test
+    @DisplayName("BE-469: bledy ustawiania StatusCallbackEvent - w logach jest kod/przyczyna, nie numer")
+    void statusCallbackEventFailuresDoNotLogTheNumber() throws Exception {
+        java.net.http.HttpClient http = mock(java.net.http.HttpClient.class);
+        @SuppressWarnings("unchecked")
+        java.net.http.HttpResponse<String> rejected = mock(java.net.http.HttpResponse.class);
+        when(rejected.statusCode()).thenReturn(400);
+        when(rejected.body()).thenReturn("{\"code\": 21211, \"message\": \"" + PhoneLeakCapture.NUMBER + "\"}");
+        org.mockito.Mockito.doReturn(rejected)
+                .doThrow(new java.io.IOException("connection reset"))
+                .when(http).send(any(), any());
+        org.springframework.test.util.ReflectionTestUtils.setField(adapter, "httpClient", http);
+
+        try (PhoneLeakCapture logs = new PhoneLeakCapture()) {
+            for (int i = 0; i < 2; i++) {
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(adapter, "setStatusCallbackEvents",
+                        "PN0123456789abcdef0123456789abcdef", "https://example.com/cb", TENANT_ID);
+            }
+
+            assertThat(logs.text()).contains("errorCode=21211").contains("connection reset")
+                    .doesNotContain(PhoneLeakCapture.DIGITS);
+        }
+    }
+
+    @Test
+    @DisplayName("BE-469: blad Twilio przy konfiguracji StatusCallback na starcie nie loguje numeru tenanta")
+    void statusCallbackConfigurationFailureDoesNotLogTheNumber() {
+        Tenant tenant = mock(Tenant.class);
+        when(tenant.getId()).thenReturn(TENANT_ID);
+        when(tenant.getTwilioPhoneNumber()).thenReturn(PhoneLeakCapture.NUMBER);
+        when(tenantService.getActiveTenants()).thenReturn(java.util.List.of(tenant));
+
+        try (PhoneLeakCapture logs = new PhoneLeakCapture();
+             var numbers = mockStatic(com.twilio.rest.api.v2010.account.IncomingPhoneNumber.class)) {
+            numbers.when(com.twilio.rest.api.v2010.account.IncomingPhoneNumber::reader).thenThrow(
+                    new ApiException("bad " + PhoneLeakCapture.NUMBER, 21211, null, 400, null));
+
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(adapter,
+                    "configureStatusCallbacksForAllTenants");
+
+            assertThat(logs.text()).contains("code=21211").doesNotContain(PhoneLeakCapture.DIGITS);
         }
     }
 }

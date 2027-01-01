@@ -1,5 +1,6 @@
 package com.contactcenter.domain.customer;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.customer.dto.CustomerImportStatusResponse;
 import com.contactcenter.api.customer.DeduplicationMode;
@@ -414,7 +415,7 @@ class CustomerImportServiceImpl implements CustomerImportService {
         if (validPhones.isEmpty()) {
             String rawPhones = csvRow.phones() != null ? String.join(";", csvRow.phones()) : "(empty)";
             String reason = "Brak poprawnego numeru telefonu E.164";
-            log.debug("[CustomerImport] Odrzucono wiersz {}: {}, phone='{}'", dataRow, reason, rawPhones);
+            log.debug("[CustomerImport] Odrzucono wiersz {}: {}, phone='{}'", dataRow, reason, PhoneMasking.mask(rawPhones));
             appendError(state, dataRow, reason, rawDataForError);
             counters.failed++;
             return;

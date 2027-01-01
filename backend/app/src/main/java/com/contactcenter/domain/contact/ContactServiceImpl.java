@@ -1,5 +1,6 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.security.PhoneMasking;
 import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicReference;
 import java.nio.charset.StandardCharsets;
@@ -541,7 +542,7 @@ class ContactServiceImpl implements ContactService {
                   "channel={}, queueId={}, campaignId={}, remoteAddress={}, durationMin={}, durationMax={}, " +
                   "page={}, size={}, isAgent={}",
                   tenantId, effectiveAgentId, params.customerId(), params.status(),
-                  params.channel(), params.queueId(), params.campaignId(), params.remoteAddress(),
+                  params.channel(), params.queueId(), params.campaignId(), PhoneMasking.mask(params.remoteAddress()),
                   params.durationMin(), params.durationMax(), effectivePage, effectiveSize, isAgent);
 
         List<Contact> contacts = contactRepository.findContacts(

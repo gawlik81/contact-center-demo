@@ -1,5 +1,6 @@
 package com.contactcenter.api.customer;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.api.customer.dto.AgentCustomerResponse;
 import com.contactcenter.api.customer.dto.CreateCustomerRequest;
 import com.contactcenter.api.customer.dto.CustomerLookupResponse;
@@ -165,7 +166,7 @@ public class CustomerController {
             @RequestParam String phone
     ) {
         UUID tenantId = TenantContext.getTenantId();
-        log.debug("[CustomerController] Lookup klienta: phone={}, tenant={}", phone, tenantId);
+        log.debug("[CustomerController] Lookup klienta: phone={}, tenant={}", PhoneMasking.mask(phone), tenantId);
         return customerService.lookupByPhone(phone, tenantId)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());

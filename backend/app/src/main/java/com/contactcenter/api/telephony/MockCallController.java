@@ -1,5 +1,6 @@
 package com.contactcenter.api.telephony;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.telephony.dto.SimulateCallRequest;
 import com.contactcenter.domain.telephony.CallSession;
@@ -121,7 +122,7 @@ public class MockCallController {
                 : TenantContext.getUserId();
 
         log.info("[MockCallController] INCOMING: from={}, to={}, agentId={} (explicit={})",
-                request.from(), request.to(), effectiveAgentId, request.agentId() != null);
+                PhoneMasking.mask(request.from()), PhoneMasking.mask(request.to()), effectiveAgentId, request.agentId() != null);
 
         CallSession session = mockAdapter.simulateIncomingCall(
                 request.tenantId(), request.from(), request.to(), effectiveAgentId

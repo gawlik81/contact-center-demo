@@ -209,7 +209,7 @@ public class TwilioWebhookController {
     }
     try {
       log.info("[TwilioVoiceWebhook] Nowe połączenie: callSid={}, from={}, to={}, tenantId={}",
-          callSid, from, to, tenantId);
+          callSid, PhoneMasking.mask(from), PhoneMasking.mask(to), tenantId);
 
       // Rozwiąż trasę PRZED utworzeniem rekordu contact – resolveRoute() jest operacją
       // tylko do odczytu (reguły harmonogramu), a wynik decyduje o statusie startowym
@@ -231,7 +231,8 @@ public class TwilioWebhookController {
                 .orElse(null);
           }
           catch (Exception lookupEx) {
-            log.warn("[TwilioVoiceWebhook] Błąd lookupa klienta dla phone={}: {}", from, lookupEx.getMessage());
+            log.warn("[TwilioVoiceWebhook] Błąd lookupa klienta dla phone={}: {}", PhoneMasking.mask(from),
+                lookupEx.getClass().getSimpleName());
           }
         }
         HashMap<String, Object> metadata = new HashMap<>();

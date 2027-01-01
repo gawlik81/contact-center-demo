@@ -1,5 +1,6 @@
 package com.contactcenter.domain.phonenumber;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.phonenumber.dto.CreatePhoneNumberRequest;
 import com.contactcenter.api.phonenumber.dto.PhoneNumberResponse;
@@ -41,9 +42,9 @@ class PhoneNumberServiceImpl implements PhoneNumberService {
 
         if (phoneNumberRepository.existsByTenantIdAndNumber(tenantId, request.number())) {
             log.warn("[PhoneNumberService] Duplikat numeru: number='{}', tenant={}",
-                    request.number(), tenantId);
+                    PhoneMasking.mask(request.number()), tenantId);
             throw new ConflictException(
-                    "Numer telefonu '" + request.number() + "' już istnieje w tym tenantcie");
+                    "Numer telefonu '" + PhoneMasking.mask(request.number()) + "' już istnieje w tym tenantcie");
         }
 
         PhoneNumber phoneNumber = PhoneNumber.builder()
@@ -56,7 +57,7 @@ class PhoneNumberServiceImpl implements PhoneNumberService {
 
         PhoneNumber saved = phoneNumberRepository.save(phoneNumber);
         log.info("[PhoneNumberService] Utworzono numer: phoneNumberId={}, number='{}', tenant={}",
-                saved.getPhoneNumberId(), saved.getNumber(), tenantId);
+                saved.getPhoneNumberId(), PhoneMasking.mask(saved.getNumber()), tenantId);
 
         return PhoneNumberResponse.from(saved);
     }
@@ -130,14 +131,14 @@ class PhoneNumberServiceImpl implements PhoneNumberService {
             log.warn("[PhoneNumberService] Próba usunięcia numeru z aktywnymi regułami: phoneNumberId={}, tenant={}",
                     phoneNumberId, tenantId);
             throw new ConflictException(
-                    "Nie można usunąć numeru telefonu '" + phoneNumber.getNumber()
+                    "Nie można usunąć numeru telefonu '" + PhoneMasking.mask(phoneNumber.getNumber())
                     + "' – istnieją aktywne reguły routingu. Dezaktywuj lub usuń reguły przed usunięciem numeru.");
         }
 
         phoneNumber.setDeleted(true);
         phoneNumberRepository.save(phoneNumber);
         log.info("[PhoneNumberService] Usunięto numer (soft delete): phoneNumberId={}, number='{}', tenant={}",
-                phoneNumberId, phoneNumber.getNumber(), tenantId);
+                phoneNumberId, PhoneMasking.mask(phoneNumber.getNumber()), tenantId);
     }
 
     // =========================================================================

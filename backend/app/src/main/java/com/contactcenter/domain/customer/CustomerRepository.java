@@ -1,5 +1,6 @@
 package com.contactcenter.domain.customer;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -103,7 +104,7 @@ class CustomerRepository extends TenantAwareRepository {
     public Optional<Customer> findByPhoneNumber(String phoneNumber, UUID tenantId) {
         setTenantContextInDb(tenantId);
 
-        log.debug("[CustomerRepo] Szukam klienta po telefonie: phone={}, tenant={}", phoneNumber, tenantId);
+        log.debug("[CustomerRepo] Szukam klienta po telefonie: phone={}, tenant={}", PhoneMasking.mask(phoneNumber), tenantId);
 
         @SuppressWarnings("unchecked")
         List<Customer> results = em.createNativeQuery(
@@ -120,7 +121,7 @@ class CustomerRepository extends TenantAwareRepository {
                 .getResultList();
 
         if (results.isEmpty()) {
-            log.debug("[CustomerRepo] Klient nie znaleziony dla phone={}, tenant={}", phoneNumber, tenantId);
+            log.debug("[CustomerRepo] Klient nie znaleziony dla phone={}, tenant={}", PhoneMasking.mask(phoneNumber), tenantId);
             return Optional.empty();
         }
 
@@ -436,7 +437,7 @@ class CustomerRepository extends TenantAwareRepository {
     @Transactional
     public Customer createFromUnknownCaller(UUID tenantId, String phone) {
         log.info("[CustomerRepo] Auto-tworzenie klienta z nieznanego numeru: phone={}, tenant={}",
-                phone, tenantId);
+                PhoneMasking.mask(phone), tenantId);
 
         List<String> phones = new ArrayList<>();
         phones.add(phone);
@@ -456,7 +457,7 @@ class CustomerRepository extends TenantAwareRepository {
         em.persist(customer);
 
         log.info("[CustomerRepo] Auto-utworzono klienta: customerId={}, phone={}, tenant={}",
-                customer.getCustomerId(), phone, tenantId);
+                customer.getCustomerId(), PhoneMasking.mask(phone), tenantId);
         return customer;
     }
 

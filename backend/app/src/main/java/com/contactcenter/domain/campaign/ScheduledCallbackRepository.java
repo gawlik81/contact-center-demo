@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 
 import lombok.extern.slf4j.Slf4j;
@@ -411,7 +412,7 @@ class ScheduledCallbackRepository extends TenantAwareRepository {
         if (callback.getCallbackId() == null) {
             em.persist(callback);
             log.info("[CallbackRepo] Utworzono callback: callbackId=<nowy>, phone={}, scheduledAt={}, tenant={}",
-                    callback.getPhone(), callback.getScheduledAt(), callback.getTenantId());
+                    PhoneMasking.mask(callback.getPhone()), callback.getScheduledAt(), callback.getTenantId());
             return callback;
         }
 

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import com.contactcenter.security.TenantContext;
@@ -141,7 +142,7 @@ class ContactRepository extends TenantAwareRepository {
             "channel={}, queueId={}, campaignId={}, remoteAddress={}, durationMin={}, durationMax={}, " +
             "page={}, size={}",
         tenantId, agentId, customerId, status, channel,
-        queueId, campaignId, remoteAddress, durationMin, durationMax, page, size);
+        queueId, campaignId, PhoneMasking.mask(remoteAddress), durationMin, durationMax, page, size);
 
     StringBuilder sql = buildBaseSelectSql();
     Map<String, Object> params = buildBaseParams(tenantId);
@@ -2935,7 +2936,7 @@ class ContactRepository extends TenantAwareRepository {
     setTenantContextInDb(tenantId);
 
     log.debug("[ContactRepo] Szukam aktywnego kontaktu social: tenant={}, sender={}, channel={}",
-        tenantId, senderExternalId, channel);
+        tenantId, PhoneMasking.mask(senderExternalId), channel);
 
     @SuppressWarnings("unchecked")
     // BE-224: the status literal below is deliberate, NOT OccupiedSlot.IN_PROGRESS_STATUSES_SQL - it means "open
@@ -2956,7 +2957,7 @@ class ContactRepository extends TenantAwareRepository {
         .getResultList();
 
     log.debug("[ContactRepo] Aktywny kontakt social {}: {}",
-        senderExternalId, results.isEmpty() ? "nie znaleziono" : results.get(0).getContactId());
+        PhoneMasking.mask(senderExternalId), results.isEmpty() ? "nie znaleziono" : results.get(0).getContactId());
 
     return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
   }

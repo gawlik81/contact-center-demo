@@ -60,11 +60,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29; nowy FE-225 ⬜ 2026-12-30) | 2 | 0 | 5 | 0 | 7 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30; nowy FE-226 2026-12-31, ✅ 2026-12-31) | 3 | 0 | 8 | 0 | 11 | 🔧 W toku |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30; nowy FE-226 2026-12-31, ✅ 2026-12-31; nowy FE-227 ⬜ 2027-01-01) | 3 | 0 | 9 | 0 | 12 | 🔧 W toku |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29; FE-222 ✅ 2026-12-30) | 2 | 0 | 2 | 0 | 4 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **189** | **1** | **39** | **1** | **230** |
+| **Razem** | | **190** | **1** | **39** | **1** | **231** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -185,6 +185,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-223 – Odbieranie połączenia: błąd sieci lub 5xx traktowany jak odebranie (Should Have, S) — ⬜ (założony 2026-12-30)
 - FE-224 – Żądania transferu bez limitu czasu (Could Have, S) — ⬜ (założony 2026-12-30)
 - FE-226 – Druga karta przeglądarki: „Odrzuć” na nieaktualnej dzwoniącej kopii może rozłączyć klienta (Must Have, S) — ✅ 2026-12-31
+- FE-227 – Przyjęcie niepotwierdzonego odebrania tylko przy zgodnym identyfikatorze próby (Should Have, S; po BE-471) — ⬜ (założony 2027-01-01)
 
 **Bez epiku – Logowanie web i reset hasła**
 
@@ -10005,6 +10006,33 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności po realizacji:** `Zależy od` brak; `Blokuje` MOB-030; powiązane FE-221 ✅, BE-466 ✅.
+
+---
+
+### FE-227 – Odbieranie połączenia: przyjęcie niepotwierdzonego odebrania tylko przy zgodnym identyfikatorze próby
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-471
+**Status:** ⬜ Do zrobienia (założony 2027-01-01 z review FE-223, zatwierdzony przez właściciela 2027-01-01)
+**Blokuje:** brak; powiązane: FE-223, FE-226 ✅
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
+
+**Opis:** Bez identyfikatora próby karta nie wie, która karta odebrała rozmowę. Jeśli noga Twilio nigdy nie dotarła, a odebrała inna karta, „Odbierz” daje stan `ACTIVE` bez dźwięku, a rozłączenie w tej karcie rozłączyłoby klienta rozmawiającego w drugiej. Karta ma generować identyfikator próby, wysyłać go z `POST /answer` i przyjmować niepotwierdzone odebranie tylko wtedy, gdy `answeredByAttemptId` jest z nim zgodny.
+
+**Kryteria akceptacji:**
+- [ ] Każde `POST /answer` niesie identyfikator próby tej karty
+- [ ] Po błędzie sieci, timeoucie lub 5xx karta przyjmuje rozmowę jako odebraną tylko przy zgodnym `answeredByAttemptId` (odpowiedź sesji, zdarzenie WS, aktywne kontakty)
+- [ ] Przy innym identyfikatorze karta porzuca kopię bez `/hangup`, z czytelnym komunikatem w `pl`, `en`, `de`, `uk`
+- [ ] Brak identyfikatora w odpowiedzi nie jest traktowany jak zgodność i nie prowadzi do `/hangup` cudzej rozmowy
+
+**Testy:** Vitest: zgodny, inny i brakujący identyfikator, dwie karty bez nogi Twilio; `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-471; `Blokuje` brak.
 
 ---
 

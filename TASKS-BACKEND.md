@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28; nowe BE-466, BE-467, BE-468 ⬜ 2026-12-30; nowy BE-469 ⬜ 2026-12-30; BE-466 ✅, nowy BE-470 ⬜ 2026-12-31) | 19 | 0 | 60 | 0 | 79 | — |
-| **RAZEM** | | **329** | **2** | **140** | **3** | **474** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28; nowe BE-466, BE-467, BE-468 ⬜ 2026-12-30; nowy BE-469 ⬜ 2026-12-30; BE-466 ✅, nowy BE-470 ⬜ 2026-12-31; BE-469 ✅, nowe BE-471, BE-472 ⬜ 2027-01-01) | 20 | 0 | 61 | 0 | 81 | — |
+| **RAZEM** | | **331** | **2** | **140** | **3** | **476** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -364,8 +364,10 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-466 | Transfer z konsultacją: bridge wykonany w połowie i brak potwierdzenia przekazania (Must Have) | ✅ Zrobione (2026-12-31) |
 | BE-467 | Inicjator nie dowiaduje się o odrzuceniu lub rozłączeniu konsultacji przez cel (Should Have) | ⬜ Do zrobienia |
 | BE-468 | Rozłączenie klienta w trakcie konsultacji nie kończy nogi konsultacyjnej (Should Have) | ⬜ Do zrobienia |
-| BE-469 | Numery telefonów w logach: komunikat Twilio w `TelephonyException` i webhook przychodzący (Should Have) | ⬜ Do zrobienia |
+| BE-469 | Numery telefonów w logach: komunikat Twilio w `TelephonyException` i webhook przychodzący (Should Have) | ✅ Zrobione (2027-01-01) |
 | BE-470 | Nieudany zapis kontaktu następcy po przekazaniu z konsultacją nie jest uzupełniany (Should Have) | ⬜ Do zrobienia |
+| BE-471 | Identyfikator próby odebrania: która karta odebrała połączenie (Should Have) | ⬜ Do zrobienia |
+| BE-472 | Błędy PostgreSQL logowane przy zapisie kontaktu mogą cytować numery telefonów (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -19895,8 +19897,8 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review BE-360, zatwierdzony przez właściciela 2026-12-30)
-**Blokuje:** brak; powiązane: BE-360 ✅
+**Status:** ✅ Zrobione (2027-01-01; założony 2026-12-30 z review BE-360, zatwierdzony przez właściciela 2026-12-30; gałąź `fix/be469-phone-numbers-in-logs`; CR 3,5/5 → 4/5; pełny `mvn verify`: 7457 testów, 0 failures, 2 skipped)
+**Blokuje:** brak; powiązane: BE-360 ✅, BE-472
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 
@@ -19905,14 +19907,23 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Do zrobienia:** w wyjątkach i logach zostawiać tylko kod błędu i status Twilio (bez komunikatu i przyczyny, które mogą zawierać numer); numery maskować przez `security/PhoneMasking`.
 
 **Kryteria akceptacji:**
-- [ ] Na wymienionych ścieżkach w logach nie ma pełnych numerów telefonów, co potwierdzają testy
-- [ ] Kontrakt błędów API bez zmian albo zmiana opisana
+- [x] Na wymienionych ścieżkach w logach nie ma pełnych numerów telefonów, co potwierdzają testy
+- [x] Kontrakt błędów API bez zmian albo zmiana opisana
 
 **Testy:** jednostkowe z przechwyceniem logów: błąd Twilio z numerem w komunikacie (`placeCall`, oddzwonienia, dialer, handler błędów) i webhook przychodzący.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` brak; `Blokuje` brak.
+**Wynik (2027-01-01, gałąź `fix/be469-phone-numbers-in-logs`):**
+- **Wyjątki Twilio:** przed logami i odpowiedziami API są sprowadzane do typu, kodu i statusu (`TwilioErrors.describe` / `scrub`).
+- **Maskowanie:** numery są maskowane w logach telefonii, dialera, oddzwonień, klientów, kanałów social (WhatsApp) i numerów telefonów tenanta, a także w komunikatach o konflikcie numeru.
+- **Zmiana kontraktu API:** inny tekst `detail` w błędach telefonii (404), w listowaniu numerów Twilio (502) i w obu konfliktach numeru telefonu (409); statusy i `type` bez zmian.
+- **Celowo bez zmian:** plik odrzuconych wierszy importu klientów nadal zawiera surowy wiersz (to dane użytkownika).
+- **Testy:** pełny backendowy `mvn verify`: 7457 testów, 0 failures, 2 skipped.
+- **Code review:** 3,5/5, potem 4/5; wszystkie uwagi poprawione.
+- **Przekazane dalej:** BE-472 (komunikaty błędów PostgreSQL przy zapisie kontaktu).
+
+**Zależności po realizacji:** `Zależy od` brak; `Blokuje` brak; powiązane BE-360 ✅, BE-472.
 
 ---
 
@@ -19941,3 +19952,57 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` BE-466 ✅; `Blokuje` brak.
+
+---
+
+### BE-471 – Identyfikator próby odebrania: serwer wskazuje, która karta odebrała połączenie
+
+**Typ:** Improvement
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2027-01-01 z review FE-223, zatwierdzony przez właściciela 2027-01-01)
+**Blokuje:** FE-227; powiązane: FE-223, FE-226 ✅, MOB-030
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po niepotwierdzonym `POST /answer` (błąd sieci, timeout, 5xx) klient widzi tylko, że rozmowa została odebrana (`answeredByAgent`), ale nie wie, przez którą kartę. Klient wysyła identyfikator próby (np. nagłówek `X-Answer-Attempt-Id`), serwer zapisuje identyfikator pierwszego potwierdzonego odebrania i zwraca go jako `answeredByAttemptId` w sesji rozmowy, w zdarzeniu WS `CALL_ANSWERED_BY_AGENT` i w aktywnych kontaktach.
+
+**Kryteria akceptacji:**
+- [ ] `POST /answer` przyjmuje opcjonalny identyfikator próby; wartość jest walidowana (format i długość), a błędna odrzucana bez zmiany stanu rozmowy
+- [ ] Serwer zapisuje identyfikator pierwszego potwierdzonego odebrania; kolejne wywołania i nieudane próby go nie nadpisują
+- [ ] `answeredByAttemptId` jest zwracany w sesji rozmowy, w `CALL_ANSWERED_BY_AGENT` i w aktywnych kontaktach, z tą samą wartością na wszystkich instancjach
+- [ ] Klient bez identyfikatora (stary web, aplikacja mobilna) działa jak dotąd; pole jest wtedy puste
+
+**Testy:** jednostkowe i kontrolera: pierwsze i powtórne odebranie, nieudana próba, brak i błędny identyfikator, treść zdarzenia WS i odpowiedzi.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` FE-227.
+
+---
+
+### BE-472 – Komunikaty błędów PostgreSQL logowane przy zapisie kontaktu mogą zawierać numery telefonów
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2027-01-01 z review BE-469, zatwierdzony przez właściciela 2027-01-01)
+**Blokuje:** brak; powiązane: BE-469 ✅
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** Komunikaty błędów PostgreSQL logowane przy zapisie kontaktu (`persistContact`, `persistOutboundContact`, `TwilioWebhookController`) mogą cytować wartości z wiersza, w tym numery telefonów. Naprawić centralnie (np. `logServerErrorDetail=false` w konfiguracji połączenia), a nie w każdym miejscu logowania osobno.
+
+**Kryteria akceptacji:**
+- [ ] Błąd bazy przy zapisie kontaktu z numerem telefonu (np. naruszenie ograniczenia) nie zostawia pełnego numeru w logach na żadnej z wymienionych ścieżek, także w przyczynach wyjątku
+- [ ] Poprawka jest centralna i obowiązuje we wszystkich profilach i wszystkich pulach połączeń aplikacji
+- [ ] Logi nadal pozwalają rozpoznać błąd (SQLState, nazwa ograniczenia)
+- [ ] Sprawdzone, czy główna linia komunikatu PostgreSQL (poza `DETAIL`) może cytować wartości; jeśli tak, obsłużone albo opisane z uzasadnieniem
+
+**Testy:** integracyjne na prawdziwej bazie z przechwyceniem logów: naruszenie ograniczenia przy zapisie kontaktu z numerem.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` brak; `Blokuje` brak.

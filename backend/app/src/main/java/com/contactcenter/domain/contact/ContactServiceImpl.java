@@ -2495,7 +2495,8 @@ class ContactServiceImpl implements ContactService {
                 c.getQueueId() == null ? null : c.getQueueId().toString(),
                 queueName,
                 subject instanceof String s && !s.isBlank() ? s : null,
-                false); // answeredByAgent is filled in by the API layer (AgentSelfController)
+                false, // answeredByAgent and answeredByAttemptId are filled in by the API layer (AgentSelfController)
+                null);
     }
 
     @Override

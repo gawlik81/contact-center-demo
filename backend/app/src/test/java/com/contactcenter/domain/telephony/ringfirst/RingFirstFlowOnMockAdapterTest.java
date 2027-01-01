@@ -251,7 +251,7 @@ class RingFirstFlowOnMockAdapterTest {
             verifyNoInteractions(userService);
             assertThat(attempt().outcome()).isEqualTo(AgentLegOutcome.ASSIGN_REFUSED);
             verify(answerClaim).release();
-            verify(answerClaims, never()).notifyAnswered(any(), any(), any(), any());
+            verify(answerClaims, never()).notifyAnswered(any(), any(), any(), any(), any());
             assertThat(endedEvents()).singleElement().satisfies(e ->
                     assertThat(e.outcome()).isEqualTo(AgentLegOutcome.ASSIGN_REFUSED));
             assertThat(adapter.getCallSession(customerCall.getCallId()).getStatus())
@@ -273,6 +273,18 @@ class RingFirstFlowOnMockAdapterTest {
             callback("in-progress", 2, null);
 
             verify(answerClaims).recordAnswered(TENANT, AGENT, contactId.toString());
+        }
+
+        @Test
+        @DisplayName("BE-471: the leg's callback sends the attempt id stored by an earlier /answer")
+        void callbackCarriesStoredAttemptId() {
+            when(answerClaims.recordAnswered(TENANT, AGENT, contactId.toString())).thenReturn("attempt-1");
+            assign();
+            callback("ringing", 1, null);
+
+            callback("in-progress", 2, null);
+
+            verify(answerClaims).notifyAnswered(TENANT, AGENT, contactId.toString(), contactId, "attempt-1");
         }
 
         @Test
@@ -310,7 +322,7 @@ class RingFirstFlowOnMockAdapterTest {
             order.verify(answerClaims).claimAnswer(TENANT, AGENT, contactId.toString());
             order.verify(contactService).assignAgent(contactId, TENANT, AGENT);
             order.verify(answerClaims).recordAnswered(TENANT, AGENT, contactId.toString());
-            order.verify(answerClaims).notifyAnswered(TENANT, AGENT, contactId.toString(), contactId);
+            order.verify(answerClaims).notifyAnswered(TENANT, AGENT, contactId.toString(), contactId, null);
             assertThat(adapter.agentLegEndRequests()).as("the agent's live call is not hung up").isEmpty();
             assertThat(endedEvents()).isEmpty();
             verify(userService).updateStatus(AGENT, new UpdateStatusRequest(UserStatus.BUSY), TENANT);

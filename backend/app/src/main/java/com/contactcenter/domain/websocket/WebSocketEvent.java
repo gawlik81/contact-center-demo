@@ -195,12 +195,15 @@ public record WebSocketEvent(
      *
      * @param callId    the call id as the agent's client knows it (contact id, or the consultation leg id)
      * @param contactId the agent's contact, {@code null} for a consultation leg
+     * @param answeredByAttemptId BE-471: attempt id of the first confirmed answer, {@code null} (omitted) if none
      */
-    public static WebSocketEvent callAnsweredByAgent(UUID tenantId, String callId, UUID contactId) {
+    public static WebSocketEvent callAnsweredByAgent(UUID tenantId, String callId, UUID contactId,
+                                                     String answeredByAttemptId) {
         return new WebSocketEvent(
                 TYPE_CALL_ANSWERED_BY_AGENT,
                 tenantId,
-                new CallAnsweredByAgentPayload(callId, contactId != null ? contactId.toString() : null),
+                new CallAnsweredByAgentPayload(callId, contactId != null ? contactId.toString() : null,
+                        answeredByAttemptId),
                 Instant.now()
         );
     }
@@ -503,7 +506,9 @@ public record WebSocketEvent(
     public record CallAnsweredByAgentPayload(
             String callId,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
-            String contactId
+            String contactId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String answeredByAttemptId
     ) {
     }
 

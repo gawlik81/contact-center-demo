@@ -294,7 +294,8 @@ public class SecurityConfig {
                 "Content-Type",
                 "Accept",
                 "X-Request-Id",
-                "X-Tenant-Id"
+                "X-Tenant-Id",
+                "X-Answer-Attempt-Id"
         ));
 
         // Eksponowane nagłówki (dostępne przez JavaScript po stronie klienta)

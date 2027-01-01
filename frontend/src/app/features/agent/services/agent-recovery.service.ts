@@ -513,7 +513,7 @@ export class AgentRecoveryService {
     if (tab?.originalContactId === undefined) return;
     const generation = this.generation;
     this.http
-      .get<{ answeredByAgent?: boolean }>(
+      .get<{ answeredByAgent?: boolean; answeredByAttemptId?: string | null }>(
         `${environment.apiUrl}/telephony/calls/${encodeURIComponent(leg)}/session`,
         { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
       )
@@ -521,7 +521,12 @@ export class AgentRecoveryService {
       .subscribe({
         next: (body) => {
           if (generation !== this.generation || body?.answeredByAgent !== true) return;
-          this.softphoneService.answeredByAgent({ callId: leg, contactId: null });
+          const { answeredByAttemptId } = body;
+          this.softphoneService.answeredByAgent({
+            callId: leg,
+            contactId: null,
+            answeredByAttemptId,
+          });
         },
         error: () => undefined,
       });
@@ -629,14 +634,22 @@ export class AgentRecoveryService {
       const contact: ActiveContactResponse =
         answered && listed.phase === 'RINGING' ? { ...listed, phase: 'IN_PROGRESS' } : listed;
       const item: Item = { contact, type: toContactType(contact.channel), index };
-      // A copy still ringing here is stale (the event was missed): drop it.
+      // The event may have been missed: a copy still ringing here is stale or, by the attempt id,
+      // this tab's own answer. The id also settles a copy that already left RINGING.
       const current = this.softphoneService.session();
-      if (answered && current?.state === 'RINGING' && current.contactId === contact.contactId) {
+      const ringing = current?.state === 'RINGING';
+      if (
+        answered &&
+        current?.contactId === contact.contactId &&
+        (ringing || contact.answeredByAttemptId)
+      ) {
         this.softphoneService.answeredByAgent({
           callId: contact.contactId,
           contactId: contact.contactId,
+          answeredByAttemptId: contact.answeredByAttemptId,
         });
-        return;
+        // Given up to another tab: no new card from this same answer.
+        if (ringing || this.softphoneService.session() === null) return;
       }
       // Closed, rejected, released or finished here after the request left: the answer is stale.
       if (closedSince.has(contact.contactId)) return;

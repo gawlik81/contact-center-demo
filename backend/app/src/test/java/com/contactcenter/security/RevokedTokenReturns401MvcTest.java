@@ -271,7 +271,7 @@ class RevokedTokenReturns401MvcTest {
         mockMvc.perform(options(URL)
                         .header("Origin", "http://localhost:4200")
                         .header("Access-Control-Request-Method", "GET")
-                        .header("Access-Control-Request-Headers", "authorization"))
+                        .header("Access-Control-Request-Headers", "authorization, x-answer-attempt-id"))
                 .andExpect(status().isOk());
     }
 }

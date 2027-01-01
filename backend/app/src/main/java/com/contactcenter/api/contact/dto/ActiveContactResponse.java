@@ -1,5 +1,6 @@
 package com.contactcenter.api.contact.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 
 /**
@@ -25,6 +26,8 @@ import java.time.Instant;
  * @param subject            e-mail subject from {@code channel_metadata.subject}, otherwise null
  * @param answeredByAgent    PHONE only (false otherwise): the requesting agent has answered this call, in any tab or
  *                           device (FE-226); an answer still in flight does not count
+ * @param answeredByAttemptId attempt id of the first confirmed answer (BE-471); absent when not answered or answered
+ *                            without one
  */
 public record ActiveContactResponse(
         String contactId,
@@ -42,11 +45,13 @@ public record ActiveContactResponse(
         String queueId,
         String queueName,
         String subject,
-        boolean answeredByAgent
+        boolean answeredByAgent,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String answeredByAttemptId
 ) {
 
-    public ActiveContactResponse withAnsweredByAgent(boolean answered) {
+    public ActiveContactResponse withAnswer(boolean answered, String attemptId) {
         return new ActiveContactResponse(contactId, channel, direction, status, phase, assignedAt, startedAt, endedAt,
-                wrapUpStartedAt, customerId, customerIdentifier, customerName, queueId, queueName, subject, answered);
+                wrapUpStartedAt, customerId, customerIdentifier, customerName, queueId, queueName, subject, answered,
+                attemptId);
     }
 }

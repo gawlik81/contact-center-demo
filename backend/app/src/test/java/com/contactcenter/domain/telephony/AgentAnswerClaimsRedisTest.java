@@ -49,13 +49,38 @@ class AgentAnswerClaimsRedisTest {
         assertThat(claims.claimReject(tenant, agent, "c1")).isEmpty();
         assertThat(claims.isAnswered(tenant, agent, "c1")).as("still in flight").isFalse();
 
-        first.confirm();
+        first.confirm(null);
         AgentAnswerClaims.Claim third = claims.claimAnswer(tenant, agent, "c1").orElseThrow();
         third.release();
 
         assertThat(claims.claimReject(tenant, agent, "c1")).isEmpty();
         assertThat(redis.getExpire("call-answer-claim:" + tenant + ":" + agent + ":c1"))
                 .isGreaterThan(Duration.ofHours(23).toSeconds());
+    }
+
+    @Test
+    @DisplayName("BE-471: the first confirmation's attempt id is kept, also for a second instance; none stays none")
+    void attemptId() {
+        AgentAnswerClaims other = new AgentAnswerClaims(redis, mock(WebSocketEventBroadcaster.class));
+        AgentAnswerClaims.Claim failed = claims.claimAnswer(tenant, agent, "c1").orElseThrow();
+        failed.release();
+        assertThat(claims.attemptIdForRead(tenant, agent, "c1")).isNull();
+
+        assertThat(claims.claimAnswer(tenant, agent, "c1").orElseThrow().confirm("a")).isEqualTo("a");
+        assertThat(other.claimAnswer(tenant, agent, "c1").orElseThrow().confirm("b")).isEqualTo("a");
+        assertThat(other.recordAnswered(tenant, agent, "c1")).isEqualTo("a");
+        assertThat(other.attemptIdForRead(tenant, agent, "c0", "c1")).isEqualTo("a");
+        assertThat(redis.getExpire("call-answer-attempt-claim:" + tenant + ":" + agent + ":c1"))
+                .isGreaterThan(Duration.ofHours(23).toSeconds());
+
+        claims.claimAnswer(tenant, agent, "c3").orElseThrow().confirmRefused();
+        assertThat(claims.isAnswered(tenant, agent, "c3")).isTrue();
+        assertThat(claims.attemptIdForRead(tenant, agent, "c3")).isNull();
+        assertThat(claims.claimAnswer(tenant, agent, "c3").orElseThrow().confirm("c")).isEqualTo("c");
+
+        assertThat(claims.claimAnswer(tenant, agent, "c2").orElseThrow().confirm(null)).isNull();
+        assertThat(claims.claimAnswer(tenant, agent, "c2").orElseThrow().confirm("b")).isNull();
+        assertThat(claims.attemptIdForRead(tenant, agent, "c2")).isNull();
     }
 
     @Test

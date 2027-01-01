@@ -196,3 +196,4 @@
 - [BE-358 obecnosc i routing agenta MOBILE](project_be358_mobile_presence_routing.md) — limit ciszy per tenant, AgentChannelEligibility, heartbeat, sweeper bez TenantContext
 - [BE-359 mobilny AFTER_CONTACT + auto-powrot (EPIC-36)](project_be359_mobile_acw.md) — Redis ZSET + CAS po status_changed_at, znacznik nogi telefonu, guardy @Scheduled
 - [BE-360 outbound dla agenta MOBILE](project_be360_outbound.md) — wspólny OutboundCallService, noga intent=outbound, TTL porzuconej rezerwacji, tłumienie drugiego CALL_HANGUP
+- [BE-471 ID próby odebrania](project_be471_answer_attempt_id.md) — CONFIRM Lua przechowuje pierwszy ID; nowe ścieżki muszą go przekazać

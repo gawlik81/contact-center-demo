@@ -8,6 +8,7 @@ import { Subject, of } from 'rxjs';
 import { CallLifecycleService } from './call-lifecycle.service';
 import {
   ANSWER_CHECK_TIMEOUT_MS,
+  ANSWER_LEG_HOLD_MS,
   CALL_ACTION_TIMEOUT_MS,
   SoftphoneService,
 } from './softphone.service';
@@ -531,6 +532,20 @@ describe('unconfirmed answer (FE-223)', () => {
     expect(toasts()).toEqual([]);
   });
 
+  it('FE-227: another id after the fallback moved the agent to BUSY takes the server status', () => {
+    answer();
+    const req = request('answer');
+    vi.advanceTimersByTime(10_000);
+    TestBed.tick();
+    expect(currentStatus()).toBe('BUSY');
+    req.flush({ answeredByAttemptId: 'another-tab' });
+    TestBed.tick();
+
+    expect(softphone.session()).toBeNull();
+    expect(toasts()).toEqual(['agent.incomingCall.answeredElsewhere']);
+    expect(status.resync).toHaveBeenCalled();
+  });
+
   it('401 drops the card as before, with no check and no message', () => {
     answer();
     fail(401);
@@ -545,5 +560,278 @@ describe('unconfirmed answer (FE-223)', () => {
     TestBed.tick();
     expect(softphone.session()).toBeNull();
     expect(toasts()).toEqual(['agent.softphone.errors.answer.noDialTarget']);
+  });
+});
+
+/** FE-227: the server names the attempt that answered, so one tab never takes another's call. */
+describe('answer attempt id (FE-227)', () => {
+  let http: HttpTestingController;
+  let tabA: SoftphoneService;
+  let tabB: SoftphoneService;
+  let elsewhere: string[];
+
+  const HEADER = 'X-Answer-Attempt-Id';
+  const ring = (tab: SoftphoneService) =>
+    tab.incomingCall({
+      contactId: 'c-1',
+      customerName: 'Jan',
+      customerPhone: '+48000000000',
+      queueName: '',
+    });
+  const request = (action: string) => http.expectOne((r) => r.url.endsWith(`/c-1/${action}`));
+  /** Clicks "Answer" and returns the request with the id it carries. */
+  const answer = (tab: SoftphoneService) => {
+    tab.answerCall();
+    const req = request('answer');
+    return { req, id: req.request.headers.get(HEADER)! };
+  };
+  const noHangup = (tab: SoftphoneService) => {
+    tab.hangupCall();
+    http.expectNone((r) => r.url.endsWith('/hangup'));
+  };
+  const leg = (tab: SoftphoneService) => {
+    const call = {
+      on: vi.fn(),
+      accept: vi.fn(),
+      ignore: vi.fn(),
+      disconnect: vi.fn(),
+      reject: vi.fn(),
+      status: vi.fn((): string => (call.accept.mock.calls.length ? 'open' : 'pending')),
+    };
+    (tab as unknown as { handleIncomingCall(c: unknown): void }).handleIncomingCall(call);
+    return call;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([errorHandlerInterceptor])),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: NotificationService, useValue: { error: vi.fn(), warning: vi.fn() } },
+        { provide: TranslocoService, useValue: { translate: (k: string) => k } },
+      ],
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    http = TestBed.inject(HttpTestingController);
+    tabA = TestBed.inject(SoftphoneService);
+    // A second browser tab: its own service, the same backend.
+    tabB = TestBed.runInInjectionContext(() => new SoftphoneService());
+    elsewhere = [];
+    tabB.answeredElsewhere$.subscribe((id) => elsewhere.push(id));
+    ring(tabA);
+    ring(tabB);
+  });
+
+  afterEach(() => {
+    tabA.ngOnDestroy();
+    tabB.ngOnDestroy();
+    http.verify();
+    vi.useRealTimers();
+  });
+
+  it('sends one id per tab, the same on every retry', () => {
+    const first = answer(tabA);
+    first.req.error(new ProgressEvent('error'));
+    request('session').flush({ answeredByAgent: false });
+    const retry = answer(tabA);
+    const other = answer(tabB);
+
+    expect(first.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(retry.id).toBe(first.id);
+    expect(other.id).not.toBe(first.id);
+    retry.req.flush({ answeredByAttemptId: retry.id });
+    other.req.flush({ answeredByAttemptId: retry.id });
+  });
+
+  it.each([
+    ['a network error', 0],
+    ['a 503', 503],
+  ])('matching id in the session after %s: answered, without a leg', (_name, status) => {
+    const answered: string[] = [];
+    tabA.answered$.subscribe((id) => answered.push(id));
+    const { req, id } = answer(tabA);
+    if (status === 0) req.error(new ProgressEvent('error'));
+    else req.flush(null, { status, statusText: 'e' });
+    request('session').flush({ answeredByAgent: true, answeredByAttemptId: id });
+
+    expect(tabA.session()?.state).toBe('ACTIVE');
+    expect(answered).toEqual(['c-1']);
+    // The leg that arrives later is taken at once.
+    expect(leg(tabA).accept).toHaveBeenCalledTimes(1);
+  });
+
+  it('two tabs, no leg: the second one gets a 200 with the first id and drops its copy', () => {
+    const answered: string[] = [];
+    tabB.answered$.subscribe((id) => answered.push(id));
+    const a = answer(tabA);
+    a.req.flush({ answeredByAttemptId: a.id });
+    const b = answer(tabB);
+    b.req.flush({ answeredByAttemptId: a.id });
+
+    expect(tabA.session()?.state).toBe('ACTIVE');
+    expect(tabB.session()).toBeNull();
+    expect(elsewhere).toEqual(['c-1']);
+    expect(answered).toEqual([]);
+    noHangup(tabB);
+  });
+
+  it('two tabs, lost response: the other id in the session drops the copy', () => {
+    const a = answer(tabA);
+    a.req.flush({ answeredByAttemptId: a.id });
+    answer(tabB).req.error(new ProgressEvent('error'));
+    request('session').flush({ answeredByAgent: true, answeredByAttemptId: a.id });
+
+    expect(tabB.session()).toBeNull();
+    expect(elsewhere).toEqual(['c-1']);
+    noHangup(tabB);
+  });
+
+  it('another id by event drops a ringing copy and an open request, and takes no audio', () => {
+    const call = leg(tabB);
+    const b = answer(tabB);
+    tabB.answeredByAgent({ callId: 'CA1', contactId: 'c-1', answeredByAttemptId: 'other' });
+
+    expect(tabB.session()).toBeNull();
+    expect(elsewhere).toEqual(['c-1']);
+    // The late response of this tab changes nothing.
+    b.req.flush({ answeredByAttemptId: 'other' });
+    vi.advanceTimersByTime(CALL_ACTION_TIMEOUT_MS);
+    expect(call.accept).not.toHaveBeenCalled();
+    expect(call.reject).not.toHaveBeenCalled();
+    expect(elsewhere).toEqual(['c-1']);
+    noHangup(tabB);
+  });
+
+  it('matching id by event adopts a ringing-again card and connects its leg', () => {
+    const call = leg(tabA);
+    const { req, id } = answer(tabA);
+    req.error(new ProgressEvent('error'));
+    request('session').flush({ answeredByAgent: false });
+    expect(tabA.session()?.state).toBe('RINGING');
+
+    tabA.answeredByAgent({ callId: 'CA1', contactId: 'c-1', answeredByAttemptId: id });
+    expect(tabA.session()?.state).toBe('ACTIVE');
+    expect(call.accept).toHaveBeenCalledTimes(1);
+  });
+
+  it('matching id by event while the request hangs takes the leg once', () => {
+    const answered: string[] = [];
+    tabA.answered$.subscribe((id) => answered.push(id));
+    const call = leg(tabA);
+    const { req, id } = answer(tabA);
+    tabA.answeredByAgent({ callId: 'CA1', contactId: 'c-1', answeredByAttemptId: id });
+    expect(call.accept).toHaveBeenCalledTimes(1);
+
+    req.error(new ProgressEvent('error'));
+    expect(call.accept).toHaveBeenCalledTimes(1);
+    expect(answered).toEqual(['c-1']);
+  });
+
+  it('never cuts audio connected in this tab, whatever id the server names', () => {
+    const call = leg(tabB);
+    const b = answer(tabB);
+    vi.advanceTimersByTime(ANSWER_LEG_HOLD_MS);
+    b.req.flush({ answeredByAttemptId: 'other' });
+
+    expect(tabB.session()?.state).toBe('ACTIVE');
+    expect(call.disconnect).not.toHaveBeenCalled();
+    expect(elsewhere).toEqual([]);
+  });
+
+  const emit = (call: ReturnType<typeof leg>, name: string) =>
+    (call.on.mock.calls.find(([event]) => event === name)![1] as () => void)();
+  const otherEvent = () =>
+    tabB.answeredByAgent({ callId: 'CA1', contactId: 'c-1', answeredByAttemptId: 'other' });
+  /** "Answer" clicked and the fallback has accepted the leg, which reports `status`. */
+  const accepted = (status: string) => {
+    const call = leg(tabB);
+    call.status.mockImplementation(() => status);
+    const { req } = answer(tabB);
+    vi.advanceTimersByTime(ANSWER_LEG_HOLD_MS);
+    return { call, req };
+  };
+
+  it.each(['200', 'session check', 'event', 'nothing yet'])(
+    'audio was here (other id by %s): the card survives the leg ending, for the disposition',
+    (path) => {
+      const { call, req } = accepted('open');
+      if (path === 'session check') {
+        req.error(new ProgressEvent('error'));
+        request('session').flush({ answeredByAttemptId: 'other' });
+      } else {
+        if (path === 'event') otherEvent();
+        req.flush({ answeredByAttemptId: path === '200' ? 'other' : null });
+      }
+      call.status.mockImplementation(() => 'closed');
+      emit(call, 'disconnect');
+      otherEvent();
+
+      expect(tabB.session()?.state).toBe('ACTIVE');
+      expect(elsewhere).toEqual([]);
+      tabB.remoteHangup();
+      expect(tabB.session()?.state).toBe('ENDED');
+    },
+  );
+
+  it('a card ringing again after an accepted leg ended yields to another tab id', () => {
+    const { call, req } = accepted('connecting');
+    call.status.mockImplementation(() => 'closed');
+    emit(call, 'disconnect');
+    req.error(new ProgressEvent('error'));
+    request('session').flush({ answeredByAgent: false });
+    expect(tabB.session()?.state).toBe('RINGING');
+
+    otherEvent();
+    expect(tabB.session()).toBeNull();
+    expect(elsewhere).toEqual(['c-1']);
+    noHangup(tabB);
+  });
+
+  it.each(['200', 'session check', 'event'])(
+    'a still connecting leg (other id by %s) is kept until Twilio cancels it',
+    (path) => {
+      const answered: string[] = [];
+      tabB.answered$.subscribe((id) => answered.push(id));
+      const { call, req } = accepted('connecting');
+      if (path === 'session check') {
+        req.error(new ProgressEvent('error'));
+        request('session').flush({ answeredByAttemptId: 'other' });
+      } else {
+        if (path === 'event') otherEvent();
+        req.flush({ answeredByAttemptId: 'other' });
+      }
+
+      expect(tabB.session()?.state).toBe('ACTIVE');
+      expect(tabB.isAnswerUnconfirmed('c-1')).toBe(false);
+      expect(answered).toEqual(['c-1']);
+      expect(call.disconnect).not.toHaveBeenCalled();
+
+      emit(call, 'cancel');
+      expect(tabB.session()).toBeNull();
+      expect(elsewhere).toEqual(['c-1']);
+      noHangup(tabB);
+    },
+  );
+
+  it.each([{}, null, { answeredByAttemptId: null }])(
+    'an older backend (%j): a normal answer still works',
+    (body) => {
+      const call = leg(tabA);
+      answer(tabA).req.flush(body);
+      expect(tabA.session()?.state).toBe('ACTIVE');
+      expect(call.accept).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('no id is not a match: without a leg the card rings again and cannot hang up', () => {
+    answer(tabB).req.error(new ProgressEvent('error'));
+    request('session').flush({ answeredByAgent: true });
+
+    expect(tabB.session()?.state).toBe('RINGING');
+    expect(elsewhere).toEqual([]);
+    noHangup(tabB);
   });
 });

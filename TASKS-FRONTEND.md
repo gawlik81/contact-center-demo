@@ -58,13 +58,13 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 13 | 0 | 4 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29; nowy FE-225 ⬜ 2026-12-30) | 2 | 0 | 5 | 0 | 7 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29; nowy FE-225 ⬜ 2026-12-30; FE-225 ✅ 2027-01-01) | 3 | 0 | 4 | 0 | 7 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30; nowy FE-226 2026-12-31, ✅ 2026-12-31; nowy FE-227 ⬜ 2027-01-01) | 3 | 0 | 9 | 0 | 12 | 🔧 W toku |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30; nowy FE-226 2026-12-31, ✅ 2026-12-31; nowy FE-227 ⬜ 2027-01-01; FE-223 ✅ 2027-01-01) | 4 | 0 | 8 | 0 | 12 | 🔧 W toku |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29; FE-222 ✅ 2026-12-30) | 2 | 0 | 2 | 0 | 4 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **190** | **1** | **39** | **1** | **231** |
+| **Razem** | | **192** | **1** | **37** | **1** | **231** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -164,7 +164,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 - FE-218 – Powód przerwy po nieodebranym połączeniu na telefonie (agent i supervisor) (Should Have, S; zależy od BE-357 ✅) — ✅ (Zrobione 2026-12-29)
 - FE-219 – Panel administratora: ustawienia aplikacji mobilnej — czas dzwonienia i limit ciszy (Should Have, S; zależy od BE-357 ✅, BE-358 ✅, BE-359 ✅) — ✅ (Zrobione 2026-12-29)
-- FE-225 – Podwójne i nieprzetłumaczone toasty dla nowych kodów 409 z BE-360 (Should Have, S; po BE-360) — ⬜ (założony 2026-12-30)
+- FE-225 – Podwójne i nieprzetłumaczone toasty dla nowych kodów 409 z BE-360 (Should Have, S; po BE-360) — ✅ (Zrobione 2027-01-01)
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -182,7 +182,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-217 – Panel: „Odrzuć” zwraca telefon do kolejki, z komunikatem o wyniku (Must Have, S; po BE-443) — ⬜ (założony 2026-12-28)
 - FE-220 – Dane pluginu przy połączeniu: panel nie pokazuje `pluginDisplayData` i `pluginWarning` (Should Have, M) — ⬜ (założony 2026-12-28)
 - FE-221 – Softphone: pozostałe połknięte błędy akcji rozmowy (zakończenie i anulowanie transferu, rozłączenie, odrzucenie, token, wstrzymanie, wyciszenie) (Should Have, M; zależy od FE-210 ✅) — ✅ (Zrobione 2026-12-30)
-- FE-223 – Odbieranie połączenia: błąd sieci lub 5xx traktowany jak odebranie (Should Have, S) — ⬜ (założony 2026-12-30)
+- FE-223 – Odbieranie połączenia: błąd sieci lub 5xx traktowany jak odebranie (Should Have, S) — ✅ (Zrobione 2027-01-01)
 - FE-224 – Żądania transferu bez limitu czasu (Could Have, S) — ⬜ (założony 2026-12-30)
 - FE-226 – Druga karta przeglądarki: „Odrzuć” na nieaktualnej dzwoniącej kopii może rozłączyć klienta (Must Have, S) — ✅ 2026-12-31
 - FE-227 – Przyjęcie niepotwierdzonego odebrania tylko przy zgodnym identyfikatorze próby (Should Have, S; po BE-471) — ⬜ (założony 2027-01-01)
@@ -9897,18 +9897,28 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
-**Blokuje:** brak; powiązane: FE-221 ✅, BE-447
+**Status:** ✅ Zrobione (2027-01-01, gałąź `fix/fe223-fe225-call-errors`; założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
+**Blokuje:** brak; powiązane: FE-221 ✅, BE-447, BE-471, FE-227
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
 
 **Opis:** Błąd sieci lub odpowiedź 5xx przy odbieraniu połączenia jest liczony jako odebranie; agent widzi tylko globalny toast. Obsłużyć tak jak akcje z FE-221 (jeden komunikat, stan UI zgodny z serwerem).
 
 **Kryteria akceptacji:**
-- [ ] Po błędzie sieci, timeoucie lub 5xx panel nie pokazuje rozmowy jako odebranej bez potwierdzenia
-- [ ] Agent widzi jeden czytelny komunikat (bez dodatkowego globalnego toastu) i może ponowić
-- [ ] Komunikaty w `pl`, `en`, `de`, `uk`
-- [ ] Ścieżki 401 i niedokończonego MFA bez zmian
+- [x] Po błędzie sieci, timeoucie lub 5xx panel nie pokazuje rozmowy jako odebranej bez potwierdzenia
+- [x] Agent widzi jeden czytelny komunikat (bez dodatkowego globalnego toastu) i może ponowić
+- [x] Komunikaty w `pl`, `en`, `de`, `uk`
+- [x] Ścieżki 401 i niedokończonego MFA bez zmian
+
+**Wynik (2027-01-01, gałąź `fix/fe223-fe225-call-errors`):**
+- **Limit czasu:** 30 s na `/answer`. Po błędzie sieci, timeoucie lub 5xx panel sprawdza sesję rozmowy (`GET …/calls/{contactId}/session`).
+- **Wynik sprawdzenia:** przy otwartej nodze Twilio rozmowa zostaje aktywna; gdy Twilio anulował nogę, karta jest porzucana bez `/hangup`; w pozostałych przypadkach karta znów dzwoni i „Odbierz” ponawia (bezpieczne, ten sam agent).
+- **404/403 przy sprawdzeniu:** karta jest porzucana.
+- **Znane ograniczenia:**
+  - jeśli noga nigdy nie dotarła, a odebrała inna karta, ta karta dzwoni dalej, „Odbierz” daje `ACTIVE` bez dźwięku, a rozłączenie rozłączyłoby klienta drugiej karty. Obejmują to BE-471 + FE-227 (⬜);
+  - po przeładowaniu strony odebrana rozmowa bez nogi nadal pokazuje kartę „nieprzywrócona” (bez ticketu).
+- **Weryfikacja:** frontend 2553 testy, lint, `format:check` i build OK. **Niesprawdzone w przeglądarce ani na prawdziwym Twilio**; teksty DE i UK niesprawdzone przez native speakera.
+- **Code review (wspólne z FE-225):** 3,5/5 → 3/5 → 4/5; uwagi z ostatniej rundy poprawione bez kolejnej rundy.
 
 **Testy:** Vitest: sukces, odmowa, błąd sieci, 5xx; `npm run lint`, `npm run format:check`, `npm run build`.
 
@@ -9951,7 +9961,7 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-360 ✅ (2026-12-30)
-**Status:** ⬜ Do zrobienia (założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
+**Status:** ✅ Zrobione (2027-01-01, gałąź `fix/fe223-fe225-call-errors`; założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
 **Blokuje:** brak; powiązane: BE-360, FE-180 ✅
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
@@ -9959,10 +9969,16 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Opis:** Zakładka klientów (`features/agent/pages/customers/agent-customers-tab.component.ts`, `onInitiateCall`) nie używa `SKIP_ERROR_TOAST`, więc dla `AGENT_BUSY`, `AGENT_LEG_FAILED` i `NO_DIAL_TARGET` pojawiają się dwa toasty, z czego jeden z polskim tekstem serwera także w wersji EN i DE. Dialer obsługuje tylko `AGENT_BUSY` (mapowanie w `shared/utils/manual-call-error.util.ts`).
 
 **Kryteria akceptacji:**
-- [ ] Zakładka klientów: dokładnie jeden przetłumaczony komunikat dla `AGENT_BUSY`, `AGENT_LEG_FAILED` i `NO_DIAL_TARGET`, bez globalnego toastu i bez tekstu serwera
-- [ ] Dialer: przetłumaczony komunikat dla każdego z trzech kodów
-- [ ] Pozostałe błędy nadal dają dokładnie jeden komunikat
-- [ ] Komunikaty w `pl`, `en`, `de`, `uk`
+- [x] Zakładka klientów: dokładnie jeden przetłumaczony komunikat dla `AGENT_BUSY`, `AGENT_LEG_FAILED` i `NO_DIAL_TARGET`, bez globalnego toastu i bez tekstu serwera
+- [x] Dialer: przetłumaczony komunikat dla każdego z trzech kodów
+- [x] Pozostałe błędy nadal dają dokładnie jeden komunikat
+- [x] Komunikaty w `pl`, `en`, `de`, `uk`
+
+**Wynik (2027-01-01, gałąź `fix/fe223-fe225-call-errors`):**
+- **Kody 409:** `AGENT_BUSY`, `AGENT_LEG_FAILED` i `NO_DIAL_TARGET` przy połączeniu wychodzącym dają dokładnie jeden przetłumaczony toast (`pl`, `en`, `de`, `uk`).
+- **Połączenie ad hoc:** błąd sieci mówi, że wynik jest nieznany (połączenie mogło zostać zainicjowane).
+- **Weryfikacja:** frontend 2553 testy, lint, `format:check` i build OK. **Niesprawdzone w przeglądarce ani na prawdziwym Twilio**; teksty DE i UK niesprawdzone przez native speakera.
+- **Code review (wspólne z FE-223):** 3,5/5 → 3/5 → 4/5; uwagi z ostatniej rundy poprawione bez kolejnej rundy.
 
 **Testy:** Vitest: mapowanie trzech kodów i jeden toast w zakładce klientów i w dialerze; `npm run lint`, `npm run format:check`, `npm run build`.
 

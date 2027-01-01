@@ -488,7 +488,11 @@
           "bridgeRetryNeeded": "Nie rozłączono, bo klient mógł już zostać przekazany. Wybierz „Przekaż”, aby to sprawdzić.",
           "bridgeHandedOver": "Przekazanie prawdopodobnie się powiodło, więc zamknęliśmy rozmowę u Ciebie. Jeśli nie masz pewności, potwierdź to z odbiorcą.",
           "consultCancel": "Nie rozłączono konsultacji. Druga strona może nadal być na linii. Spróbuj anulować ponownie.",
-          "consultLeft": "Nie rozłączono konsultacji. Druga strona może nadal być na linii."
+          "consultLeft": "Nie rozłączono konsultacji. Druga strona może nadal być na linii.",
+          "answer": "Brak potwierdzenia odebrania. Jeśli telefon nadal dzwoni, spróbuj odebrać ponownie.",
+          "answerUnchecked": "Brak potwierdzenia odebrania, ale dźwięk jest połączony. Sprawdź, czy słyszysz klienta.",
+          "answerAgain": "Połączenie odebrane, ale dźwięk nie jest połączony. Naciśnij „Odbierz”, aby się połączyć.",
+          "answerNeutral": "Brak potwierdzenia odebrania. Sprawdź, czy słyszysz klienta."
         }
       },
       "callNotRestored": {
@@ -578,6 +582,7 @@
       "limitGeneral": "Osiągnąłeś limit aktywnych kontaktów.",
       "endedBeforeAnswer": "Połączenie zakończyło się, zanim udało się je odebrać.",
       "answeredElsewhere": "Połączenie odebrano już w innej karcie lub na innym urządzeniu.",
+      "answerNotVerified": "Nie udało się potwierdzić odebrania w tej karcie. Połączenie mogło zostać odebrane gdzie indziej albo rozmówca się rozłączył. Jeśli nie widzisz go w innej karcie, odśwież stronę.",
       "offeredOnPhone": "Ta rozmowa dzwoni na Twoim telefonie. Odbierz ją tam.",
       "offerGone": "Ta rozmowa nie jest już do Ciebie kierowana.",
       "withdrawn": {
@@ -724,6 +729,7 @@
       "callPaused": "Wybieranie wstrzymane, spróbuj za chwilę ({{ phone }})",
       "callSystemBusy": "System chwilowo zajęty, spróbuj za chwilę",
       "callAgentBusy": "Masz już aktywne połączenie lub trwa wybieranie. Dokończ je, zanim zadzwonisz ponownie.",
+      "callAgentLegFailed": "Nie udało się zadzwonić na Twój telefon, więc połączenie zostało przerwane. Sprawdź telefon i spróbuj ponownie.",
       "callRecordUnavailable": "Ten rekord został już pobrany przez innego agenta lub zmienił status. Lista została odświeżona.",
       "callOutcomeUnknown": "Błąd serwera: połączenie mogło zostać zainicjowane. Sprawdź softphone i status rekordu, zanim zadzwonisz ponownie.",
       "cooldownSeconds": "{{ seconds }} s"
@@ -987,6 +993,8 @@
       "selectPhone": "Wybierz numer",
       "callInitiated": "Połączenie zostało zainicjowane",
       "callError": "Nie udało się zainicjować połączenia",
+      "callCustomerNotFound": "Nie znaleziono klienta. Wyszukaj go ponownie.",
+      "callOutcomeUnknown": "Brak potwierdzenia z serwera. Połączenie mogło zostać zainicjowane, więc sprawdź softphone, zanim zadzwonisz ponownie.",
       "sendEmail": "Wyślij email",
       "viewContactDetails": "Szczegóły kontaktu"
     },

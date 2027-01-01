@@ -104,3 +104,4 @@
 - [FE-219 mobile app settings](./project_fe219_mobile_app_settings.md) – ADMIN reads tenant via GET /tenants/{id}/config, not GET /tenants/{id}
 - [FE-221 call action failures](./project_fe221_call_action_failures.md) – hangup/bridge/cancel wait for the server; flush /hangup in tests before ENDED
 - [BE-433 offer withdrawn](./project_be433_offer_withdrawn.md) – BUSY after /answer only, withdraw/CALL_OUTBOUND ordering, worktree npm test
+- [FE-223 unconfirmed answer](./project_fe223_unconfirmed_answer.md) – /session check, ring again, drop only when Twilio cancels the leg; 409 code vs error

@@ -488,7 +488,11 @@
           "bridgeRetryNeeded": "Nicht getrennt, weil der Kunde bereits weitergeleitet sein könnte. Wählen Sie „Abschließen“, um das zu prüfen.",
           "bridgeHandedOver": "Die Übergabe war wahrscheinlich erfolgreich, daher wurde der Anruf bei Ihnen beendet. Fragen Sie im Zweifel beim Empfänger nach.",
           "consultCancel": "Die Rückfrage wurde nicht beendet. Die Gegenseite ist eventuell noch in der Leitung. Brechen Sie erneut ab.",
-          "consultLeft": "Die Rückfrage wurde nicht beendet. Die Gegenseite ist eventuell noch in der Leitung."
+          "consultLeft": "Die Rückfrage wurde nicht beendet. Die Gegenseite ist eventuell noch in der Leitung.",
+          "answer": "Die Annahme wurde nicht bestätigt. Falls es weiter klingelt, nehmen Sie den Anruf erneut an.",
+          "answerUnchecked": "Die Annahme wurde nicht bestätigt, aber die Audioverbindung steht. Prüfen Sie, ob Sie den Kunden hören.",
+          "answerAgain": "Der Anruf wurde angenommen, aber der Ton ist nicht verbunden. Drücken Sie „Annehmen“, um sich zu verbinden.",
+          "answerNeutral": "Die Annahme wurde nicht bestätigt. Prüfen Sie, ob Sie den Kunden hören."
         }
       },
       "callNotRestored": {
@@ -578,6 +582,7 @@
       "limitGeneral": "Sie haben das Limit aktiver Kontakte erreicht.",
       "endedBeforeAnswer": "Der Anruf wurde beendet, bevor er angenommen werden konnte.",
       "answeredElsewhere": "Der Anruf wurde bereits in einem anderen Tab oder auf einem anderen Gerät angenommen.",
+      "answerNotVerified": "Die Annahme konnte in diesem Tab nicht bestätigt werden. Der Anruf wurde möglicherweise anderswo angenommen, oder der Anrufer hat aufgelegt. Wenn Sie ihn in keinem anderen Tab sehen, laden Sie die Seite neu.",
       "offeredOnPhone": "Dieser Anruf klingelt auf Ihrem Telefon. Nehmen Sie ihn dort an.",
       "offerGone": "Dieser Anruf wird Ihnen nicht mehr angeboten.",
       "withdrawn": {
@@ -724,6 +729,7 @@
       "callPaused": "Wählen pausiert, gleich erneut versuchen ({{ phone }})",
       "callSystemBusy": "System vorübergehend ausgelastet, bitte gleich erneut versuchen",
       "callAgentBusy": "Sie haben bereits ein aktives Gespräch oder einen laufenden Wählvorgang. Beenden Sie es, bevor Sie erneut anrufen.",
+      "callAgentLegFailed": "Ihr Telefon konnte nicht angerufen werden, daher wurde der Anruf beendet. Prüfen Sie Ihr Telefon und versuchen Sie es erneut.",
       "callRecordUnavailable": "Dieser Datensatz wurde von einem anderen Agenten übernommen oder hat den Status geändert. Die Liste wurde aktualisiert.",
       "callOutcomeUnknown": "Serverfehler: Der Anruf wurde möglicherweise bereits ausgelöst. Prüfen Sie Softphone und Datensatzstatus, bevor Sie erneut anrufen.",
       "cooldownSeconds": "{{ seconds }} s"
@@ -986,6 +992,8 @@
       "selectPhone": "Telefonnummer auswählen",
       "callInitiated": "Anruf wurde erfolgreich initiiert",
       "callError": "Anruf konnte nicht initiiert werden",
+      "callCustomerNotFound": "Kunde nicht gefunden. Suchen Sie erneut nach ihm.",
+      "callOutcomeUnknown": "Der Server hat den Anruf nicht bestätigt. Er wurde möglicherweise ausgelöst, prüfen Sie daher das Softphone, bevor Sie erneut anrufen.",
       "sendEmail": "E-Mail senden",
       "noContactDetails": "Keine Details",
       "viewContactDetails": "Kontaktdetails"

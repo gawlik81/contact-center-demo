@@ -488,7 +488,11 @@
           "bridgeRetryNeeded": "Not disconnected, because the customer may already have been transferred. Select “Complete” to check.",
           "bridgeHandedOver": "The transfer probably went through, so the call was closed on your side. If in doubt, confirm with the person you transferred to.",
           "consultCancel": "The consultation was not ended. The other party may still be on the line. Try cancelling again.",
-          "consultLeft": "The consultation was not ended. The other party may still be on the line."
+          "consultLeft": "The consultation was not ended. The other party may still be on the line.",
+          "answer": "Answering was not confirmed. If the call is still ringing, try answering again.",
+          "answerUnchecked": "Answering was not confirmed, but the audio is connected. Check that you can hear the customer.",
+          "answerAgain": "The call was answered, but the audio is not connected. Press “Answer” to connect.",
+          "answerNeutral": "Answering was not confirmed. Check whether you can hear the customer."
         }
       },
       "callNotRestored": {
@@ -578,6 +582,7 @@
       "limitGeneral": "You have reached the active contact limit.",
       "endedBeforeAnswer": "The call ended before it could be answered.",
       "answeredElsewhere": "The call has already been answered in another tab or on another device.",
+      "answerNotVerified": "Answering could not be confirmed in this tab. The call may have been answered elsewhere, or the caller hung up. If you do not see it in another tab, refresh the page.",
       "offeredOnPhone": "This call is ringing on your phone. Answer it there.",
       "offerGone": "This call is no longer offered to you.",
       "withdrawn": {
@@ -724,6 +729,7 @@
       "callPaused": "Dialing paused, try again shortly ({{ phone }})",
       "callSystemBusy": "System temporarily busy, please try again shortly",
       "callAgentBusy": "You already have an active call or a dial in progress. Finish it before calling again.",
+      "callAgentLegFailed": "Your phone could not be rung, so the call was ended. Check your phone and try again.",
       "callRecordUnavailable": "This record was taken by another agent or its status changed. The list has been refreshed.",
       "callOutcomeUnknown": "Server error: the call may already have been initiated. Check the softphone and the record status before calling again.",
       "cooldownSeconds": "{{ seconds }} s"
@@ -986,6 +992,8 @@
       "selectPhone": "Select phone number",
       "callInitiated": "Call initiated successfully",
       "callError": "Failed to initiate call",
+      "callCustomerNotFound": "Customer not found. Search for them again.",
+      "callOutcomeUnknown": "The server did not confirm the call. It may have been placed, so check the softphone before you call again.",
       "sendEmail": "Send email",
       "noContactDetails": "No details",
       "viewContactDetails": "Contact details"

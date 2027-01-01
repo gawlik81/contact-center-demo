@@ -233,13 +233,19 @@ describe('SoftphoneService ringing copy (FE-226)', () => {
       expect(leg().accept).toHaveBeenCalledTimes(1);
     });
 
-    it.each([0, 502])('still accepts when the outcome is unknown (status %i)', (status) => {
+    it.each([0, 502])('does not accept on an unknown outcome (status %i)', (status) => {
       ring();
       const ringing = leg();
       service.answerCall();
       if (status === 0) answer().error(new ProgressEvent('error'));
       else answer().flush({}, { status, statusText: 'e' });
-      expect(ringing.accept).toHaveBeenCalledTimes(1);
+      http.expectOne((q) => q.url.endsWith('/session')).flush({ answeredByAgent: false });
+      vi.advanceTimersByTime(ANSWER_LEG_HOLD_MS);
+
+      expect(ringing.accept).not.toHaveBeenCalled();
+      expect(ringing.ignore).not.toHaveBeenCalled();
+      expect(service.session()?.state).toBe('RINGING');
+      expect(failures).toEqual(['answer']);
     });
 
     it('does not keep the agent without audio when the request hangs', () => {

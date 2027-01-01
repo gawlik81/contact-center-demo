@@ -25,6 +25,7 @@ describe('CallLifecycleService', () => {
   let router: Router;
   let events$: Subject<WsEvent>;
   const alerts = {
+    ringAgain: vi.fn(),
     dismissAlert: vi.fn(),
     markCallInProgress: vi.fn(),
     pendingAlert: signal<{ contactId: string } | null>(null),

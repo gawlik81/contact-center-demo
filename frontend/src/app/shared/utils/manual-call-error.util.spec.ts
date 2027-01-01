@@ -1,5 +1,9 @@
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
-import { mapManualCallError, parseRetryAfterSeconds } from './manual-call-error.util';
+import {
+  mapAdHocCallError,
+  mapManualCallError,
+  parseRetryAfterSeconds,
+} from './manual-call-error.util';
 
 function http(
   status: number,
@@ -141,5 +145,48 @@ describe('mapManualCallError (FE-181 b)', () => {
       kind: 'GENERIC',
       messageKey: 'agent.manualCampaign.callError',
     });
+  });
+});
+
+describe('codes of BE-360 (FE-225)', () => {
+  it.each([
+    [{ error: 'AGENT_BUSY' }, 'AGENT_BUSY', 'agent.manualCampaign.callAgentBusy'],
+    [{ error: 'AGENT_LEG_FAILED' }, 'AGENT_LEG_FAILED', 'agent.manualCampaign.callAgentLegFailed'],
+    [{ code: 'NO_DIAL_TARGET' }, 'NO_DIAL_TARGET', 'agent.softphone.errors.answer.noDialTarget'],
+  ])('%o maps to its own copy, without server text', (body, kind, messageKey) => {
+    const err = http(409, { ...body, detail: 'tekst serwera' });
+    for (const map of [mapManualCallError, mapAdHocCallError]) {
+      expect(map(err)).toMatchObject({ kind, messageKey, text: null });
+    }
+  });
+
+  it.each([
+    [404, {}, 'agent.customers.callCustomerNotFound'],
+    [502, { code: 'CALL_OUTCOME_UNKNOWN' }, 'agent.customers.callOutcomeUnknown'],
+    [400, {}, 'agent.customers.callError'],
+    [409, { error: 'OTHER' }, 'agent.customers.callError'],
+  ])('ad hoc call: %i has copy without a campaign record', (code, body, messageKey) => {
+    expect(mapAdHocCallError(http(code, body))).toMatchObject({
+      messageKey,
+      refreshRecords: false,
+    });
+  });
+
+  it('says nothing for an incomplete MFA 403, which ends the session itself', () => {
+    expect(mapManualCallError(http(403, { code: 'MFA_REQUIRED' })).messageKey).toBeNull();
+  });
+});
+
+describe('ad hoc call copy', () => {
+  it('never carries the server text of a 409', () => {
+    const err = http(409, { message: 'tekst serwera' });
+    expect(mapAdHocCallError(err)).toMatchObject({
+      messageKey: 'agent.customers.callError',
+      text: null,
+    });
+  });
+
+  it('treats a lost connection as an unknown outcome', () => {
+    expect(mapAdHocCallError(http(0)).messageKey).toBe('agent.customers.callOutcomeUnknown');
   });
 });

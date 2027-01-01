@@ -30,6 +30,7 @@ import { AgentCustomerCardComponent } from './agent-customer-card.component';
 import { ManualCallbackModalComponent } from './manual-callback-modal/manual-callback-modal.component';
 import { AdHocEmailModalComponent } from './adhoc-email-modal/adhoc-email-modal.component';
 import { OutboundCallService } from '../../services/outbound-call.service';
+import { mapAdHocCallError } from '../../../../shared/utils/manual-call-error.util';
 import { EmailService } from '../../services/email.service';
 import { ContactResponse } from '../../../../core/models/contact.model';
 import { ContactDetailModalComponent } from '../../../../shared/components/contact-detail-modal/contact-detail-modal.component';
@@ -161,9 +162,14 @@ export class AgentCustomersTabComponent implements OnInit {
       .subscribe({
         next: () =>
           this.notifications.success(this.transloco.translate('agent.customers.callInitiated')),
-        error: () =>
-          this.notifications.error(this.transloco.translate('agent.customers.callError')),
+        error: (err: unknown) => this.notifyCallFailed(err),
       });
+  }
+
+  private notifyCallFailed(err: unknown): void {
+    const { messageKey, text, level } = mapAdHocCallError(err);
+    if (messageKey === null) return;
+    this.notifications[level](text ?? this.transloco.translate(messageKey));
   }
 
   protected onInitiateCallFromDrawer(phoneNumber: string): void {

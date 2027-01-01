@@ -78,6 +78,7 @@ export class IncomingCallAlertService implements OnDestroy {
   /** Aktywne oczekujące połączenie przychodzące (null gdy brak). */
   readonly pendingAlert = signal<IncomingCallAlert | null>(null);
 
+  private lastCallAlert: IncomingCallAlert | null = null;
   private audio: HTMLAudioElement | null = null;
   private systemNotification: Notification | null = null;
   private parkToastUntil = 0;
@@ -100,9 +101,20 @@ export class IncomingCallAlertService implements OnDestroy {
    * Does NOT disconnect the call.
    */
   dismissAlert(): void {
+    const alert = this.pendingAlert();
+    if (alert && alert.kind !== 'ASYNC') this.lastCallAlert = alert;
     this.pendingAlert.set(null);
     this.stopAudio();
     this.closeSystemNotification();
+  }
+
+  /** The answer was not confirmed: the banner and the ringtone of that call come back. */
+  ringAgain(contactId: string): void {
+    const pending = this.pendingAlert();
+    const alert = pending?.contactId === contactId ? pending : this.lastCallAlert;
+    if (alert?.contactId !== contactId) return;
+    this.pendingAlert.set({ ...alert, kind: 'PHONE' });
+    this.playAudio();
   }
 
   /**

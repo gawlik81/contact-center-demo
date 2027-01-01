@@ -155,6 +155,25 @@ describe('ManualCampaignPanelComponent dial errors (FE-180)', () => {
     http.expectNone('/api/dialer/manual/records');
   });
 
+  // FE-225: the three codes of BE-360, each with one translated message and no server text.
+  it('409 AGENT_LEG_FAILED shows its own message and refreshes the list', async () => {
+    await setup();
+    await dialAndFail(409, { error: 'AGENT_LEG_FAILED', detail: 'tekst serwera' });
+    expect(toastCount()).toBe(1);
+    expect(notifications.error).toHaveBeenCalledWith(pl.agent.manualCampaign.callAgentLegFailed);
+    http.expectOne('/api/dialer/manual/records').flush(GROUPS);
+  });
+
+  it('409 NO_DIAL_TARGET (in `code`) shows its own message and keeps the list', async () => {
+    await setup();
+    await dialAndFail(409, { code: 'NO_DIAL_TARGET', detail: 'tekst serwera' });
+    expect(toastCount()).toBe(1);
+    expect(notifications.warning).toHaveBeenCalledWith(
+      pl.agent.softphone.errors.answer.noDialTarget,
+    );
+    http.expectNone('/api/dialer/manual/records');
+  });
+
   it('409 RECORD_UNAVAILABLE shows its own message and refreshes the list', async () => {
     await setup();
     await dialAndFail(409, { error: 'RECORD_UNAVAILABLE' });

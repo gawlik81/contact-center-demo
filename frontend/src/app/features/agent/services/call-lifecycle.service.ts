@@ -117,18 +117,28 @@ export class CallLifecycleService {
    */
   private readonly activeEffect = effect(() => {
     if (this.onCall()) {
-      untracked(() => {
-        const contactId = this.softphoneService.session()!.contactId;
-        const current = this.statusService.currentStatus();
-        // Remember the status the answer replaces, in case the backend refuses the answer.
-        this.statusBeforeBusy = current === 'BUSY' ? null : { contactId, status: current };
-        this.statusService
-          .changeStatus('BUSY', { yieldToMissedOffer: true })
-          .pipe(takeUntilDestroyed(this.destroyRef))
-          .subscribe();
-      });
+      untracked(() => this.goBusy(this.softphoneService.session()!.contactId));
     }
   });
+
+  /**
+   * A change already in flight (the restore after an unconfirmed answer) would swallow this one and
+   * leave the agent AVAILABLE on a live call, so it waits for that to settle.
+   */
+  private goBusy(contactId: string, attempt = 0): void {
+    if (!this.onCall() || this.softphoneService.session()?.contactId !== contactId) return;
+    if (this.statusService.isChanging() && attempt < 50) {
+      setTimeout(() => this.goBusy(contactId, attempt + 1), 200);
+      return;
+    }
+    const current = this.statusService.currentStatus();
+    // Remember the status the answer replaces, in case the backend refuses the answer.
+    this.statusBeforeBusy = current === 'BUSY' ? null : { contactId, status: current };
+    this.statusService
+      .changeStatus('BUSY', { yieldToMissedOffer: true })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
+  }
 
   constructor() {
     this.subscribeToCallEvents();
@@ -156,6 +166,23 @@ export class CallLifecycleService {
           this.notifications.info(this.transloco.translate('agent.incomingCall.endedBeforeAnswer'));
         }
         this.restoreStatusBeforeAnswer(contactId);
+      });
+    // The server did not confirm the answer: the call rings again, as before the click.
+    this.softphoneService.answerFailed$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((contactId) => {
+        this.restoreStatusBeforeAnswer(contactId);
+        this.alerts.ringAgain(contactId);
+      });
+    // Answered, but not provably by this tab: drop the card and adopt the server's status.
+    this.softphoneService.answerLost$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((contactId) => {
+        this.closeRingingCard(contactId);
+        this.notifications.warning(
+          this.transloco.translate('agent.incomingCall.answerNotVerified'),
+        );
+        this.adoptServerStatus();
       });
     this.softphoneService.offerLost$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -215,7 +242,8 @@ export class CallLifecycleService {
    */
   private restoreStatusBeforeAnswer(contactId: string, attempt = 0): void {
     const prior = this.statusBeforeBusy;
-    if (prior?.contactId !== contactId) return;
+    // Answered again meanwhile: the agent is on the call and stays BUSY.
+    if (prior?.contactId !== contactId || this.onCall()) return;
     if (this.statusService.isChanging() && attempt < 5) {
       // The BUSY change is still in flight and a second change would be dropped.
       setTimeout(() => this.restoreStatusBeforeAnswer(contactId, attempt + 1), 200);

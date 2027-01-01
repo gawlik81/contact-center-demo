@@ -18,6 +18,7 @@ import {
 import {
   SILENT_ERROR_CODES,
   SKIP_ERROR_TOAST,
+  SKIP_UNCONFIRMED_TOAST,
   problemErrorCode,
 } from '../../../core/interceptors/error-handler.interceptor';
 import { Device, Call as TwilioCall } from '@twilio/voice-sdk';
@@ -48,6 +49,8 @@ export const CALL_ACTION_TIMEOUT_MS = 30_000;
 /** Refresh retries: the token is renewed 5 minutes before it expires, so all fit in that window. */
 export const TOKEN_REFRESH_RETRIES = 3;
 export const TOKEN_REFRESH_RETRY_MS = 30_000;
+/** Asking whether an answer with no usable response went through. */
+export const ANSWER_CHECK_TIMEOUT_MS = 10_000;
 /** An answer request this slow no longer holds the Twilio leg back: the agent gets the audio. */
 export const ANSWER_LEG_HOLD_MS = 10_000;
 /** Asking again cannot change these answers. */
@@ -84,6 +87,15 @@ interface VoiceTokenResponse {
   token: string;
   identity: string;
 }
+
+/** What the session says about an answer whose response was lost. */
+type AnswerCheck = 'answered' | 'unanswered' | 'gone' | 'forbidden';
+
+/** Incomplete MFA ends the session with its own notice, so it counts as plain unanswered. */
+const toAnswerCheck = (error: HttpErrorResponse): AnswerCheck => {
+  if (error.status === 404) return 'gone';
+  return error.status === 403 && !isIncompleteAuthError(error) ? 'forbidden' : 'unanswered';
+};
 
 /** A timeout (and anything else without a response) reads as status 0. */
 function asHttpError(error: unknown): HttpErrorResponse {
@@ -419,7 +431,12 @@ export class SoftphoneService implements OnDestroy {
         this.activeCall = null;
       }
     };
-    call.on('cancel', clearIfCurrent);
+    this.legCancelledFor = null;
+    call.on('cancel', () => {
+      if (this.activeCall !== call) return;
+      this.activeCall = null;
+      this.onLegCancelled();
+    });
     call.on('disconnect', clearIfCurrent);
     call.on('reject', clearIfCurrent);
 
@@ -557,6 +574,11 @@ export class SoftphoneService implements OnDestroy {
     this.unknownBridge = null;
     this.pending.set({});
     this.answerUnconfirmed.set(null);
+    this.answerNotConfirmed = null;
+    this.answerRequestOpen = null;
+    this.answerSeenByServer = null;
+    this.legCancelledFor = null;
+    this.toldToAnswerAgain = null;
     this.session.set({
       contactId: payload.contactId,
       customerName: payload.customerName,
@@ -587,6 +609,31 @@ export class SoftphoneService implements OnDestroy {
    */
   readonly answerRefused$ = this.answerRefusedSubject.asObservable();
 
+  private readonly answerFailedSubject = new Subject<string>();
+  /**
+   * Contact id whose answer the server did not confirm (network error, timeout, 5xx) and which is
+   * ringing again. The message goes out on `actionFailed$`.
+   */
+  readonly answerFailed$ = this.answerFailedSubject.asObservable();
+
+  private readonly answerLostSubject = new Subject<string>();
+  /**
+   * Contact id of a card given up after an unconfirmed answer, because Twilio cancelled this tab's
+   * leg: the call was taken elsewhere, or is gone.
+   */
+  readonly answerLost$ = this.answerLostSubject.asObservable();
+
+  /** Contact whose answer was not confirmed and whose audio is not connected here. */
+  private answerNotConfirmed: string | null = null;
+  /** Contact whose Twilio leg was cancelled since the card last rang or was answered. */
+  private legCancelledFor: string | null = null;
+  /** Contact already told to press "Answer" again: repeated events stay silent. */
+  private toldToAnswerAgain: string | null = null;
+  /** Contact whose answer is not settled (request or session check); outlives the leg fallback. */
+  private answerRequestOpen: string | null = null;
+  /** Contact for which CALL_ANSWERED_BY_AGENT arrived while that request was open. */
+  private answerSeenByServer: string | null = null;
+
   answerCall(): void {
     const s = this.session();
     if (!s || s.state !== 'RINGING' || this.isPending('reject')) return;
@@ -598,27 +645,168 @@ export class SoftphoneService implements OnDestroy {
     // Accepted only once the server takes the answer: another tab may be rejecting the call, and
     // accepting first would take the leg away from it (FE-226).
     this.answerUnconfirmed.set(s.contactId);
-    this.answerHoldTimeout = setTimeout(
-      () => this.acceptAnsweredLeg(s.contactId),
-      ANSWER_LEG_HOLD_MS,
-    );
+    this.answerNotConfirmed = null;
+    this.answerSeenByServer = null;
+    this.legCancelledFor = null;
+    this.toldToAnswerAgain = null;
+    this.answerRequestOpen = s.contactId;
+    this.clearAnswerHold();
+    this.answerHoldTimeout = setTimeout(() => {
+      // Already reported as answered, maybe by another tab: only a response may take the leg.
+      if (this.answerSeenByServer !== s.contactId) this.acceptAnsweredLeg(s.contactId);
+    }, ANSWER_LEG_HOLD_MS);
 
+    const generation = this.initGeneration;
     this.answerCallHttp(s.contactId)
-      .pipe(
-        map(() => true),
-        catchError((err: unknown) => {
-          if (err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500) {
-            this.rollbackRefusedAnswer(s.contactId, err);
-            return of(false);
-          }
-          return of(true);
-        }),
-      )
-      .subscribe((ok) => {
-        if (!ok) return;
-        this.acceptAnsweredLeg(s.contactId);
-        this.answeredSubject.next(s.contactId);
+      .pipe(timeout(CALL_ACTION_TIMEOUT_MS))
+      .subscribe({
+        next: () => {
+          this.closeAnswerRequest(s.contactId);
+          this.settleAnswer(s.contactId);
+        },
+        error: (err: unknown) => {
+          if (generation !== this.initGeneration) return;
+          // From here only a response or a new click may take the leg. A late failure must not
+          // stop the hold of a newer call.
+          if (this.answerUnconfirmed() === s.contactId) this.clearAnswerHold();
+          const error = asHttpError(err);
+          if (error.status >= 400 && error.status < 500) {
+            this.closeAnswerRequest(s.contactId);
+            this.rollbackRefusedAnswer(s.contactId, error);
+          } else this.verifyAnswer(s.contactId, error);
+        },
       });
+  }
+
+  private closeAnswerRequest(contactId: string): void {
+    if (this.answerRequestOpen === contactId) this.answerRequestOpen = null;
+  }
+
+  /** The server has the answer: the contact is this agent's. */
+  private settleAnswer(contactId: string): void {
+    // Cancelled while the request was open: never ACTIVE without audio. A call that has ended
+    // meanwhile keeps its card for the disposition.
+    if (this.isLiveCall(contactId) && this.isLegCancelled(contactId)) {
+      this.giveUpAnswer(contactId);
+      return;
+    }
+    this.acceptAnsweredLeg(contactId);
+    this.answeredSubject.next(contactId);
+  }
+
+  /** The response may have been lost after the server registered the answer, so it is asked. */
+  private verifyAnswer(contactId: string, error: HttpErrorResponse): void {
+    const generation = this.initGeneration;
+    const check$: Observable<AnswerCheck> =
+      this.answerSeenByServer === contactId
+        ? of('answered')
+        : this.http
+            .get<{
+              answeredByAgent?: boolean;
+            } | null>(
+              `${environment.apiUrl}/telephony/calls/${encodeURIComponent(contactId)}/session`,
+              { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+            )
+            .pipe(
+              timeout(ANSWER_CHECK_TIMEOUT_MS),
+              map((body): AnswerCheck => (body?.answeredByAgent ? 'answered' : 'unanswered')),
+              catchError((err: unknown) => of(toAnswerCheck(asHttpError(err)))),
+            );
+    check$.subscribe((check) => {
+      // An event arriving during the check still counts, so the request closes only now.
+      const seen = this.answerSeenByServer === contactId;
+      this.closeAnswerRequest(contactId);
+      if (generation !== this.initGeneration || !this.isLiveCall(contactId)) return;
+      this.resolveUnconfirmedAnswer(contactId, seen ? 'answered' : check, error);
+    });
+  }
+
+  /**
+   * Only audio connected in this tab shows that an unconfirmed answer was its own, and only a
+   * cancelled leg that it was not. In between, the card rings again: nothing can be hung up from a
+   * ringing card, and answering again is safe for the same agent.
+   */
+  private resolveUnconfirmedAnswer(
+    contactId: string,
+    check: AnswerCheck,
+    error: HttpErrorResponse,
+  ): void {
+    const s = this.session();
+    if (!s) return;
+    if (this.isAudioConnected()) {
+      if (check === 'answered') this.settleAnswer(contactId);
+      else this.keepUnconfirmed('answerUnchecked', error);
+      return;
+    }
+    // A hang-up already on its way decides the card.
+    if (this.isPending('hangup')) {
+      this.keepUnconfirmed('answerNeutral', error);
+    } else if (check === 'gone' || check === 'forbidden') {
+      if (!this.dropOffer(contactId)) return;
+      this.answerRefusedSubject.next(
+        check === 'gone'
+          ? { contactId, status: 404, code: null }
+          : { contactId, status: 403, code: 'OFFER_GONE' },
+      );
+    } else if (this.isLegCancelled(contactId)) {
+      this.giveUpAnswer(contactId);
+    } else if (s.state !== 'ACTIVE' || (this.activeCall && this.activeCall === this.acceptedLeg)) {
+      // Acted on, or accepted and still connecting: it cannot ring again.
+      this.answerNotConfirmed = contactId;
+      this.keepUnconfirmed('answerNeutral', error);
+    } else {
+      this.stopDurationTimer();
+      this.answerUnconfirmed.set(null);
+      this.answerNotConfirmed = contactId;
+      this.session.set({ ...s, state: 'RINGING', startedAt: null, duration: 0, isMuted: false });
+      this.answerFailedSubject.next(contactId);
+      if (check === 'answered') this.toldToAnswerAgain = contactId;
+      this.reportFailure(check === 'answered' ? 'answerAgain' : 'answer', error);
+    }
+  }
+
+  private isLegCancelled(contactId: string): boolean {
+    return this.legCancelledFor === contactId && !this.activeCall;
+  }
+
+  private giveUpAnswer(contactId: string): void {
+    if (this.dropOffer(contactId)) this.answerLostSubject.next(contactId);
+  }
+
+  /** Twilio cancelled this tab's leg. After an unconfirmed answer the call is not this tab's. */
+  private onLegCancelled(): void {
+    const s = this.session();
+    if (!s || s.state === 'ENDED') return;
+    this.legCancelledFor = s.contactId;
+    if (this.answerNotConfirmed === s.contactId) this.giveUpAnswer(s.contactId);
+  }
+
+  /**
+   * The server reports this agent's answer for a ringing card. A tab that tried to answer keeps it
+   * while its leg can still be taken; any other copy is stale (FE-226).
+   */
+  private onAnsweredByServer(contactId: string, repeat: boolean): void {
+    if (!this.isRinging(contactId)) return;
+    if (this.answerNotConfirmed !== contactId || this.isLegCancelled(contactId)) {
+      this.dropStaleCopy(contactId);
+    } else if (repeat || this.toldToAnswerAgain !== contactId) {
+      this.toldToAnswerAgain = contactId;
+      this.reportFailure('answerAgain', new HttpErrorResponse({ status: 0 }));
+    }
+  }
+
+  /** The card stays, but the answer counts as not confirmed: no `answered$`. */
+  private keepUnconfirmed(action: CallAction, error: HttpErrorResponse): void {
+    this.answerUnconfirmed.set(null);
+    this.clearAnswerHold();
+    this.reportFailure(action, error);
+  }
+
+  private isAudioConnected(): boolean {
+    const call = this.activeCall;
+    if (!call || call !== this.acceptedLeg) return false;
+    const status = call.status();
+    return status === 'open' || status === 'reconnecting';
   }
 
   /** A leg that has not arrived yet is accepted by handleIncomingCall() when it does. */
@@ -859,7 +1047,7 @@ export class SoftphoneService implements OnDestroy {
       if (error.status === 404) rejected();
       else if (isOfferLost(error)) this.loseOffer(s.contactId);
       else if (error.status === 409 && code === 'ALREADY_ANSWERED') {
-        this.dropStaleCopy(s.contactId);
+        this.onAnsweredByServer(s.contactId, true);
       } else if (this.isRinging(s.contactId)) {
         // Not answered yet: another tab is trying, so the card stays.
         const answering = error.status === 409 && code === 'ANSWER_IN_PROGRESS';
@@ -875,9 +1063,9 @@ export class SoftphoneService implements OnDestroy {
   answeredByAgent(event: CallAnsweredByAgentPayload): void {
     const s = this.session();
     if (!s) return;
-    if (s.contactId === event.callId || s.contactId === event.contactId) {
-      this.dropStaleCopy(s.contactId);
-    }
+    if (s.contactId !== event.callId && s.contactId !== event.contactId) return;
+    if (this.answerRequestOpen === s.contactId) this.answerSeenByServer = s.contactId;
+    else this.onAnsweredByServer(s.contactId, false);
   }
 
   private loseOffer(contactId: string): void {
@@ -896,7 +1084,9 @@ export class SoftphoneService implements OnDestroy {
     this.session.set(null);
     // Not reject(): that would end the leg of the tab that answered.
     this.ignoreIncomingCall();
-    this.answeredElsewhereSubject.next(contactId);
+    // After an unconfirmed answer from this tab it may have been that one, so the wording differs.
+    if (this.answerNotConfirmed === contactId) this.answerLostSubject.next(contactId);
+    else this.answeredElsewhereSubject.next(contactId);
   }
 
   toggleMute(): void {
@@ -1371,7 +1561,11 @@ export class SoftphoneService implements OnDestroy {
     return this.http.post<void>(
       `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/answer`,
       null,
-      { context: new HttpContext().set(SILENT_ERROR_CODES, OFFER_LOST_CODES) },
+      {
+        context: new HttpContext()
+          .set(SILENT_ERROR_CODES, OFFER_LOST_CODES)
+          .set(SKIP_UNCONFIRMED_TOAST, true),
+      },
     );
   }
 
@@ -1509,6 +1703,11 @@ export class SoftphoneService implements OnDestroy {
     this.unconfirmedBridge.set(null);
     this.handedOverContactId = null;
     this.answerUnconfirmed.set(null);
+    this.answerRequestOpen = null;
+    this.answerSeenByServer = null;
+    this.answerNotConfirmed = null;
+    this.legCancelledFor = null;
+    this.toldToAnswerAgain = null;
     this.unknownBridge = null;
     this.droppedLegs.clear();
     this.pending.set({});

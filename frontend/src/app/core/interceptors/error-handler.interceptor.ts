@@ -8,6 +8,9 @@ import { NotificationService } from '../services/notification.service';
 /** Pass this token via HttpContext to suppress the global error toast for a request. */
 export const SKIP_ERROR_TOAST = new HttpContextToken<boolean>(() => false);
 
+/** No toast when the outcome is unknown (no response or 5xx): the caller presents that itself. */
+export const SKIP_UNCONFIRMED_TOAST = new HttpContextToken<boolean>(() => false);
+
 /** ProblemDetail `error` codes the caller presents itself; every other error keeps the toast. */
 export const SILENT_ERROR_CODES = new HttpContextToken<readonly string[]>(() => []);
 
@@ -29,6 +32,7 @@ export const errorHandlerInterceptor: HttpInterceptorFn = (req, next) => {
       if (
         error instanceof HttpErrorResponse &&
         !req.context.get(SKIP_ERROR_TOAST) &&
+        !(req.context.get(SKIP_UNCONFIRMED_TOAST) && (error.status === 0 || error.status >= 500)) &&
         !req.context.get(SILENT_ERROR_CODES).includes(problemErrorCode(error) ?? '')
       ) {
         notifyHttpError(error, notifications, transloco);

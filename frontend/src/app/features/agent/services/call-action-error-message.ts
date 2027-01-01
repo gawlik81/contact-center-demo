@@ -3,6 +3,14 @@ import { isIncompleteAuthError } from '../../../core/services/auth-incomplete';
 
 /** Call actions whose failure the agent has to hear about (transfers: transfer-error-message.ts). */
 export type CallAction =
+  /** No confirmation of an answer: the call rings again. */
+  | 'answer'
+  /** The server has the answer, but this tab has no audio yet: "Answer" connects it. */
+  | 'answerAgain'
+  /** No confirmation, but the audio is already connected. */
+  | 'answerUnchecked'
+  /** No confirmation and no audio, on a call the agent has since acted on. */
+  | 'answerNeutral'
   | 'hangup'
   /** Hang-up refused because the call is still being connected (BE-433): the agent retries. */
   | 'hangupNotConnected'

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.routing;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.phonenumber.PhoneNumber;
 import com.contactcenter.domain.phonenumber.PhoneRoutingRule;
 import com.contactcenter.domain.phonenumber.PhoneNumberService;
@@ -42,12 +43,12 @@ class IncomingCallRoutingServiceImpl implements IncomingCallRoutingService {
         LocalTime timeOfDay = localCall.toLocalTime();
 
         log.debug("[Routing] Połączenie: numer={}, tenant={}, localTime={}, dayOfWeek={}",
-                calledNumber, tenantId, localCall, dayOfWeek);
+                PhoneMasking.mask(calledNumber), tenantId, localCall, dayOfWeek);
 
         // 2. Znajdź aktywną konfigurację numeru telefonu
         Optional<PhoneNumber> phoneOpt = phoneNumberService.findActiveNumber(tenantId, calledNumber);
         if (phoneOpt.isEmpty()) {
-            log.info("[Routing] Numer {} nieznany lub nieaktywny dla tenanta {}", calledNumber, tenantId);
+            log.info("[Routing] Numer {} nieznany lub nieaktywny dla tenanta {}", PhoneMasking.mask(calledNumber), tenantId);
             return RouteResult.reject();
         }
 
@@ -72,7 +73,7 @@ class IncomingCallRoutingServiceImpl implements IncomingCallRoutingService {
             }
 
             log.info("[Routing] Dopasowano regułę ruleId={} dla numeru={}: IVR={}, queue={}",
-                    rule.getRuleId(), calledNumber, rule.getIvrTreeId(), rule.getQueueId());
+                    rule.getRuleId(), PhoneMasking.mask(calledNumber), rule.getIvrTreeId(), rule.getQueueId());
 
             if (rule.getIvrTreeId() != null) {
                 return RouteResult.ivr(rule.getIvrTreeId());
@@ -82,7 +83,7 @@ class IncomingCallRoutingServiceImpl implements IncomingCallRoutingService {
         }
 
         log.info("[Routing] Brak pasującej reguły dla numeru={} o localTime={} (dayOfWeek={}), tenant={}",
-                calledNumber, localCall, dayOfWeek, tenantId);
+                PhoneMasking.mask(calledNumber), localCall, dayOfWeek, tenantId);
         return RouteResult.reject();
     }
 

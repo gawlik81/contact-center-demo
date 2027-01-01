@@ -1,5 +1,6 @@
 package com.contactcenter.domain.phonenumber;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
@@ -152,7 +153,7 @@ class PhoneNumberRepository extends TenantAwareRepository {
         if (phoneNumber.getPhoneNumberId() == null) {
             em.persist(phoneNumber);
             log.info("[PhoneNumberRepo] Utworzono numer: number='{}', tenant={}",
-                    phoneNumber.getNumber(), phoneNumber.getTenantId());
+                    PhoneMasking.mask(phoneNumber.getNumber()), phoneNumber.getTenantId());
             return phoneNumber;
         }
 

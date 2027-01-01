@@ -1,5 +1,8 @@
 package com.contactcenter.domain.campaign;
 
+import com.twilio.exception.ApiException;
+import com.contactcenter.domain.telephony.TwilioErrors;
+import com.contactcenter.support.PhoneLeakCapture;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.user.UserService;
@@ -204,6 +207,29 @@ class ScheduledCallbackExecutorTest {
 
         // Weryfikujemy że oba callbacki zostały przetworzone (pętla nie przerwana)
         verify(telephonyAdapter, times(2)).initiateCall(eq(TENANT_ID), any(), any(), eq(AGENT_ID), isNull(), any());
+    }
+
+    @Test
+    @DisplayName("BE-469: blad Twilio z numerem przy oddzwonieniu - numer nie trafia do logow")
+    void executeScheduledCallbacks_twilioErrorQuotingTheNumber_doesNotLogIt() {
+        ScheduledCallback callback = buildCallback(CALLBACK_ID, TENANT_ID, AGENT_ID, PhoneLeakCapture.NUMBER);
+        when(tenantService.getActiveTenants()).thenReturn(List.of(activeTenant));
+        when(callbackRepository.findDueCallbacks(eq(TENANT_ID), anyInt())).thenReturn(List.of(callback));
+        when(callbackRepository.updateStatusIfPending(eq(CALLBACK_ID), eq(TENANT_ID), eq("PROCESSING")))
+                .thenReturn(1);
+        when(userService.findAgentByIdAndTenantId(AGENT_ID, TENANT_ID))
+                .thenReturn(java.util.Optional.of(buildAvailableAgent(AGENT_ID, TENANT_ID)));
+        ApiException cause = new ApiException("Invalid number " + PhoneLeakCapture.NUMBER, 21211, null, 400, null);
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new TelephonyAdapter.TelephonyException("call-1",
+                        "Twilio: " + TwilioErrors.describe(cause), cause));
+
+        try (PhoneLeakCapture logs = new PhoneLeakCapture()) {
+            executor.executeScheduledCallbacks();
+
+            assertThat(logs.text()).contains("code=21211 status=400").doesNotContain(PhoneLeakCapture.DIGITS);
+        }
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "FAILED", TENANT_ID);
     }
 
     // =========================================================================

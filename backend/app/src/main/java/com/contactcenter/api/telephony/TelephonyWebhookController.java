@@ -1,5 +1,6 @@
 package com.contactcenter.api.telephony;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.telephony.dto.WebhookRequest;
 import com.contactcenter.domain.telephony.CallEvent;
@@ -87,7 +88,7 @@ public class TelephonyWebhookController {
         }
 
         log.info("[TelephonyWebhook] Odebrano zdarzenie: type={}, callId={}, tenant={}, from={}, to={}",
-                eventType, request.callId(), request.tenantId(), request.from(), request.to());
+                eventType, request.callId(), request.tenantId(), PhoneMasking.mask(request.from()), PhoneMasking.mask(request.to()));
 
         // Buduj i publikuj event
         CallEvent event = CallEvent.builder()

@@ -1,5 +1,6 @@
 package com.contactcenter.infrastructure.social;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.WhatsAppApiException;
 import com.contactcenter.domain.social.SocialIntegrationDecrypted;
@@ -22,6 +23,8 @@ import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Adapter WhatsApp Business (Cloud API).
@@ -57,6 +60,8 @@ public class WhatsAppAdapter implements SocialMediaAdapter {
      * nawiązania połączenia.
      */
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+
+    private static final Pattern ERROR_CODE = Pattern.compile("\"code\"\\s*:\\s*(\\d+)");
 
     /**
      * Timeout całego żądania HTTP (nawiązanie połączenia + odpowiedź) – analogiczna ochrona
@@ -125,14 +130,15 @@ public class WhatsAppAdapter implements SocialMediaAdapter {
 
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 log.error("[WhatsAppAdapter] Błąd wysyłki wiadomości: integrationId={}, recipient={}, " +
-                          "status={}, body={}",
-                        integrationId, recipientExternalId, response.statusCode(), response.body());
+                          "status={}, errorCode={}",
+                        integrationId, PhoneMasking.mask(recipientExternalId), response.statusCode(),
+                        errorCode(response.body()));
                 throw new WhatsAppApiException(
                         "WhatsApp Cloud API zwróciło błąd HTTP " + response.statusCode());
             }
 
             log.info("[WhatsAppAdapter] Wiadomość wysłana: integrationId={}, recipient={}, status={}",
-                    integrationId, recipientExternalId, response.statusCode());
+                    integrationId, PhoneMasking.mask(recipientExternalId), response.statusCode());
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -153,6 +159,12 @@ public class WhatsAppAdapter implements SocialMediaAdapter {
         // STUB: WhatsApp Business API nie udostępnia endpoint do odczytu historii.
         // Historia budowana jest wyłącznie z webhooków (baza danych lokalna).
         return Collections.emptyList();
+    }
+
+    /** BE-469: only Meta's numeric error code is logged; the error body may quote the recipient's number. */
+    private static String errorCode(String body) {
+        Matcher matcher = ERROR_CODE.matcher(body == null ? "" : body);
+        return matcher.find() ? matcher.group(1) : "unknown";
     }
 
     /**

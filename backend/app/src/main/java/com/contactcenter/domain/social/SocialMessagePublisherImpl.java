@@ -1,5 +1,6 @@
 package com.contactcenter.domain.social;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,7 +18,7 @@ class SocialMessagePublisherImpl implements SocialMessagePublisher {
     @Override
     public void publish(IncomingSocialMessage message) {
         log.debug("[SocialPublisher] Publikuję zdarzenie: platform={}, pageId={}, sender={}, externalMsgId={}",
-                message.platform(), message.pageId(), message.senderExternalId(),
+                message.platform(), message.pageId(), PhoneMasking.mask(message.senderExternalId()),
                 message.externalMessageId());
 
         try {

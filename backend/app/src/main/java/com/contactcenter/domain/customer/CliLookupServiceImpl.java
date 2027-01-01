@@ -1,5 +1,6 @@
 package com.contactcenter.domain.customer;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.infrastructure.config.RedisConfig;
 import lombok.RequiredArgsConstructor;
@@ -83,7 +84,7 @@ class CliLookupServiceImpl implements CliLookupService {
             }
         } catch (Exception e) {
             log.warn("[CliLookup] Błąd odczytu Redis dla phone={}: {} – fallback do DB",
-                    phoneNumber, e.getMessage());
+                    PhoneMasking.mask(phoneNumber), e.getClass().getSimpleName());
         }
 
         // 2. Cache miss – zapytanie do bazy danych
@@ -110,10 +111,10 @@ class CliLookupServiceImpl implements CliLookupService {
                 Boolean deleted = redisTemplate.delete(key);
                 if (Boolean.TRUE.equals(deleted)) {
                     invalidated++;
-                    log.debug("[CliLookup] Inwalidowano cache: key={}", key);
+                    log.debug("[CliLookup] Inwalidowano cache: key={}", PhoneMasking.mask(key));
                 }
             } catch (Exception e) {
-                log.warn("[CliLookup] Błąd inwalidacji cache dla phone={}: {}", phone, e.getMessage());
+                log.warn("[CliLookup] Błąd inwalidacji cache dla phone={}: {}", PhoneMasking.mask(phone), e.getClass().getSimpleName());
             }
         }
 
@@ -137,9 +138,9 @@ class CliLookupServiceImpl implements CliLookupService {
         if (phoneNumber == null || phoneNumber.isBlank()) return;
         try {
             Boolean deleted = redisTemplate.delete(buildCacheKey(phoneNumber));
-            log.debug("[CliLookup] Inwalidowano cache dla phone={}, deleted={}", phoneNumber, deleted);
+            log.debug("[CliLookup] Inwalidowano cache dla phone={}, deleted={}", PhoneMasking.mask(phoneNumber), deleted);
         } catch (Exception e) {
-            log.warn("[CliLookup] Błąd inwalidacji cache dla phone={}: {}", phoneNumber, e.getMessage());
+            log.warn("[CliLookup] Błąd inwalidacji cache dla phone={}: {}", PhoneMasking.mask(phoneNumber), e.getClass().getSimpleName());
         }
     }
 
@@ -158,23 +159,23 @@ class CliLookupServiceImpl implements CliLookupService {
         Object cached = redisTemplate.opsForValue().get(cacheKey);
 
         if (cached == null) {
-            log.debug("[CliLookup] Cache miss: key={}", cacheKey);
+            log.debug("[CliLookup] Cache miss: key={}", PhoneMasking.mask(cacheKey));
             return null; // sygnał cache miss
         }
 
         if (CACHE_NULL_SENTINEL.equals(cached)) {
-            log.debug("[CliLookup] Cache hit (nieznany numer): phone={}", phoneNumber);
+            log.debug("[CliLookup] Cache hit (nieznany numer): phone={}", PhoneMasking.mask(phoneNumber));
             return Optional.empty();
         }
 
         if (cached instanceof CustomerCliResult result) {
-            log.debug("[CliLookup] Cache hit: phone={}, customerId={}", phoneNumber, result.customerId());
+            log.debug("[CliLookup] Cache hit: phone={}, customerId={}", PhoneMasking.mask(phoneNumber), result.customerId());
             return Optional.of(result);
         }
 
         // Niespodziewany typ w cache – traktuj jako cache miss
         log.warn("[CliLookup] Nieoczekiwany typ w cache: type={}, key={} – traktuję jako miss",
-                cached.getClass().getName(), cacheKey);
+                cached.getClass().getName(), PhoneMasking.mask(cacheKey));
         return null;
     }
 
@@ -189,12 +190,12 @@ class CliLookupServiceImpl implements CliLookupService {
     private Optional<CustomerCliResult> lookupFromDbAndCache(
             String phoneNumber, UUID tenantId, String cacheKey) {
 
-        log.debug("[CliLookup] Zapytanie do DB: phone={}, tenant={}", phoneNumber, tenantId);
+        log.debug("[CliLookup] Zapytanie do DB: phone={}, tenant={}", PhoneMasking.mask(phoneNumber), tenantId);
 
         Optional<Customer> customerOpt = customerRepository.findByPhoneNumber(phoneNumber, tenantId);
 
         if (customerOpt.isEmpty()) {
-            log.debug("[CliLookup] Nieznany numer: phone={}, tenant={}", phoneNumber, tenantId);
+            log.debug("[CliLookup] Nieznany numer: phone={}, tenant={}", PhoneMasking.mask(phoneNumber), tenantId);
             // Cache null sentinel – zapobiega wielokrotnym zapytaniom DB dla nieznanego numeru
             writeToCache(cacheKey, CACHE_NULL_SENTINEL);
             return Optional.empty();
@@ -215,7 +216,7 @@ class CliLookupServiceImpl implements CliLookupService {
         writeToCache(cacheKey, result);
 
         log.info("[CliLookup] Lookup zakończony: phone={}, customerId={}, contacts={}",
-                phoneNumber, result.customerId(), lastContacts.size());
+                PhoneMasking.mask(phoneNumber), result.customerId(), lastContacts.size());
 
         return Optional.of(result);
     }
@@ -257,9 +258,9 @@ class CliLookupServiceImpl implements CliLookupService {
     private void writeToCache(String cacheKey, Object value) {
         try {
             redisTemplate.opsForValue().set(cacheKey, value, RedisConfig.TTL_CLI_LOOKUP);
-            log.debug("[CliLookup] Zapisano do cache: key={}, ttl={}", cacheKey, RedisConfig.TTL_CLI_LOOKUP);
+            log.debug("[CliLookup] Zapisano do cache: key={}, ttl={}", PhoneMasking.mask(cacheKey), RedisConfig.TTL_CLI_LOOKUP);
         } catch (Exception e) {
-            log.warn("[CliLookup] Błąd zapisu do Redis: key={}: {}", cacheKey, e.getMessage());
+            log.warn("[CliLookup] Błąd zapisu do Redis: key={}: {}", PhoneMasking.mask(cacheKey), e.getClass().getSimpleName());
         }
     }
 

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.social;
 
+import com.contactcenter.support.PhoneLeakCapture;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.social.IncomingSocialMessage;
@@ -80,6 +81,30 @@ class SocialMessageServiceTest {
     void tearDown() {
         // Gwarantuj czyszczenie TenantContext po każdym teście
         TenantContext.clear();
+    }
+
+    @Test
+    @DisplayName("BE-469: numer nadawcy nie trafia do logow - nowy kontakt i dolaczenie do istniejacego")
+    void processIncomingMessage_doesNotLogTheSenderNumber() {
+        when(socialIntegrationRepository.findByPlatformAndPageId(SocialPlatform.WHATSAPP, PAGE_ID))
+                .thenReturn(Optional.of(buildIntegration()));
+        when(socialMessageRepository.findByExternalMessageId(EXTERNAL_MSG_ID, TENANT_ID))
+                .thenReturn(Optional.empty());
+        when(contactService.insertContact(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(socialMessageRepository.save(any())).thenAnswer(inv -> Optional.of(inv.getArgument(0)));
+        Contact open = Contact.builder().contactId(CONTACT_ID).tenantId(TENANT_ID).build();
+        when(contactService.findActiveSocialContact(TENANT_ID, PhoneLeakCapture.NUMBER, "SOCIAL_WHATSAPP"))
+                .thenReturn(Optional.empty(), Optional.of(open));
+        IncomingSocialMessage incoming = new IncomingSocialMessage(SocialPlatform.WHATSAPP, PAGE_ID,
+                PhoneLeakCapture.NUMBER, EXTERNAL_MSG_ID, "x", null, Instant.now());
+
+        try (PhoneLeakCapture logs = new PhoneLeakCapture()) {
+            service.processIncomingMessage(incoming);
+            service.processIncomingMessage(incoming);
+
+            assertThat(logs.text()).contains("Nowy kontakt social").contains("Dołączam do istniejącego")
+                    .doesNotContain(PhoneLeakCapture.DIGITS);
+        }
     }
 
     // =========================================================================

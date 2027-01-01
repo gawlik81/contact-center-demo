@@ -118,6 +118,10 @@ import java.util.concurrent.TimeUnit;
 @ConditionalOnProperty(name = "twilio.enabled", havingValue = "true")
 public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
+  /** The numeric {@code code} of a Twilio REST error body. */
+  private static final java.util.regex.Pattern TWILIO_ERROR_CODE =
+      java.util.regex.Pattern.compile("\"code\"\\s*:\\s*(\\d+)");
+
   /** Prefix klucza Redis dla sesji połączeń: {@code call-session:{callSid}}. */
   private static final String SESSION_KEY_PREFIX = "call-session:";
   /** BE-360: {@code <prefix><tenantId>:<contactId>} - CALL_HANGUP agent-leg-failed was sent. */
@@ -303,7 +307,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       agentVoiceEndpointService.get(tenantId, agentId);
     } catch (Exception e) {
       log.warn("[TwilioAdapter] Naprawa kanału głosowego po braku celu nie powiodła się: callId={}, agentId={}, "
-          + "error={}", callId, agentId, e.getMessage());
+          + "error={}", callId, agentId, TwilioErrors.describe(e));
     }
   }
 
@@ -381,7 +385,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     log.info("[TwilioAdapter] Zainicjalizowany z per-tenant TwilioRestClient cache (max=100, ttl=15min). " +
              "accountSid={}..., phoneNumber={}",
         maskSid(twilioProperties.getAccountSid()),
-        twilioProperties.getPhoneNumber());
+        PhoneMasking.mask(twilioProperties.getPhoneNumber()));
 
     configureStatusCallbacksForAllTenants();
   }
@@ -442,7 +446,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           String callbackUrl = buildStatusCallbackUrl(tenant.getId());
           if (!StringUtils.hasText(callbackUrl)) {
             log.warn("[TwilioAdapter] Brak StatusCallback URL dla tenanta {} (numer: {}) – pomijam.",
-                tenant.getId(), phoneNumber);
+                tenant.getId(), PhoneMasking.mask(phoneNumber));
             skipped++;
             continue;
           }
@@ -455,7 +459,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
           if (phoneNumbers == null || !phoneNumbers.iterator().hasNext()) {
             log.warn("[TwilioAdapter] Numer {} (tenant {}) nie znaleziony w koncie Twilio – pomijam.",
-                phoneNumber, tenant.getId());
+                PhoneMasking.mask(phoneNumber), tenant.getId());
             skipped++;
             continue;
           }
@@ -473,15 +477,15 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           setStatusCallbackEvents(sid, callbackUrl, tenant.getId());
 
           log.info("[TwilioAdapter] Skonfigurowano StatusCallback + StatusCallbackEvents dla numeru {}, tenant {}",
-              phoneNumber, tenant.getId());
+              PhoneMasking.mask(phoneNumber), tenant.getId());
           configured++;
 
         } catch (ApiException e) {
           log.warn("[TwilioAdapter] Błąd Twilio API dla numeru {} (tenant {}): code={}, message={} – kontynuuję.",
-              phoneNumber, tenant.getId(), e.getCode(), e.getMessage());
+              PhoneMasking.mask(phoneNumber), tenant.getId(), e.getCode(), TwilioErrors.describe(e));
         } catch (Exception e) {
           log.warn("[TwilioAdapter] Nieoczekiwany błąd dla numeru {} (tenant {}): {} – kontynuuję.",
-              phoneNumber, tenant.getId(), e.getMessage());
+              PhoneMasking.mask(phoneNumber), tenant.getId(), TwilioErrors.describe(e));
         } finally {
           TenantContext.clear();
         }
@@ -492,7 +496,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
     } catch (Exception e) {
       log.error("[TwilioAdapter] Krytyczny błąd podczas konfiguracji StatusCallback – start aplikacji kontynuowany: {}",
-          e.getMessage(), e);
+          TwilioErrors.describe(e), TwilioErrors.scrub(e));
     }
   }
 
@@ -647,7 +651,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
       catch (RuntimeException e) {
         log.warn("[TwilioAdapter] Połączenie {} utworzone, ale zapis sesji w Redis nie powiódł się: {}",
-            callSid, e.getMessage());
+            callSid, TwilioErrors.describe(e));
       }
 
       // Publikuj CALL_OUTBOUND (nie CALL_INCOMING) – frontend odróżnia kierunek po typie eventu
@@ -656,7 +660,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
       catch (RuntimeException e) {
         log.warn("[TwilioAdapter] Połączenie {} utworzone, ale publikacja CALL_OUTBOUND nie powiodła się: {}",
-            callSid, e.getMessage());
+            callSid, TwilioErrors.describe(e));
       }
 
       return session;
@@ -675,11 +679,11 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
               contactId, e.getCode());
         } catch (Exception updateEx) {
           log.warn("[TwilioAdapter] Nie udało się zaktualizować statusu kontaktu {} na ERROR: {}",
-              contactId, updateEx.getMessage());
+              contactId, TwilioErrors.describe(updateEx));
         }
       }
       throw new TelephonyException(contactId != null ? contactId.toString() : null,
-          "Nie można zainicjować połączenia przez Twilio: " + e.getMessage(), e);
+          "Nie można zainicjować połączenia przez Twilio: " + TwilioErrors.describe(e), e);
     }
   }
 
@@ -689,7 +693,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       contactService.backfillCallSidInMetadata(contactId, callSid, tenantId);
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się zapisać callSid na kontakcie: contactId={}, callSid={}, error={}",
-          contactId, callSid, e.getMessage());
+          contactId, callSid, TwilioErrors.describe(e));
     }
     return contactId;
   }
@@ -713,7 +717,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           .setIfAbsent(agentFailureHangupKey(tenantId, contactId), "1", AGENT_FAILURE_HANGUP_TTL));
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się zapisać znacznika CALL_HANGUP: contactId={}, error={}", contactId,
-          e.getMessage());
+          TwilioErrors.describe(e));
       return true;
     }
   }
@@ -731,7 +735,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           || Boolean.TRUE.equals(pendingAbort(tenantId, contactId));
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się odczytać znacznika CALL_HANGUP: contactId={}, error={}", contactId,
-          e.getMessage());
+          TwilioErrors.describe(e));
       return false;
     }
   }
@@ -752,7 +756,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         throw e; // unknown is not "nothing pending": the caller keeps the watch and retries
       }
       log.warn("[TwilioAdapter] Nie udało się odczytać znacznika przerywania: contactId={}, error={}", contactId,
-          e.getMessage());
+          TwilioErrors.describe(e));
     }
     // an ended session is left alone, unless an earlier attempt to give this call up did not finish
     if (ended && pending == null) {
@@ -775,7 +779,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     } catch (RuntimeException e) {
       // never a reason to leave the customer on the line
       log.warn("[TwilioAdapter] Nie udało się zapisać sesji po przerwaniu połączenia: callId={}, error={}",
-          session.getCallId(), e.getMessage());
+          session.getCallId(), TwilioErrors.describe(e));
     }
     log.warn("[TwilioAdapter] Przerywam połączenie wychodzące (noga agenta): callId={}, contactId={}, "
         + "agentFailed={}", session.getCallId(), contactId, failed);
@@ -784,14 +788,14 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           contactId, tenantId, failed ? "ERROR" : "NOT_REACHED", Instant.now());
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się zamknąć kontaktu po przerwaniu połączenia: contactId={}, error={}",
-          contactId, e.getMessage());
+          contactId, TwilioErrors.describe(e));
     }
     try {
       contactEventService.closeAgent(contactId, tenantId);
       contactEventService.closeHold(contactId, tenantId);
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się zamknąć etapów kontaktu: contactId={}, error={}", contactId,
-          e.getMessage());
+          TwilioErrors.describe(e));
     }
     if (failed) {
       releaseCampaignRecord(session);
@@ -809,7 +813,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           saveSession(session);
         } catch (RuntimeException saveError) {
           log.warn("[TwilioAdapter] Nie udało się przywrócić sesji: callId={}, error={}", session.getCallId(),
-              saveError.getMessage());
+              TwilioErrors.describe(saveError));
         }
       }
       throw e;
@@ -856,7 +860,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się opublikować CALL_HANGUP (ponowi rekoncyliacja): contactId={}, "
-          + "error={}", contactId, e.getMessage());
+          + "error={}", contactId, TwilioErrors.describe(e));
       requireRingFirst().watchAbortRetry(tenantId, contactId);
     }
   }
@@ -879,7 +883,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         stringRedisTemplate.delete(agentFailureHangupKey(tenantId, contactId));
       } catch (RuntimeException deleteError) {
         log.warn("[TwilioAdapter] Nie udało się zwolnić znacznika CALL_HANGUP: contactId={}, error={}", contactId,
-            deleteError.getMessage());
+            TwilioErrors.describe(deleteError));
       }
       throw e;
     }
@@ -907,7 +911,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       return true;
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się zapisać znacznika przerywania: contactId={}, error={}", contactId,
-          e.getMessage());
+          TwilioErrors.describe(e));
       return false;
     }
   }
@@ -924,7 +928,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       return readPendingAbort(tenantId, contactId);
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się odczytać znacznika przerywania: contactId={}, error={}", contactId,
-          e.getMessage());
+          TwilioErrors.describe(e));
       return null;
     }
   }
@@ -934,7 +938,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       stringRedisTemplate.delete(abortPendingKey(tenantId, contactId));
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się usunąć znacznika przerywania: contactId={}, error={}", contactId,
-          e.getMessage());
+          TwilioErrors.describe(e));
     }
   }
 
@@ -948,7 +952,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     } catch (RuntimeException e) {
       // the record stays DIALING: OrphanedDialingReaper releases it (and counts the attempt) - never fatal here
       log.error("[TwilioAdapter] Nie udało się zwolnić rekordu kampanii po przerwaniu połączenia: callId={}, "
-          + "error={}", session.getCallId(), e.getMessage(), e);
+          + "error={}", session.getCallId(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
     }
   }
 
@@ -957,7 +961,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       completeCallRetryingOnNetworkError(session.getCallId(), session.getTenantId());
     } catch (RuntimeException e) {
       log.error("[TwilioAdapter] Nie udało się zakończyć połączenia klienta: callId={}, error={}",
-          session.getCallId(), e.getMessage(), e);
+          session.getCallId(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
     }
   }
 
@@ -1022,7 +1026,8 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     log.warn("[TwilioAdapter] Odpowiedź create() utracona, stan połączenia nieustalony (lookup={}, kandydatów={}) - "
         + "wynik NIEZNANY, wołający nie może ponawiać, tenant={}", result,
         outcome == null ? "n/a" : outcome.candidates(), tenantId);
-    throw lostResponse;
+    // BE-469: callers log this one with its stack trace
+    throw TwilioErrors.scrub(lostResponse);
   }
 
   /**
@@ -1042,7 +1047,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     }
     catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się uzgodnić sesji z webhookiem dla przejętego połączenia {}: {}",
-          fresh.getCallId(), e.getMessage());
+          fresh.getCallId(), TwilioErrors.describe(e));
       return fresh;
     }
   }
@@ -1109,10 +1114,10 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     }
     catch (RuntimeException e) {
       if (TwilioErrors.certainlyNotApplied(e)) {
-        throw new TelephonyException(callSid, "Twilio nie przekierowało połączenia: " + e.getMessage(), e);
+        throw new TelephonyException(callSid, "Twilio nie przekierowało połączenia: " + TwilioErrors.describe(e), e);
       }
       throw new CallStateUnknownException(callSid,
-          "Wynik przekierowania połączenia w Twilio nieznany: " + e.getMessage(), e);
+          "Wynik przekierowania połączenia w Twilio nieznany: " + TwilioErrors.describe(e), e);
     }
     log.info("[TwilioAdapter] Połączenie przekierowane na nowy TwiML: callId={}, tenant={}", callSid, tenantId);
   }
@@ -1127,10 +1132,10 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       if (Integer.valueOf(404).equals(e.getStatusCode())) {
         return false;
       }
-      throw new TelephonyException(callSid, "Nie można odczytać stanu połączenia: " + e.getMessage(), e);
+      throw new TelephonyException(callSid, "Nie można odczytać stanu połączenia: " + TwilioErrors.describe(e), e);
     }
     catch (RuntimeException e) {
-      throw new TelephonyException(callSid, "Nie można odczytać stanu połączenia: " + e.getMessage(), e);
+      throw new TelephonyException(callSid, "Nie można odczytać stanu połączenia: " + TwilioErrors.describe(e), e);
     }
   }
 
@@ -1149,7 +1154,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       return false;
     }
     catch (RuntimeException e) {
-      throw new TelephonyException("Nie można sprawdzić konferencji " + conferenceName + ": " + e.getMessage());
+      throw new TelephonyException("Nie można sprawdzić konferencji " + conferenceName + ": " + TwilioErrors.describe(e));
     }
   }
 
@@ -1166,7 +1171,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       if (e instanceof ApiException api && !TwilioErrors.isNetworkError(api)) {
         throw api;
       }
-      log.warn("[TwilioAdapter] Błąd sieci przy rozłączaniu {} - ponawiam raz: {}", callSid, e.getMessage());
+      log.warn("[TwilioAdapter] Błąd sieci przy rozłączaniu {} - ponawiam raz: {}", callSid, TwilioErrors.describe(e));
       Call.updater(callSid).setStatus(Call.UpdateStatus.COMPLETED).update(resolveRestClient(tenantId));
     }
   }
@@ -1271,7 +1276,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           closeable.close();
         }
         catch (java.io.IOException | RuntimeException e) {
-          log.debug("[TwilioAdapter] Zamknięcie klienta lookupu: {}", e.getMessage());
+          log.debug("[TwilioAdapter] Zamknięcie klienta lookupu: {}", TwilioErrors.describe(e));
         }
       }
     }
@@ -1322,7 +1327,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     }
     catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Połączenie {} utworzone, ale nie udało się zmapować statusu Twilio: {}",
-          callSid, e.getMessage());
+          callSid, TwilioErrors.describe(e));
       status = CallSession.CallStatus.RINGING;
     }
     return CallSession.builder()
@@ -1476,7 +1481,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
                         cCallId, cTenantId, originatingAgentId, cContactId, cFrom, cTo);
                   });
             } catch (Exception e) {
-              log.warn("[TwilioAdapter] Błąd wysyłania CALL_CONSULT_ANSWERED (answerCall): callId={}, error={}", callId, e.getMessage());
+              log.warn("[TwilioAdapter] Błąd wysyłania CALL_CONSULT_ANSWERED (answerCall): callId={}, error={}", callId, TwilioErrors.describe(e));
             }
           }
         } else {
@@ -1517,7 +1522,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           session.getContactId(), session.getTenantId(), "ERROR", Instant.now());
     } catch (Exception e) {
       log.warn("[TwilioAdapter] Nie udało się oznaczyć kontaktu ERROR (brak celu dzwonienia): callId={}, "
-          + "contactId={}, error={}", session.getCallId(), session.getContactId(), e.getMessage());
+          + "contactId={}, error={}", session.getCallId(), session.getContactId(), TwilioErrors.describe(e));
     }
     releaseCampaignRecord(session);
     endCustomerLeg(session);
@@ -1538,7 +1543,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           && requireRingFirst().onCustomerHangup(session.getTenantId(), session.getContactId());
     } catch (RuntimeException e) {
       log.error("[TwilioAdapter] Ring-first: błąd kończenia nogi przy rozłączeniu: callId={}, error={}",
-          session.getCallId(), e.getMessage(), e);
+          session.getCallId(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
       return false;
     }
   }
@@ -1555,7 +1560,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           .filter(com.contactcenter.domain.telephony.ringfirst.AgentLeg::outbound);
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się odczytać nogi agenta: callId={}, error={}", session.getCallId(),
-          e.getMessage());
+          TwilioErrors.describe(e));
       if (!isMobileAgent(session)) {
         return false;
       }
@@ -1572,7 +1577,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         abortOutboundCall(session.getTenantId(), session.getContactId(), true);
       } catch (RuntimeException e) {
         log.error("[TwilioAdapter] Nie udało się przerwać połączenia (ponowi rekoncyliacja): callId={}, error={}",
-            session.getCallId(), e.getMessage());
+            session.getCallId(), TwilioErrors.describe(e));
         requireRingFirst().watchAbortRetry(session.getTenantId(), session.getContactId());
       }
     } else {
@@ -1604,7 +1609,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           .filter(leg -> leg.takeover() && leg.answeredAt() == null).isPresent();
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się odczytać nogi agenta: callId={}, error={}", session.getCallId(),
-          e.getMessage());
+          TwilioErrors.describe(e));
       return false;
     }
     if (noAgent) {
@@ -1678,7 +1683,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       contactService.updateContactStatusIfNotTerminal(session.getContactId(), session.getTenantId(), "ACTIVE", null);
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie udało się ustawić kontaktu ACTIVE: contactId={}, error={}",
-          session.getContactId(), e.getMessage());
+          session.getContactId(), TwilioErrors.describe(e));
     }
   }
 
@@ -1777,19 +1782,19 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
                     "contactId={}", session.getContactId());
         } catch (Exception ex) {
           log.warn("[TwilioAdapter] Nie udało się zaktualizować statusu kontaktu ASSIGNED→ACTIVE: " +
-                   "contactId={}, error={}", session.getContactId(), ex.getMessage());
+                   "contactId={}, error={}", session.getContactId(), TwilioErrors.describe(ex));
         }
       }
     } catch (ApiException e) {
       log.error("[TwilioAdapter] Błąd Twilio API przy zestawianiu połączenia do agenta: " +
                 "agentClientId={}, conference={}, code={}, message={}",
-          agentClientId, conferenceName, e.getCode(), e.getMessage(), e);
+          agentClientId, conferenceName, e.getCode(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
       // Nie rzucamy wyjątku – lokalny stan sesji pozostaje ACTIVE,
       // a błąd jest widoczny w logach dla diagnostyki
     } catch (Exception e) {
       log.error("[TwilioAdapter] Nieoczekiwany błąd przy dial agenta do konferencji: " +
                 "agentClientId={}, conference={}, error={}",
-          agentClientId, conferenceName, e.getMessage(), e);
+          agentClientId, conferenceName, TwilioErrors.describe(e), TwilioErrors.scrub(e));
     }
   }
 
@@ -1841,7 +1846,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       creator = Call.creator(new PhoneNumber(to), new PhoneNumber(resolvePhoneNumber(tenantId)),
           new Twiml(buildAgentConferenceTwiml(tenantId, conferenceName)));
     } catch (RuntimeException e) {
-      throw new AgentLegException.NotCreated("Nie można przygotować nogi agenta: " + e.getMessage(), e);
+      throw new AgentLegException.NotCreated("Nie można przygotować nogi agenta: " + TwilioErrors.describe(e), e);
     }
     configureAgentLegCreator(creator, request, callbackBase);
 
@@ -1851,10 +1856,10 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     } catch (ApiException | ApiConnectionException e) {
       // BE-311 / BE-377: a network error (no code / status, IOException cause, lost response) is NOT a rejection
       if (TwilioErrors.certainlyNotApplied(e)) {
-        throw new AgentLegException.NotCreated("Twilio odrzuciło utworzenie nogi agenta: " + e.getMessage(), e);
+        throw new AgentLegException.NotCreated("Twilio odrzuciło utworzenie nogi agenta: " + TwilioErrors.describe(e), e);
       }
       throw new AgentLegException.OutcomeUnknown("Brak odpowiedzi Twilio przy tworzeniu nogi agenta: "
-          + e.getMessage(), e);
+          + TwilioErrors.describe(e), e);
     }
     log.info("[TwilioAdapter] Noga agenta mobilnego utworzona: legSid={}, contactId={}, agentId={}, attemptId={}",
         maskSid(legSid), request.contactId(), request.agentId(), request.attemptId());
@@ -1864,7 +1869,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     } catch (RuntimeException e) {
       // the leg exists: never fail the caller after a successful create (it would be taken for "not created")
       log.warn("[TwilioAdapter] Noga {} utworzona, ale zapis sesji w Redis nie powiódł się: {}", legSid,
-          e.getMessage());
+          TwilioErrors.describe(e));
     }
     return new AgentLegHandle(legSid, session.getCallId());
   }
@@ -1908,7 +1913,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       return false;
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Błąd przy kończeniu nogi agenta ({}): legSid={}, error={}", status,
-          maskSid(legSid), e.getMessage());
+          maskSid(legSid), TwilioErrors.describe(e));
       return false;
     }
   }
@@ -1990,9 +1995,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     }
     catch (ApiConnectionException e) {
       log.error("[TwilioAdapter] hangupCall: brak odpowiedzi Twilio po ponowieniu: callId={}, twilioCallSid={}, "
-          + "message={}", callId, twilioCallSid, e.getMessage(), e);
+          + "message={}", callId, twilioCallSid, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       throw new CallStateUnknownException(callId,
-          "Twilio nie odpowiedziało na rozłączenie połączenia: " + e.getMessage(), e);
+          "Twilio nie odpowiedziało na rozłączenie połączenia: " + TwilioErrors.describe(e), e);
     }
     catch (ApiException e) {
       // Status 20404 = call already completed – traktuj idempotentnie
@@ -2004,15 +2009,15 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         // BE-311: Twilio never answered (twice): the call may still be live. Distinct type so the caller does not
         // report success; the session stays untouched (not ENDED).
         log.error("[TwilioAdapter] hangupCall: brak odpowiedzi Twilio po ponowieniu: callId={}, twilioCallSid={}, "
-            + "message={}", callId, twilioCallSid, e.getMessage(), e);
+            + "message={}", callId, twilioCallSid, TwilioErrors.describe(e), TwilioErrors.scrub(e));
         throw new CallStateUnknownException(callId,
-            "Twilio nie odpowiedziało na rozłączenie połączenia: " + e.getMessage(), e);
+            "Twilio nie odpowiedziało na rozłączenie połączenia: " + TwilioErrors.describe(e), e);
       }
       else {
         log.error("[TwilioAdapter] Błąd Twilio API przy hangupCall: callId={}, twilioCallSid={}, code={}, message={}",
-            callId, twilioCallSid, e.getCode(), e.getMessage(), e);
+            callId, twilioCallSid, e.getCode(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
         throw new TelephonyException(callId,
-            "Nie można rozłączyć połączenia przez Twilio: " + e.getMessage(), e);
+            "Nie można rozłączyć połączenia przez Twilio: " + TwilioErrors.describe(e), e);
       }
     }
 
@@ -2034,7 +2039,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           log.debug("[TwilioAdapter] Noga agenta {} już zakończona ({})", agentCallSid, e.getCode());
         } else {
           log.warn("[TwilioAdapter] Błąd przy rozłączeniu nogi agenta: agentCallSid={}, code={}, msg={}",
-              agentCallSid, e.getCode(), e.getMessage());
+              agentCallSid, e.getCode(), TwilioErrors.describe(e));
         }
       }
     } else {
@@ -2084,7 +2089,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         userService.setAgentAvailableAfterConsultCancelled(updated.getAgentId(), updated.getTenantId());
       } catch (Exception e) {
         log.warn("[TwilioAdapter] Nie udało się ustawić AVAILABLE dla Agent2 po anulowaniu konsultacji: " +
-                 "agentId={}, error={}", updated.getAgentId(), e.getMessage());
+                 "agentId={}, error={}", updated.getAgentId(), TwilioErrors.describe(e));
       }
       eventPublisher.publishConsultCancelled(callId, updated.getTenantId(), updated.getAgentId(),
           updated.getContactId(), updated.getFrom(), updated.getTo());
@@ -2187,14 +2192,14 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       throw te;
     } catch (ApiException e) {
       log.error("[TwilioAdapter] Błąd Twilio API przy holdCall: callId={}, hold={}, code={}, message={}",
-          callId, hold, e.getCode(), e.getMessage(), e);
+          callId, hold, e.getCode(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
       throw new TelephonyException(callId,
-          "Nie można wykonać hold przez Twilio: " + e.getMessage(), e);
+          "Nie można wykonać hold przez Twilio: " + TwilioErrors.describe(e), e);
     } catch (Exception e) {
       log.error("[TwilioAdapter] Nieoczekiwany błąd przy holdCall: callId={}, hold={}, error={}",
-          callId, hold, e.getMessage(), e);
+          callId, hold, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       throw new TelephonyException(callId,
-          "Nie można wykonać hold: " + e.getMessage(), e);
+          "Nie można wykonać hold: " + TwilioErrors.describe(e), e);
     }
 
     CallSession.CallStatus newStatus = hold
@@ -2297,14 +2302,14 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       throw te;
     } catch (ApiException e) {
       log.error("[TwilioAdapter] Błąd Twilio API przy muteCall: callId={}, mute={}, code={}, message={}",
-          callId, mute, e.getCode(), e.getMessage(), e);
+          callId, mute, e.getCode(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
       throw new TelephonyException(callId,
-          "Nie można wyciszyć połączenia przez Twilio: " + e.getMessage(), e);
+          "Nie można wyciszyć połączenia przez Twilio: " + TwilioErrors.describe(e), e);
     } catch (Exception e) {
       log.error("[TwilioAdapter] Nieoczekiwany błąd przy muteCall: callId={}, mute={}, error={}",
-          callId, mute, e.getMessage(), e);
+          callId, mute, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       throw new TelephonyException(callId,
-          "Nie można wyciszyć połączenia: " + e.getMessage(), e);
+          "Nie można wyciszyć połączenia: " + TwilioErrors.describe(e), e);
     }
   }
 
@@ -2497,9 +2502,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     } catch (ApiException e) {
       log.error("[TwilioAdapter] Błąd Twilio API przy transfer do agenta via conference: " +
           "callId={}, twilioCallSid={}, targetAgentId={}, code={}, msg={}",
-          callId, twilioCallSid, targetAgentId, e.getCode(), e.getMessage(), e);
+          callId, twilioCallSid, targetAgentId, e.getCode(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
       throw new TelephonyException(callId,
-          "Nie można wykonać transferu do agenta: " + e.getMessage(), e);
+          "Nie można wykonać transferu do agenta: " + TwilioErrors.describe(e), e);
     }
 
     Instant now = Instant.now();
@@ -2513,7 +2518,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
             "contactId={}", originalContactId);
       } catch (Exception e) {
         log.error("[TwilioAdapter] Błąd aktualizacji statusu TRANSFERRED: contactId={}, error={}",
-            originalContactId, e.getMessage(), e);
+            originalContactId, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       }
     }
 
@@ -2532,7 +2537,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           }
         }
       } catch (Exception e) {
-        log.warn("[TwilioAdapter] Nie udało się pobrać kolejki oryginalnego kontaktu: {}", e.getMessage());
+        log.warn("[TwilioAdapter] Nie udało się pobrać kolejki oryginalnego kontaktu: {}", TwilioErrors.describe(e));
       }
     }
 
@@ -2626,7 +2631,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           "newContactId={}, targetAgentId={}, queueId={}, direction={}", newContactId, targetAgentId, finalQueueId, contactDirection);
     } catch (Exception e) {
       log.error("[TwilioAdapter] Błąd tworzenia nowego kontaktu po transferze do agenta: " +
-          "newContactId={}, error={}", newContactId, e.getMessage(), e);
+          "newContactId={}, error={}", newContactId, TwilioErrors.describe(e), TwilioErrors.scrub(e));
     }
 
     // Opublikuj wiadomość dla RoutingService aby przypisał konkretnego agenta
@@ -2639,7 +2644,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       log.info("[TwilioAdapter] Opublikowano DirectAgentAssignment: newContactId={}, targetAgentId={}",
           newContactId, targetAgentId);
     } catch (Exception e) {
-      log.error("[TwilioAdapter] Błąd publikacji DirectAgentAssignment: error={}", e.getMessage(), e);
+      log.error("[TwilioAdapter] Błąd publikacji DirectAgentAssignment: error={}", TwilioErrors.describe(e), TwilioErrors.scrub(e));
     }
 
     eventPublisher.publishTransferred(
@@ -2741,9 +2746,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           .update(resolveRestClient(tenantId));
     } catch (ApiException e) {
       log.error("[TwilioAdapter] Błąd Twilio API przy transfer do kolejki: callId={}, twilioCallSid={}, queueId={}, code={}, msg={}",
-          callId, twilioCallSid, queueId, e.getCode(), e.getMessage(), e);
+          callId, twilioCallSid, queueId, e.getCode(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
       throw new TelephonyException(callId,
-          "Nie można wykonać transferu do kolejki przez Twilio: " + e.getMessage(), e);
+          "Nie można wykonać transferu do kolejki przez Twilio: " + TwilioErrors.describe(e), e);
     }
 
     Instant now = Instant.now();
@@ -2758,7 +2763,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         log.info("[TwilioAdapter] Oryginalny kontakt oznaczony jako TRANSFERRED: contactId={}", originalContactId);
       } catch (Exception e) {
         log.error("[TwilioAdapter] Błąd przy aktualizacji statusu oryginalnego kontaktu na TRANSFERRED: " +
-                  "contactId={}, error={}", originalContactId, e.getMessage(), e);
+                  "contactId={}, error={}", originalContactId, TwilioErrors.describe(e), TwilioErrors.scrub(e));
         // Nie przerywamy – transfer do Twilio już się powiódł
       }
     }
@@ -2844,7 +2849,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       contactEventService.openQueue(newContactId, tenantId, queueId, queue.getName(), now);
     } catch (Exception e) {
       log.error("[TwilioAdapter] Błąd przy tworzeniu nowego kontaktu po transferze: " +
-                "newContactId={}, queueId={}, error={}", newContactId, queueId, e.getMessage(), e);
+                "newContactId={}, queueId={}, error={}", newContactId, queueId, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       // Nie przerywamy – klient jest już w nowej konferencji; routing ponowi próbę po zmianie statusu agenta
     }
 
@@ -2856,7 +2861,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
                "newContactId={}, queueId={}", newContactId, queueId);
     } catch (Exception e) {
       log.error("[TwilioAdapter] Błąd publikacji eventu contact.queued po transferze: " +
-                "newContactId={}, queueId={}, error={}", newContactId, queueId, e.getMessage(), e);
+                "newContactId={}, queueId={}, error={}", newContactId, queueId, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       // Nie przerywamy – RoutingService ponowi próbę po zmianie statusu agenta (fallback)
     }
 
@@ -3005,7 +3010,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie usunięto śladu próby przekazania: callSid={}, msg={}",
-          consultation.getCallId(), e.getMessage());
+          consultation.getCallId(), TwilioErrors.describe(e));
     }
   }
 
@@ -3014,7 +3019,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       return isParticipant(resolveLiveCallClient(tenantId), conferenceName, callSid);
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Nie można sprawdzić udziału w konferencji: callSid={}, msg={}",
-          callSid, e.getMessage());
+          callSid, TwilioErrors.describe(e));
       return false;
     }
   }
@@ -3108,7 +3113,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       contactService.markContactTransferPending(contactId, tenantId, now);
       return new TransferMark(contactId, tenantId, previous, previousEndedAt, customerCallSid);
     } catch (RuntimeException e) {
-      throw new TelephonyException(callId, "Nie można oznaczyć kontaktu przed przekazaniem: " + e.getMessage(), e);
+      throw new TelephonyException(callId, "Nie można oznaczyć kontaktu przed przekazaniem: " + TwilioErrors.describe(e), e);
     }
   }
 
@@ -3134,7 +3139,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
     } catch (RuntimeException e) {
       log.error("[TwilioAdapter] Bridge: kontakt został TRANSFERRED mimo nieudanego przekazania: contactId={}, "
-          + "error={}", mark.contactId(), e.getMessage(), e);
+          + "error={}", mark.contactId(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
     }
   }
 
@@ -3156,13 +3161,13 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       redirectLeg(client, agent2CallSid, newConferenceTwiml);
     } catch (RuntimeException e) {
       log.error("[TwilioAdapter] Bridge: błąd redirect Agent2: agent2CallSid={}, msg={}",
-          agent2CallSid, e.getMessage());
+          agent2CallSid, TwilioErrors.describe(e));
       boolean certain = TwilioErrors.certainlyNotApplied(e);
       if (!certain) {
         restoreAgent2(client, agent2CallSid, oldConferenceName);
       }
       releaseTransferMark(mark, false);
-      throw bridgeFailure(callId1, "Nie można przekierować konsultowanego agenta: " + e.getMessage(), e, certain);
+      throw bridgeFailure(callId1, "Nie można przekierować konsultowanego agenta: " + TwilioErrors.describe(e), e, certain);
     }
 
     try {
@@ -3171,14 +3176,14 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       // nothing was sent for the customer: a certain failure
       restoreAgent2(client, agent2CallSid, oldConferenceName);
       releaseTransferMark(mark, false);
-      throw new TelephonyException(callId1, "Nie można zapisać próby przekazania: " + e.getMessage(), e);
+      throw new TelephonyException(callId1, "Nie można zapisać próby przekazania: " + TwilioErrors.describe(e), e);
     }
 
     try {
       redirectLeg(client, customerCallSid, newConferenceTwiml);
     } catch (RuntimeException e) {
       log.error("[TwilioAdapter] Bridge: błąd redirect klienta: customerCallSid={}, newConferenceName={}, msg={}",
-          customerCallSid, newConferenceName, e.getMessage(), e);
+          customerCallSid, newConferenceName, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       boolean certain = TwilioErrors.certainlyNotApplied(e);
       ParticipantLocation location = certain
           ? ParticipantLocation.OLD_CONFERENCE
@@ -3198,7 +3203,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         bestEffort("attempt note", () -> clearBridgeAttempt(callId1, agent2CallSid));
       }
       throw bridgeFailure(callId1,
-          "Nie można przekierować klienta do nowej konferencji: " + e.getMessage(), e, certain);
+          "Nie można przekierować klienta do nowej konferencji: " + TwilioErrors.describe(e), e, certain);
     }
   }
 
@@ -3215,7 +3220,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       log.info("[TwilioAdapter] Bridge: Agent2 przywrócony do konsultacji: agent2CallSid={}", agent2CallSid);
     } catch (RuntimeException e) {
       log.error("[TwilioAdapter] Bridge: nie udało się przywrócić Agent2 do konsultacji: agent2CallSid={}, msg={}",
-          agent2CallSid, e.getMessage(), e);
+          agent2CallSid, TwilioErrors.describe(e), TwilioErrors.scrub(e));
     }
   }
 
@@ -3228,7 +3233,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
     } catch (RuntimeException e) {
       releaseTransferMark(mark, false);
-      throw bridgeFailure(callId1, "Nie można przekierować konsultowanego agenta: " + e.getMessage(), e,
+      throw bridgeFailure(callId1, "Nie można przekierować konsultowanego agenta: " + TwilioErrors.describe(e), e,
           TwilioErrors.certainlyNotApplied(e));
     }
   }
@@ -3259,7 +3264,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           : ParticipantLocation.UNKNOWN;
     } catch (RuntimeException e) {
       log.warn("[TwilioAdapter] Bridge: nie można sprawdzić udziału w konferencji: callSid={}, msg={}",
-          callSid, e.getMessage());
+          callSid, TwilioErrors.describe(e));
       return ParticipantLocation.UNKNOWN;
     }
   }
@@ -3315,7 +3320,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           log.debug("[TwilioAdapter] Bridge: noga Agent1 już zakończona: agentCallSid1={}", agentCallSid1);
         } else {
           log.warn("[TwilioAdapter] Bridge: błąd zakończenia nogi Agent1 (kontynuuję): agentCallSid1={}, msg={}",
-              agentCallSid1, e.getMessage());
+              agentCallSid1, TwilioErrors.describe(e));
         }
       }
     } else {
@@ -3353,7 +3358,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       action.run();
     } catch (RuntimeException e) {
       log.error("[TwilioAdapter] Bridge: krok po przekazaniu nieudany (przekazanie obowiązuje): step={}, msg={}",
-          step, e.getMessage(), e);
+          step, TwilioErrors.describe(e), TwilioErrors.scrub(e));
     }
   }
 
@@ -3434,7 +3439,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
                 .orElse(null);
           } catch (Exception e) {
             log.warn("[TwilioAdapter] Nie udało się odszukać outbound contactId z DB: callSid={}, error={}",
-                callSid, e.getMessage());
+                callSid, TwilioErrors.describe(e));
           }
         }
         existing = CallSession.builder()
@@ -3557,7 +3562,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           } catch (RuntimeException e) {
             resolverFailed = true;
             log.error("[TwilioAdapter] OUTBOUND in-progress: nie udało się rozstrzygnąć adresu agenta: callId={}, "
-                + "agentId={}, error={}", callSid, updated.getAgentId(), e.getMessage(), e);
+                + "agentId={}, error={}", callSid, updated.getAgentId(), TwilioErrors.describe(e), TwilioErrors.scrub(e));
           }
           if (outboundAddress == null) {
             if (!resolverFailed) {
@@ -3582,7 +3587,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         } catch (Exception backfillEx) {
           log.warn("[TwilioAdapter] Nie udało się backfillować sip_call_id: " +
                    "contactId={}, callSid={}, error={}",
-              updated.getContactId(), callSid, backfillEx.getMessage());
+              updated.getContactId(), callSid, TwilioErrors.describe(backfillEx));
         }
       }
 
@@ -3602,7 +3607,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           }
         } catch (Exception recoverEx) {
           log.warn("[TwilioAdapter] Nie udało się odtworzyć contactId z DB: callSid={}, error={}",
-              callSid, recoverEx.getMessage());
+              callSid, TwilioErrors.describe(recoverEx));
         }
       }
 
@@ -3681,7 +3686,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         } catch (Exception e) {
           log.warn("[TwilioAdapter] Nie udało się pobrać agentId z Contact DB dla CALL_HANGUP: " +
                    "callSid={}, contactId={}, error={}",
-              callSid, existing.getContactId(), e.getMessage());
+              callSid, existing.getContactId(), TwilioErrors.describe(e));
         }
       }
 
@@ -3697,7 +3702,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           ringFirstLeg = requireRingFirst().onCustomerHangup(effectiveTenantId, existing.getContactId());
         } catch (RuntimeException e) {
           log.error("[TwilioAdapter] Ring-first: błąd kończenia nogi po rozłączeniu klienta: callSid={}, error={}",
-              callSid, e.getMessage(), e);
+              callSid, TwilioErrors.describe(e), TwilioErrors.scrub(e));
           // falls back to the legacy end: a leg that keeps ringing on a phone is worse than a doubled end request
         }
       }
@@ -3715,11 +3720,11 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           } else {
             log.warn("[TwilioAdapter] Błąd przy anulowaniu nogi agenta: " +
                      "agentCallSid={}, code={}, msg={}",
-                existing.getAgentCallSid(), e.getCode(), e.getMessage());
+                existing.getAgentCallSid(), e.getCode(), TwilioErrors.describe(e));
           }
         } catch (Exception e) {
           log.warn("[TwilioAdapter] Nieoczekiwany błąd przy anulowaniu nogi agenta: " +
-                   "agentCallSid={}, error={}", existing.getAgentCallSid(), e.getMessage());
+                   "agentCallSid={}, error={}", existing.getAgentCallSid(), TwilioErrors.describe(e));
         }
       }
 
@@ -3745,7 +3750,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
                     cCallSid, cTenantId, originatingAgentId, cContactId, cFrom, cTo);
               });
         } catch (Exception e) {
-          log.warn("[TwilioAdapter] Błąd wysyłania CALL_CONSULT_ANSWERED: callSid={}, error={}", callSid, e.getMessage());
+          log.warn("[TwilioAdapter] Błąd wysyłania CALL_CONSULT_ANSWERED: callSid={}, error={}", callSid, TwilioErrors.describe(e));
         }
         // Nie przerywamy – normalny przepływ eventów kontynuuje (aktualizacja sesji itp.)
       }
@@ -3788,7 +3793,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
               });
         } catch (Exception e) {
           log.warn("[TwilioAdapter] Błąd wysyłania CALL_CONSULT_CANCELLED po nieudanej konsultacji: " +
-                   "callSid={}, error={}", callSid, e.getMessage());
+                   "callSid={}, error={}", callSid, TwilioErrors.describe(e));
         }
         // Nie wysyłamy CALL_HANGUP — CONSULT_CANCELLED wystarczy.
         // CALL_HANGUP z contactId nowego kontaktu byłby interpretowany przez frontend Agent2
@@ -3926,7 +3931,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         } catch (ApiException e) {
           // Nagranie może nie istnieć gdy rozmowa trwała <1s lub nagrywanie było wyłączone
           log.info("[TwilioAdapter] Fallback nagrania: brak nagrań w Twilio API dla callSid={} " +
-                   "(code={}, message={})", callSid, e.getCode(), e.getMessage());
+                   "(code={}, message={})", callSid, e.getCode(), TwilioErrors.describe(e));
           return;
         }
 
@@ -3952,7 +3957,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
       } catch (Exception e) {
         log.error("[TwilioAdapter] Fallback nagrania: nieoczekiwany błąd dla callSid={}, " +
-                  "contactId={}: {}", callSid, contactId, e.getMessage(), e);
+                  "contactId={}: {}", callSid, contactId, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       } finally {
         TenantContext.clear();
       }
@@ -4073,9 +4078,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     }
     catch (ApiException e) {
       log.error("[TwilioAdapter] Błąd Twilio API przy blind transfer callId={}, twilioCallSid={}: {}",
-          callId, twilioCallSid, e.getMessage(), e);
+          callId, twilioCallSid, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       throw new TelephonyException(callId,
-          "Nie można wykonać blind transfer: " + e.getMessage(), e);
+          "Nie można wykonać blind transfer: " + TwilioErrors.describe(e), e);
     }
 
     Instant now = Instant.now();
@@ -4088,7 +4093,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         log.info("[TwilioAdapter] Kontakt oznaczony jako TRANSFERRED (blind agent): contactId={}", originalContactId);
       } catch (Exception e) {
         log.error("[TwilioAdapter] Błąd aktualizacji statusu na TRANSFERRED: contactId={}, error={}",
-            originalContactId, e.getMessage(), e);
+            originalContactId, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       }
     }
 
@@ -4191,7 +4196,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
                   .orElse(customerPhone);
           } catch (Exception e) {
               log.warn("[TwilioAdapter] Nie udało się odczytać remoteAddress kontaktu {}: {}",
-                  sessionContactId, e.getMessage());
+                  sessionContactId, TwilioErrors.describe(e));
           }
       }
       CustomerCliResult customerInfo = cliLookupService
@@ -4218,9 +4223,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       // Przywróć oryginalne połączenie do ACTIVE gdy inicjacja 2nd leg się nie udała
       saveSession(session.withStatus(CallSession.CallStatus.ACTIVE));
       log.error("[TwilioAdapter] Błąd Twilio API przy attended transfer callId={}: {}",
-          callId, e.getMessage(), e);
+          callId, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       throw new TelephonyException(callId,
-          "Nie można wykonać attended transfer: " + e.getMessage(), e);
+          "Nie można wykonać attended transfer: " + TwilioErrors.describe(e), e);
     }
   }
 
@@ -4265,7 +4270,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         // callId is not a valid UUID — not a contactId, skip fallback
       } catch (Exception e) {
         log.debug("[TwilioAdapter] Błąd lookup callSid po contactId: callId={}, error={}",
-            callId, e.getMessage());
+            callId, TwilioErrors.describe(e));
       }
     }
     // Fallback 2: sesja może nie istnieć w Redis gdy StatusCallback nie dotarł jeszcze.
@@ -4312,7 +4317,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           .orElse(null);
     } catch (Exception e) {
       log.debug("[TwilioAdapter] Nie udało się odtworzyć sesji z DB: callSid={}, error={}",
-                callSid, e.getMessage());
+                callSid, TwilioErrors.describe(e));
       return null;
     }
   }
@@ -4347,7 +4352,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         }
       } catch (Exception e) {
         log.warn("[TwilioAdapter] Błąd odczytu per-tenant numeru Twilio dla tenantId={}: {} – " +
-                 "fallback do konfiguracji globalnej", tenantId, e.getMessage());
+                 "fallback do konfiguracji globalnej", tenantId, TwilioErrors.describe(e));
       }
     }
 
@@ -4398,7 +4403,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
     } catch (Exception e) {
       log.warn("[Twilio] Błąd pobrania per-tenant config dla tenant={}: {} – fallback do globalnej konfiguracji",
-              tenantId, e.getMessage());
+              tenantId, TwilioErrors.describe(e));
     }
     log.debug("[Twilio] tenant={} używa globalnej konfiguracji", tenantId);
     return buildGlobalClient(http);
@@ -4439,8 +4444,8 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           return cfg.get().accountSid();
         }
       } catch (Exception e) {
-        log.warn("[Twilio] Błąd odczytu per-tenant accountSid dla tenant={} – fallback",
-                tenantId, e.getMessage());
+        log.warn("[Twilio] Błąd odczytu per-tenant accountSid dla tenant={} – fallback: {}",
+                tenantId, TwilioErrors.describe(e));
       }
     }
     return twilioProperties.getAccountSid();
@@ -4498,7 +4503,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         }
       } catch (Exception e) {
         log.warn("[TwilioAdapter] Błąd odczytu per-tenant callback URL dla tenantId={}: {} – " +
-                 "fallback do konfiguracji globalnej", tenantId, e.getMessage());
+                 "fallback do konfiguracji globalnej", tenantId, TwilioErrors.describe(e));
       }
     }
     String globalUrl = twilioProperties.getStatusCallbackUrl();
@@ -4654,7 +4659,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     } catch (Exception e) {
       log.error("[TwilioAdapter] Błąd tworzenia rekordu contact OUTBOUND dla to={}, tenant={}: {}. " +
                 "Agent nie będzie mógł zapisać dyspozycji.",
-          PhoneMasking.mask(to), tenantId, e.getMessage(), e);
+          PhoneMasking.mask(to), tenantId, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       return null;
     }
   }
@@ -4714,7 +4719,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     } catch (Exception e) {
       log.error("[TwilioAdapter] Błąd tworzenia rekordu contact dla callSid={}: {}. " +
                 "Frontend otrzyma callSid zamiast UUID – setDisposition zwróci 422.",
-          callSid, e.getMessage(), e);
+          callSid, TwilioErrors.describe(e), TwilioErrors.scrub(e));
       return null;
     }
   }
@@ -4744,7 +4749,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           });
     } catch (Exception e) {
       log.debug("[TwilioAdapter] Błąd lookup klienta dla phone={}, tenant={}: {} – kontynuuję bez customerId",
-          PhoneMasking.mask(phoneNumber), tenantId, e.getMessage());
+          PhoneMasking.mask(phoneNumber), tenantId, TwilioErrors.describe(e));
       return null;
     }
   }
@@ -4798,13 +4803,19 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       if (response.statusCode() == 200) {
         log.debug("[TwilioAdapter] StatusCallbackEvent skonfigurowany dla SID {}", maskSid(phoneNumberSid));
       } else {
-        log.warn("[TwilioAdapter] Nieoczekiwany status HTTP {} przy ustawianiu StatusCallbackEvent dla SID {}: {}",
-            response.statusCode(), maskSid(phoneNumberSid), response.body());
+        // BE-469: only Twilio's numeric error code; the body may quote the phone number
+        log.warn("[TwilioAdapter] Nieoczekiwany status HTTP {} przy ustawianiu StatusCallbackEvent dla SID {}, errorCode={}",
+            response.statusCode(), maskSid(phoneNumberSid), twilioErrorCode(response.body()));
       }
     } catch (Exception e) {
       log.warn("[TwilioAdapter] Błąd przy ustawianiu StatusCallbackEvent dla SID {}: {}",
-          maskSid(phoneNumberSid), e.getMessage());
+          maskSid(phoneNumberSid), TwilioErrors.describe(e));
     }
+  }
+
+  private static String twilioErrorCode(String body) {
+    java.util.regex.Matcher matcher = TWILIO_ERROR_CODE.matcher(body == null ? "" : body);
+    return matcher.find() ? matcher.group(1) : "unknown";
   }
 
   /**
@@ -4836,7 +4847,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         return operation.call();
       } catch (Exception e) {
         lastException = e;
-        log.warn("[TwilioAdapter] {} — próba {}/3 nieudana: {}", operationName, attempt, e.getMessage());
+        log.warn("[TwilioAdapter] {} — próba {}/3 nieudana: {}", operationName, attempt, TwilioErrors.describe(e));
         if (attempt < 3) Thread.sleep(1000L * attempt);
       }
     }

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.social;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.contact.Contact;
@@ -45,7 +46,7 @@ class SocialMessageServiceImpl implements SocialMessageService {
     public void processIncomingMessage(IncomingSocialMessage incoming) {
         log.info("[SocialMessage] Przetwarzam przychodzącą wiadomość: platform={}, pageId={}, " +
                  "sender={}, externalMsgId={}",
-                incoming.platform(), incoming.pageId(), incoming.senderExternalId(),
+                incoming.platform(), incoming.pageId(), PhoneMasking.mask(incoming.senderExternalId()),
                 incoming.externalMessageId());
 
         // 1. Znajdź integrację (cross-tenant lookup – brak JWT)
@@ -116,12 +117,12 @@ class SocialMessageServiceImpl implements SocialMessageService {
             queueId = defaultQueueResolver.resolve(tenantId).orElse(null);
             contactId = createSocialContact(tenantId, incoming, channel, queueId);
             log.info("[SocialMessage] Nowy kontakt social: contactId={}, channel={}, sender={}",
-                    contactId, channel, incoming.senderExternalId());
+                    contactId, channel, PhoneMasking.mask(incoming.senderExternalId()));
         } else {
             contactId = activeContact.get().getContactId();
             assignedAgentId = activeContact.get().getAgentId();
             log.info("[SocialMessage] Dołączam do istniejącego kontaktu: contactId={}, sender={}",
-                    contactId, incoming.senderExternalId());
+                    contactId, PhoneMasking.mask(incoming.senderExternalId()));
         }
 
         // 5. Zapisz wiadomość (messageId nadawany w Javie PRZED zapisem – BE-132, wzorzec

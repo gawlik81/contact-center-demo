@@ -1,5 +1,10 @@
 package com.contactcenter.domain.phonenumber;
 
+import org.junit.jupiter.api.Test;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import com.contactcenter.api.GlobalExceptionHandler;
+import com.contactcenter.support.PhoneLeakCapture;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.phonenumber.dto.CreatePhoneNumberRequest;
 import com.contactcenter.api.phonenumber.dto.PhoneNumberResponse;
@@ -196,7 +201,7 @@ class PhoneNumberServiceTest {
             // when / then
             assertThatThrownBy(() -> phoneNumberService.createPhoneNumber(TENANT_ID, request))
                     .isInstanceOf(ConflictException.class)
-                    .hasMessageContaining(VALID_NUMBER);
+                    .hasMessageContaining(com.contactcenter.security.PhoneMasking.mask(VALID_NUMBER));
 
             verify(phoneNumberRepository, never()).save(any());
         }
@@ -276,5 +281,33 @@ class PhoneNumberServiceTest {
                 .deleted(false)
                 .createdAt(Instant.now())
                 .build();
+    }
+
+    @Test
+    @DisplayName("BE-469: konflikty numeru - ani log serwisu, ani handlera, ani odpowiedz 409 nie niosa pelnego numeru")
+    void conflictsDoNotLeakTheNumber() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler();
+        ServletWebRequest web = new ServletWebRequest(new MockHttpServletRequest("POST", "/api/phone-numbers"));
+        when(phoneNumberRepository.existsByTenantIdAndNumber(TENANT_ID, PhoneLeakCapture.NUMBER)).thenReturn(true);
+        when(phoneNumberRepository.findById(PHONE_NUMBER_ID, TENANT_ID))
+                .thenReturn(java.util.Optional.of(buildPhoneNumber(PHONE_NUMBER_ID, PhoneLeakCapture.NUMBER)));
+        when(phoneRoutingRuleRepository.existsActiveRulesByPhoneNumberId(PHONE_NUMBER_ID, TENANT_ID))
+                .thenReturn(true);
+        java.util.List<Runnable> calls = java.util.List.of(
+                () -> phoneNumberService.createPhoneNumber(TENANT_ID,
+                        new CreatePhoneNumberRequest(PhoneLeakCapture.NUMBER, null, true)),
+                () -> phoneNumberService.deletePhoneNumber(TENANT_ID, PHONE_NUMBER_ID));
+
+        for (Runnable call : calls) {
+            try (PhoneLeakCapture logs = new PhoneLeakCapture()) {
+                ConflictException conflict = (ConflictException)
+                        org.assertj.core.api.Assertions.catchThrowable(call::run);
+                var response = handler.handleConflictException(conflict, web);
+
+                assertThat(response.getBody().getDetail())
+                        .contains("0143").doesNotContain(PhoneLeakCapture.DIGITS);
+                assertThat(logs.text()).contains("Konflikt").doesNotContain(PhoneLeakCapture.DIGITS);
+            }
+        }
     }
 }

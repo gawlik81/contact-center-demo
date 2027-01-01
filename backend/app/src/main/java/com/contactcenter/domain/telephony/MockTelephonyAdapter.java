@@ -1,5 +1,6 @@
 package com.contactcenter.domain.telephony;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.customer.Customer;
 import com.contactcenter.domain.contact.ContactService;
@@ -322,7 +323,7 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
         }
 
         log.info("[MockTelephony] Połączenie wychodzące inicjowane: callId={}, contactId={}, from={}, to={}, tenant={}",
-                callId, contactId, from, to, tenantId);
+                callId, contactId, PhoneMasking.mask(from), PhoneMasking.mask(to), tenantId);
 
         // Outbound: publishOutbound zamiast publishIncoming, żeby frontend mógł odróżnić kierunek
         eventPublisher.publishOutbound(callId, contactId, tenantId, agentId, from, to);
@@ -792,7 +793,7 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
         }
 
         log.info("[MockTelephony] Symulacja przychodzącego: callId={}, contactId={}, from={}, to={}",
-                callId, contactId, from, to);
+                callId, contactId, PhoneMasking.mask(from), PhoneMasking.mask(to));
 
         eventPublisher.publishIncoming(callId, contactId, tenantId, agentId, from, to);
 
@@ -923,7 +924,7 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
                 cliLookupService.invalidateCacheForPhone(customerPhone);
             } catch (Exception cacheEx) {
                 log.warn("[MockTelephony] Błąd inwalidacji cache CLI dla phone={}: {}",
-                        customerPhone, cacheEx.getMessage());
+                        PhoneMasking.mask(customerPhone), cacheEx.getMessage());
             }
 
             return contactId;
@@ -960,12 +961,12 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
                     .map(Customer::getCustomerId)
                     .orElseGet(() -> {
                         log.debug("[MockTelephony] Klient nie znaleziony dla phone={}, tenant={} – customerId=null",
-                                phoneNumber, tenantId);
+                                PhoneMasking.mask(phoneNumber), tenantId);
                         return null;
                     });
         } catch (Exception e) {
             log.debug("[MockTelephony] Błąd lookup klienta dla phone={}, tenant={}: {} – kontynuuję bez customerId",
-                    phoneNumber, tenantId, e.getMessage());
+                    PhoneMasking.mask(phoneNumber), tenantId, e.getMessage());
             return null;
         }
     }

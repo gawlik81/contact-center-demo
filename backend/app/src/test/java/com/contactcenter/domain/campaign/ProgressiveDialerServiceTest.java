@@ -1,5 +1,8 @@
 package com.contactcenter.domain.campaign;
 
+import com.twilio.exception.ApiException;
+import com.contactcenter.domain.telephony.TwilioErrors;
+import com.contactcenter.support.PhoneLeakCapture;
 import com.contactcenter.domain.tenant.TenantTwilioConfigService;
 import com.contactcenter.domain.user.UserService;
 import com.contactcenter.domain.contact.ContactService;
@@ -231,6 +234,30 @@ class ProgressiveDialerServiceTest {
                     eq(TENANT_ID.toString()),
                     eq(AGENT_ID.toString())
             );
+        }
+
+        @Test
+        @DisplayName("BE-469: blad Twilio z numerem w komunikacie - dialer nie loguje numeru")
+        void twilioErrorQuotingTheNumber_isNotLogged() {
+            when(campaignRepository.findRunningProgressiveByTenantId(TENANT_ID))
+                    .thenReturn(List.of(buildRunningCampaign()));
+            when(jdbcTemplate.queryForList(
+                    contains("status IN ('PENDING', 'NO_ANSWER')"),
+                    eq(CAMPAIGN_ID.toString()),
+                    eq(TENANT_ID.toString())))
+                    .thenReturn(List.of(buildContactRow(PhoneLeakCapture.NUMBER, "NO_ANSWER")));
+            when(tenantTwilioConfigService.getDecryptedConfig(TENANT_ID)).thenReturn(Optional.empty());
+            ApiException cause = new ApiException("Invalid number " + PhoneLeakCapture.NUMBER, 21211, null, 400, null);
+            when(telephonyAdapter.initiateCall(any(), anyString(), anyString(), any(), any(), any()))
+                    .thenThrow(new com.contactcenter.domain.telephony.TelephonyAdapter.TelephonyException("call-1",
+                            "Twilio: " + TwilioErrors.describe(cause), cause));
+
+            try (PhoneLeakCapture logs = new PhoneLeakCapture()) {
+                dialerService.initiateDialForAgent(AGENT_ID, TENANT_ID);
+
+                org.assertj.core.api.Assertions.assertThat(logs.text())
+                        .contains("code=21211 status=400").doesNotContain(PhoneLeakCapture.DIGITS);
+            }
         }
 
         @Test

@@ -357,20 +357,40 @@ public interface TelephonyAdapter {
     class TelephonyException extends RuntimeException {
 
         private final String callId;
+        private final Integer twilioCode;
+        private final Integer httpStatus;
 
         public TelephonyException(String message) {
-            super(message);
-            this.callId = null;
+            this(null, message);
         }
 
         public TelephonyException(String callId, String message) {
             super(message);
             this.callId = callId;
+            this.twilioCode = null;
+            this.httpStatus = null;
         }
 
+        /**
+         * BE-469: a Twilio cause is stored without its messages (they may quote a phone number); its error code and
+         * HTTP status are kept. The {@code message} must not contain a Twilio message either.
+         */
         public TelephonyException(String callId, String message, Throwable cause) {
-            super(message, cause);
+            super(message, TwilioErrors.scrub(cause));
             this.callId = callId;
+            boolean api = cause instanceof com.twilio.exception.ApiException;
+            this.twilioCode = api ? ((com.twilio.exception.ApiException) cause).getCode() : null;
+            this.httpStatus = api ? ((com.twilio.exception.ApiException) cause).getStatusCode() : null;
+        }
+
+        /** Twilio error code of the cause, {@code null} when there is none. */
+        public Integer getTwilioCode() {
+            return twilioCode;
+        }
+
+        /** HTTP status of the Twilio response, {@code null} when there is none. */
+        public Integer getHttpStatus() {
+            return httpStatus;
         }
 
         public String getCallId() {

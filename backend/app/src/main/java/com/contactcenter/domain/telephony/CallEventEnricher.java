@@ -1,5 +1,6 @@
 package com.contactcenter.domain.telephony;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.domain.customer.CliLookupService;
 import com.contactcenter.domain.customer.CustomerCliResult;
 import com.contactcenter.domain.plugin.runtime.ExtensionPointPublisher;
@@ -137,7 +138,7 @@ class CallEventEnricher {
         String customerPhoneNumber = isOutbound ? callEvent.getTo() : callEvent.getFrom();
 
         log.debug("[CliEnricher] Otrzymano {}: callId={}, customerPhone={}, tenant={}",
-                callEvent.getEventType(), callEvent.getCallId(), customerPhoneNumber, callEvent.getTenantId());
+                callEvent.getEventType(), callEvent.getCallId(), PhoneMasking.mask(customerPhoneNumber), callEvent.getTenantId());
 
         if (callEvent.getTenantId() == null) {
             log.warn("[CliEnricher] CallEvent bez tenantId – pomijam: callId={}", callEvent.getCallId());

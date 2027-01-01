@@ -1,5 +1,6 @@
 package com.contactcenter.api.telephony;
 
+import com.contactcenter.support.PhoneLeakCapture;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
@@ -115,6 +116,24 @@ class TwilioWebhookControllerConferenceTest {
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(twilioAdapter);
         order.verify(twilioAdapter).linkReservedContact("CA0123456789abcdef0123456789abcdef", TENANT_ID, CONTACT_ID);
         order.verify(twilioAdapter).handleWebhookStatusUpdate(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("BE-469: webhook przychodzacy nie loguje numerow From/To, takze przy bledzie lookupu klienta")
+    void voiceWebhook_doesNotLogPhoneNumbers() {
+        String to = "+12025550188";
+        when(incomingCallRoutingService.resolveRoute(any(), any(), any()))
+                .thenReturn(mock(com.contactcenter.domain.routing.RouteResult.class));
+        when(customerService.findByPhoneNumber(PhoneLeakCapture.NUMBER, TENANT_ID))
+                .thenThrow(new IllegalStateException("lookup " + PhoneLeakCapture.NUMBER));
+
+        try (com.contactcenter.support.PhoneLeakCapture logs = new PhoneLeakCapture()) {
+            controller.handleVoiceWebhook(httpRequest, TENANT_ID, "CA0123456789abcdef0123456789abcdef",
+                    PhoneLeakCapture.NUMBER, to, "ringing");
+
+            assertThat(logs.text()).contains("Nowe połączenie").contains("Błąd lookupa klienta")
+                    .doesNotContain(PhoneLeakCapture.DIGITS);
+        }
     }
 
     // =========================================================================

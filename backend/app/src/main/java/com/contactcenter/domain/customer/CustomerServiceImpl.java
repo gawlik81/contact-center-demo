@@ -1,5 +1,6 @@
 package com.contactcenter.domain.customer;
 
+import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.customer.dto.CreateCustomerRequest;
@@ -351,7 +352,7 @@ class CustomerServiceImpl implements CustomerService {
     @Transactional(readOnly = true)
     @Override
     public Optional<CustomerLookupResponse> lookupByPhone(String phone, UUID tenantId) {
-        log.debug("[CustomerService] Lookup po numerze telefonu: phone={}, tenant={}", phone, tenantId);
+        log.debug("[CustomerService] Lookup po numerze telefonu: phone={}, tenant={}", PhoneMasking.mask(phone), tenantId);
         return customerRepository.findByPhoneNumber(phone, tenantId)
                 .map(customer -> {
                     List<CustomerLookupResponse.ContactSummaryDto> contacts =
@@ -449,7 +450,7 @@ class CustomerServiceImpl implements CustomerService {
             String phone = event.get("phone");
 
             if (tenantIdStr == null || phone == null) {
-                log.warn("[CustomerService] Event call.unknown_caller bez tenantId lub phone: {}", event);
+                log.warn("[CustomerService] Event call.unknown_caller bez tenantId lub phone: fields={}", event.keySet());
                 return;
             }
 
@@ -479,12 +480,12 @@ class CustomerServiceImpl implements CustomerService {
         return customerRepository.findByPhoneNumber(phone, tenantId)
                 .map(existing -> {
                     log.debug("[CustomerService] Znaleziono istniejącego klienta dla phone={}, tenant={}",
-                            phone, tenantId);
+                            PhoneMasking.mask(phone), tenantId);
                     return CustomerResponse.from(existing);
                 })
                 .orElseGet(() -> {
                     log.info("[CustomerService] Auto-tworzenie profilu dla nieznanego numeru: phone={}, tenant={}",
-                            phone, tenantId);
+                            PhoneMasking.mask(phone), tenantId);
                     Customer created = customerRepository.createFromUnknownCaller(tenantId, phone);
                     publishCustomerCreatedEvent(created);
                     return CustomerResponse.from(created);

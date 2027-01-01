@@ -8,6 +8,7 @@ import com.contactcenter.api.supervisor.twilio.dto.TwilioPhoneNumberDto;
 import com.contactcenter.api.supervisor.twilio.dto.TwilioPhoneNumberListResponse;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.exception.TwilioApiException;
+import com.contactcenter.domain.telephony.TwilioErrors;
 import com.twilio.exception.ApiException;
 import com.twilio.http.TwilioRestClient;
 import com.twilio.rest.api.v2010.Account;
@@ -231,9 +232,10 @@ class TenantTwilioConfigServiceImpl implements TenantTwilioConfigService {
             return new TwilioPhoneNumberListResponse(result);
         } catch (ApiException e) {
             log.warn("[TenantTwilioConfigService] Błąd Twilio API przy listowaniu numerów: tenant={}, code={}, msg={}",
-                    tenantId, e.getCode(), e.getMessage());
+                    tenantId, e.getCode(), TwilioErrors.describe(e));
             throw new TwilioApiException(
-                    "Twilio API zwróciło błąd podczas pobierania numerów telefonu: " + e.getMessage(), e);
+                    "Twilio API zwróciło błąd podczas pobierania numerów telefonu: " + TwilioErrors.describe(e),
+                    TwilioErrors.scrub(e));
         }
     }
 

@@ -1,5 +1,9 @@
 package com.contactcenter.api;
 
+import com.twilio.exception.ApiException;
+import com.contactcenter.domain.telephony.TwilioErrors;
+import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.support.PhoneLeakCapture;
 import com.contactcenter.domain.email.EmailAttachmentAccessDeniedException;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
@@ -510,6 +514,23 @@ class GlobalExceptionHandlerTest {
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
             assertThat(response.getBody().getDetail()).isEqualTo("Bad Request");
             assertThat(response.getBody().getProperties()).containsEntry("message", "Bad Request");
+        }
+    }
+
+    @Test
+    @DisplayName("BE-469: blad Twilio z numerem w komunikacie - brak numeru w odpowiedzi i logu, status bez zmian (404)")
+    void telephonyExceptionFromTwilioDoesNotLeakTheNumber() {
+        ApiException cause = new ApiException("Invalid number " + PhoneLeakCapture.NUMBER, 21211, null, 400, null);
+        TelephonyAdapter.TelephonyException ex = new TelephonyAdapter.TelephonyException("call-1",
+                "Nie można zainicjować połączenia przez Twilio: " + TwilioErrors.describe(cause), cause);
+
+        try (PhoneLeakCapture logs = new PhoneLeakCapture()) {
+            var response = handler.handleTelephonyException(ex, webRequest);
+
+            assertThat(response.getStatusCode().value()).isEqualTo(404);
+            assertThat(response.getBody().getDetail())
+                    .contains("code=21211 status=400").doesNotContain(PhoneLeakCapture.DIGITS);
+            assertThat(logs.text()).doesNotContain(PhoneLeakCapture.DIGITS);
         }
     }
 }

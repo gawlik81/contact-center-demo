@@ -1,5 +1,7 @@
 package com.contactcenter.domain.customer;
 
+import org.junit.jupiter.api.Test;
+import com.contactcenter.support.PhoneLeakCapture;
 import com.contactcenter.infrastructure.config.RedisConfig;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -394,5 +396,23 @@ class CliLookupServiceTest {
                 new Object[]{contact2, "EMAIL", "COMPLETED",
                         java.sql.Timestamp.from(Instant.now().minusSeconds(7200))}
         );
+    }
+
+    @Test
+    @DisplayName("BE-469: cache miss i nieudany zapis do cache - numer (takze w kluczu Redis) nie trafia do logow")
+    void lookupDoesNotLogTheNumber() {
+        String key = CliLookupServiceImpl.buildCacheKey(PhoneLeakCapture.NUMBER);
+        when(valueOperations.get(key)).thenReturn(null);
+        when(customerRepository.findByPhoneNumber(PhoneLeakCapture.NUMBER, TENANT_ID)).thenReturn(Optional.empty());
+        org.mockito.Mockito.doThrow(new IllegalStateException("SET " + key + " failed"))
+                .when(valueOperations).set(org.mockito.ArgumentMatchers.eq(key), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(java.time.Duration.class));
+
+        try (PhoneLeakCapture logs = new PhoneLeakCapture()) {
+            assertThat(service.lookupCustomer(PhoneLeakCapture.NUMBER, TENANT_ID)).isEmpty();
+
+            assertThat(logs.text()).contains("Cache miss").contains("Błąd zapisu do Redis")
+                    .doesNotContain(PhoneLeakCapture.DIGITS);
+        }
     }
 }

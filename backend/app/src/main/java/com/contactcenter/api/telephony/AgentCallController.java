@@ -4,6 +4,7 @@ import com.contactcenter.domain.telephony.ringfirst.AgentLeg;
 import com.contactcenter.domain.telephony.ringfirst.AgentLegStatus;
 import com.contactcenter.domain.telephony.ringfirst.RingFirstService;
 import com.contactcenter.api.contact.dto.ContactResponse;
+import com.contactcenter.api.telephony.dto.AnswerCallResponse;
 import com.contactcenter.api.telephony.dto.OutboundCallRequest;
 import com.contactcenter.api.telephony.dto.OutboundCallResponse;
 import com.contactcenter.api.telephony.dto.TransferCallRequest;
@@ -24,6 +25,11 @@ import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.security.PhoneMasking;
 import com.contactcenter.security.TenantContext;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import com.contactcenter.domain.exception.ResourceNotFoundException;
+import com.contactcenter.domain.exception.ConflictException;
+import org.springframework.security.access.AccessDeniedException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -31,6 +37,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -82,6 +89,10 @@ public class AgentCallController {
     private final RingFirstService ringFirst;
 
     static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    /** BE-471: client's id of one call's answer, the same on every retry. */
+    public static final String ANSWER_ATTEMPT_ID_HEADER = "X-Answer-Attempt-Id";
+    private static final String UUID_REGEX =
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
     static final String IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed";
     private static final String OPERATION_CALL_OUTBOUND = "CALL_OUTBOUND";
 
@@ -202,10 +213,11 @@ public class AgentCallController {
      *       {@code agent_id = null} (the webhook fires before the agent answers).</li>
      * </ol>
      *
-     * <p>Returns the updated {@link ContactResponse} so the frontend can refresh the contact tab.
+     * <p>Returns the updated contact so the frontend can refresh the contact tab.
      *
-     * @param callId Twilio Call SID (e.g. CA8de745...) or mock callId
-     * @return updated contact DTO
+     * @param callId    Twilio Call SID (e.g. CA8de745...) or mock callId
+     * @param attemptId BE-471: optional UUID; the one of the first confirmed answer is kept and returned
+     * @return updated contact DTO with {@code answeredByAttemptId}
      */
     @PostMapping("/{callId}/answer")
     @PreAuthorize("hasAnyRole('AGENT', 'SUPERVISOR', 'ADMIN')")
@@ -220,9 +232,14 @@ public class AgentCallController {
                     - Contact status changes to ACTIVE.
 
                     The returned contact DTO can be used to refresh the agent desktop tab.
+
+                    Optional header X-Answer-Attempt-Id (UUID, the same on every retry of one call). The id of the
+                    first confirmed answer is returned as answeredByAttemptId (also by later calls); absent when
+                    that answer had none.
                     """,
             responses = {
                     @ApiResponse(responseCode = "200", description = "Call answered, contact updated"),
+                    @ApiResponse(responseCode = "400", description = "X-Answer-Attempt-Id is not a UUID, nothing done"),
                     @ApiResponse(responseCode = "404", description = "Call session or contact not found"),
                     @ApiResponse(responseCode = "409", description = "Contact already assigned to a different agent, or "
                             + "(code NO_DIAL_TARGET) the agent is on the mobile channel without a live device, or "
@@ -231,9 +248,11 @@ public class AgentCallController {
                     @ApiResponse(responseCode = "403", description = "JWT missing or insufficient role")
             }
     )
-    public ResponseEntity<ContactResponse> answerCall(
+    public ResponseEntity<AnswerCallResponse> answerCall(
             @Parameter(description = "Twilio Call SID or mock callId", required = true)
-            @PathVariable String callId
+            @PathVariable String callId,
+            @RequestHeader(value = ANSWER_ATTEMPT_ID_HEADER, required = false)
+            @Pattern(regexp = UUID_REGEX, message = "X-Answer-Attempt-Id must be a UUID") String attemptId
     ) {
         UUID tenantId = TenantContext.getTenantId();
         UUID agentId  = TenantContext.getUserId();
@@ -248,7 +267,7 @@ public class AgentCallController {
         // BE-433: a dialer / callback call offered by a server-dialled leg
         Optional<AgentLeg> offer = serverOffer(tenantId, agentId, call);
         if (offer.isPresent()) {
-            return answerServerOffer(callId, offer.get(), call, tenantId, agentId);
+            return answerServerOffer(callId, offer.get(), call, tenantId, agentId, attemptId);
         }
 
         // FE-226: claimed BEFORE the call is connected, so that a concurrent /reject cannot hang it up
@@ -258,27 +277,60 @@ public class AgentCallController {
         answerClaims.clearOfferMissed(tenantId, agentId);
         boolean accepted = false;
         boolean refused = false;
+        boolean clientError = false;
         boolean answered = false;
         try {
             accepted = connectAgent(callId, resolvedCallSid, agentId) && call.contactId() != null;
-            ResponseEntity<ContactResponse> response = takeContact(callId, call, tenantId, agentId);
-            answered = response.getStatusCode().is2xxSuccessful();
-            return response;
+            ResponseEntity<ContactResponse> taken = takeContact(callId, call, tenantId, agentId);
+            String firstAttemptId = null;
+            if (taken.getStatusCode().is2xxSuccessful()) {
+                answered = true;
+                firstAttemptId = claim.confirm(attemptId);
+                answerClaims.notifyAnswered(tenantId, agentId, callId,
+                        call.consultationLeg() ? null : call.contactId(), firstAttemptId);
+            }
+            clientError = taken.getStatusCode().is4xxClientError();
+            return answerResponse(taken, firstAttemptId);
         } catch (InvalidOperationException | EntityNotFoundException e) {
             refused = true; // 4xx: the client drops the call
+            clientError = true;
+            throw e;
+        } catch (RuntimeException e) {
+            clientError = isClientError(e);
             throw e;
         } finally {
-            if (answered) {
-                claim.confirm();
-                answerClaims.notifyAnswered(tenantId, agentId, callId,
-                        call.consultationLeg() ? null : call.contactId());
-            } else if (accepted && (dialledByAnswer(call) || !refused)) {
-                // the agent's leg is up, or (server error) the client stays on the call: still not rejectable
-                claim.confirm();
-            } else {
-                claim.release();
+            if (!answered) {
+                if (accepted && (dialledByAnswer(call) || !refused)) {
+                    // the agent's leg is up, or (server error) the client stays on the call: still not rejectable
+                    if (clientError) {
+                        claim.confirmRefused();
+                    } else {
+                        claim.confirm(attemptId); // BE-471: on a 5xx the client keeps the card and asks whose answer
+                    }
+                } else {
+                    claim.release();
+                }
             }
         }
+    }
+
+    /** Failures {@code GlobalExceptionHandler} maps to a 4xx, besides the ones caught as "refused". */
+    private static boolean isClientError(RuntimeException e) {
+        return e instanceof DataIntegrityViolationException
+                || e instanceof OptimisticLockingFailureException
+                || e instanceof ResourceNotFoundException
+                || e instanceof BusinessValidationException
+                || e instanceof ConflictException
+                || e instanceof AccessDeniedException;
+    }
+
+    private static ResponseEntity<AnswerCallResponse> answerResponse(ResponseEntity<ContactResponse> taken,
+                                                                     String firstAttemptId) {
+        ContactResponse contact = taken.getBody();
+        return contact == null
+                ? ResponseEntity.status(taken.getStatusCode()).build()
+                : ResponseEntity.status(taken.getStatusCode())
+                        .body(new AnswerCallResponse(contact, firstAttemptId));
     }
 
     /**
@@ -467,9 +519,9 @@ public class AgentCallController {
                 .filter(leg -> leg.takeover() && leg.answeredAt() == null);
     }
 
-    private ResponseEntity<ContactResponse> answerServerOffer(String callId, AgentLeg offer,
-                                                              CallAccessGuard.AuthorizedCall call, UUID tenantId,
-                                                              UUID agentId) {
+    private ResponseEntity<AnswerCallResponse> answerServerOffer(String callId, AgentLeg offer,
+                                                                 CallAccessGuard.AuthorizedCall call, UUID tenantId,
+                                                                 UUID agentId, String attemptId) {
         if (!offer.web() || !agentId.equals(offer.agentId()) || offer.status() == AgentLegStatus.ENDED) {
             throw notConnected(callId, offer, agentId);
         }
@@ -477,11 +529,11 @@ public class AgentCallController {
         AgentAnswerClaims.Claim claim = answerClaims.claimAnswer(tenantId, agentId, claimRef(call))
                 .orElseThrow(() -> new InvalidOperationException("CALL_BEING_REJECTED",
                         "Połączenie jest właśnie odrzucane: " + callId));
-        claim.confirm();
+        String firstAttemptId = claim.confirm(attemptId);
         answerClaims.clearOfferMissed(tenantId, agentId);
-        answerClaims.notifyAnswered(tenantId, agentId, callId, call.contactId());
+        answerClaims.notifyAnswered(tenantId, agentId, callId, call.contactId(), firstAttemptId);
         return contactService.findContactEntity(call.contactId(), tenantId)
-                .map(c -> ResponseEntity.ok(ContactResponse.from(c)))
+                .map(c -> ResponseEntity.ok(new AnswerCallResponse(ContactResponse.from(c), firstAttemptId)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
@@ -804,7 +856,8 @@ public class AgentCallController {
             summary = "Get call session state",
             description = "Returns current session state for a given callId. " +
                     "Useful for debugging or status reconciliation. answeredByAgent: the requesting agent has " +
-                    "answered this call, in any tab or device.",
+                    "answered this call, in any tab or device. answeredByAttemptId: X-Answer-Attempt-Id of the " +
+                    "first confirmed answer, absent when there was none.",
             responses = {
                     @ApiResponse(responseCode = "200", description = "Session found"),
                     @ApiResponse(responseCode = "404", description = "No session for this callId")
@@ -821,8 +874,15 @@ public class AgentCallController {
             return ResponseEntity.notFound().build();
         }
         Map<String, Object> body = sessionToMap(call.session());
-        body.put("answeredByAgent",
-                answerClaims.isAnsweredForRead(tenantId, agentId, claimRef(call), call.resolvedCallSid()));
+        boolean answered =
+                answerClaims.isAnsweredForRead(tenantId, agentId, claimRef(call), call.resolvedCallSid());
+        body.put("answeredByAgent", answered);
+        String attemptId = answered
+                ? answerClaims.attemptIdForRead(tenantId, agentId, claimRef(call), call.resolvedCallSid())
+                : null;
+        if (attemptId != null) {
+            body.put("answeredByAttemptId", attemptId);
+        }
         return ResponseEntity.ok(body);
     }
 

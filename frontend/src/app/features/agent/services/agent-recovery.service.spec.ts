@@ -1422,6 +1422,24 @@ describe('AgentRecoveryService (FE-136)', () => {
       },
     );
 
+    it('FE-227: another id on an optimistic answer gives the call up, without a new card', async () => {
+      await ringHere();
+      // "Answer" is still open: the card is already ACTIVE when the recovery answer arrives.
+      post.mockReturnValue(NEVER);
+      softphone.answerCall();
+
+      respond([phone({ answeredByAgent: true, answeredByAttemptId: 'another-tab' })]);
+      await service.recoverAfterReconnect();
+
+      expect(softphone.session()).toBeNull();
+      expect(tabs.tabs().some((tab) => tab.callNotRestored)).toBe(false);
+      expect(post).not.toHaveBeenCalledWith(
+        expect.stringContaining('/hangup'),
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
     it('never recreates a ringing card for an answered call, even while still ASSIGNED', async () => {
       respond([phone({ answeredByAgent: true })]);
       await service.recoverAfterReconnect();

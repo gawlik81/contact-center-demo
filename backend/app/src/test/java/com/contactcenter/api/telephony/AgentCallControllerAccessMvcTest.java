@@ -589,7 +589,7 @@ class AgentCallControllerAccessMvcTest {
         verify(broadcaster).sendToUser(org.mockito.ArgumentMatchers.eq(ME), event.capture());
         assertThat(event.getValue().eventType()).isEqualTo("CALL_ANSWERED_BY_AGENT");
         assertThat(event.getValue().payload())
-                .isEqualTo(new WebSocketEvent.CallAnsweredByAgentPayload(CONTACT.toString(), CONTACT.toString()));
+                .isEqualTo(new WebSocketEvent.CallAnsweredByAgentPayload(CONTACT.toString(), CONTACT.toString(), null));
     }
 
     @Test
@@ -742,6 +742,158 @@ class AgentCallControllerAccessMvcTest {
         mockMvc.perform(post(CALLS + SID + "/answer")).andExpect(status().isOk());
 
         expectAnsweredByAgent(SID, true);
+    }
+
+    // --- BE-471 ---------------------------------------------------------------------------------
+
+    private static final String HEADER = "X-Answer-Attempt-Id";
+    private static final String FIRST = "aaaaaaaa-1111-4111-8111-111111111111";
+    private static final String SECOND = "BBBBBBBB-2222-4222-8222-222222222222";
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-471: the first attempt id is returned by every later answer, the session and the event")
+    void firstAttemptIdWins() throws Exception {
+        givenAnswerableCall();
+
+        answerWith(FIRST).andExpect(status().isOk()).andExpect(jsonPath("$.answeredByAttemptId").value(FIRST));
+        answerWith(SECOND).andExpect(status().isOk()).andExpect(jsonPath("$.answeredByAttemptId").value(FIRST));
+        answerWith(null).andExpect(status().isOk()).andExpect(jsonPath("$.answeredByAttemptId").value(FIRST));
+
+        mockMvc.perform(get(CALLS + CONTACT + "/session"))
+                .andExpect(jsonPath("$.answeredByAttemptId").value(FIRST));
+        ArgumentCaptor<WebSocketEvent> event = ArgumentCaptor.forClass(WebSocketEvent.class);
+        verify(broadcaster, org.mockito.Mockito.times(3))
+                .sendToUser(org.mockito.ArgumentMatchers.eq(ME), event.capture());
+        assertThat(event.getAllValues()).allSatisfy(e -> assertThat(e.payload()).isEqualTo(
+                new WebSocketEvent.CallAnsweredByAgentPayload(CONTACT.toString(), CONTACT.toString(), FIRST)));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-471: the contact fields stay flat in the answer body")
+    void answerBodyIsFlat() throws Exception {
+        givenCall(ME, null, "ASSIGNED");
+        when(contactService.assignAgent(CONTACT, TENANT, ME)).thenReturn(ContactResponse.from(Contact.builder()
+                .contactId(CONTACT).tenantId(TENANT).agentId(ME).channel("PHONE").status("ACTIVE").build()));
+
+        answerWith(FIRST).andExpect(status().isOk())
+                .andExpect(jsonPath("$.contactId").value(CONTACT.toString()))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.answeredByAttemptId").value(FIRST))
+                .andExpect(jsonPath("$.contact").doesNotExist());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-471: a first answer without an id leaves it empty for good")
+    void answerWithoutAttemptId() throws Exception {
+        givenAnswerableCall();
+
+        answerWith(null).andExpect(status().isOk()).andExpect(jsonPath("$.answeredByAttemptId").doesNotExist());
+        answerWith(SECOND).andExpect(status().isOk()).andExpect(jsonPath("$.answeredByAttemptId").doesNotExist());
+        mockMvc.perform(get(CALLS + SID + "/session"))
+                .andExpect(jsonPath("$.answeredByAgent").value(true))
+                .andExpect(jsonPath("$.answeredByAttemptId").doesNotExist());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-471: a failed attempt stores nothing, the next one wins")
+    void failedAttemptNotStored() throws Exception {
+        givenAnswerableCall();
+        doThrow(new TelephonyAdapter.NoDialTargetException(SID, ME)).doNothing()
+                .when(telephonyAdapter).answerCall(SID, ME);
+
+        answerWith(FIRST).andExpect(status().isConflict());
+        mockMvc.perform(get(CALLS + SID + "/session"))
+                .andExpect(jsonPath("$.answeredByAttemptId").doesNotExist());
+        answerWith(SECOND).andExpect(status().isOk()).andExpect(jsonPath("$.answeredByAttemptId").value(SECOND));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-471: a server error with the agent already connected keeps that attempt id")
+    void serverErrorKeepsAttemptId() throws Exception {
+        givenAnswerableCall();
+        when(contactService.assignAgent(CONTACT, TENANT, ME))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"));
+
+        answerWith(FIRST).andExpect(status().is5xxServerError());
+
+        mockMvc.perform(get(CALLS + SID + "/session"))
+                .andExpect(jsonPath("$.answeredByAttemptId").value(FIRST));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-471: a 4xx with the agent already connected stores no id, the call stays answered")
+    void clientErrorStoresNoAttemptId() throws Exception {
+        givenCall(ME, null, "ASSIGNED");
+        for (RuntimeException refusal : List.of(
+                new InvalidOperationException("closed"),
+                new jakarta.persistence.EntityNotFoundException("gone"),
+                new com.contactcenter.domain.exception.ContactAccessDeniedException("other agent"),
+                new org.springframework.dao.DataIntegrityViolationException("constraint"),
+                new org.springframework.dao.OptimisticLockingFailureException("stale"))) {
+            redis.delete(redis.keys("call-*-claim:" + TENANT + ":*"));
+            org.mockito.Mockito.reset(contactService);
+            givenCall(ME, null, "ASSIGNED");
+            when(contactService.assignAgent(CONTACT, TENANT, ME)).thenThrow(refusal);
+
+            answerWith(FIRST).andExpect(status().is4xxClientError());
+
+            mockMvc.perform(get(CALLS + SID + "/session"))
+                    .andExpect(jsonPath("$.answeredByAgent").value(true))
+                    .andExpect(jsonPath("$.answeredByAttemptId").doesNotExist());
+        }
+
+        // the next successful answer is the first confirmed one
+        org.mockito.Mockito.reset(contactService);
+        givenAnswerableCall();
+        answerWith(SECOND).andExpect(status().isOk()).andExpect(jsonPath("$.answeredByAttemptId").value(SECOND));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-471: a consultation leg carries the id in the body, the session and the event")
+    void consultationAttemptId() throws Exception {
+        consultationLeg();
+        TenantContext.setUserId(OTHER);
+        when(contactService.findContactEntity(CONTACT, TENANT)).thenReturn(Optional.of(Contact.builder()
+                .contactId(CONTACT).tenantId(TENANT).agentId(ME).channel("PHONE").status("ACTIVE").build()));
+
+        mockMvc.perform(post(CALLS + SID + "/answer").header(HEADER, FIRST))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answeredByAttemptId").value(FIRST));
+
+        mockMvc.perform(get(CALLS + SID + "/session"))
+                .andExpect(jsonPath("$.answeredByAttemptId").value(FIRST));
+        ArgumentCaptor<WebSocketEvent> event = ArgumentCaptor.forClass(WebSocketEvent.class);
+        verify(broadcaster).sendToUser(org.mockito.ArgumentMatchers.eq(OTHER), event.capture());
+        assertThat(event.getValue().payload())
+                .isEqualTo(new WebSocketEvent.CallAnsweredByAgentPayload(SID, null, FIRST));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-471: an invalid attempt id -> 400, the call is not touched")
+    void invalidAttemptId() throws Exception {
+        givenAnswerableCall();
+
+        for (String bad : List.of("", "abc", "1-1-1-1-1", FIRST + "0", FIRST + "," + FIRST)) {
+            answerWith(bad).andExpect(status().isBadRequest());
+        }
+
+        verify(telephonyAdapter, never()).answerCall(anyString(), any());
+        verify(contactService, never()).assignAgent(any(), any(), any());
+        verify(broadcaster, never()).sendToUser(any(), any());
+        mockMvc.perform(post(CALLS + CONTACT + "/reject")).andExpect(status().isNoContent());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions answerWith(String attemptId) throws Exception {
+        var request = post(CALLS + CONTACT + "/answer");
+        return mockMvc.perform(attemptId == null ? request : request.header(HEADER, attemptId));
     }
 
     private void expectAnsweredByAgent(String callId, boolean expected) throws Exception {

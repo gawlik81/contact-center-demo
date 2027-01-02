@@ -155,6 +155,9 @@ public class AgentSelfController {
                     Pole answeredByAgent (tylko PHONE, inaczej false): ten agent odebrał już tę rozmowę w dowolnej
                     karcie lub urządzeniu (odbieranie w toku się nie liczy).
 
+                    Pole answeredByAttemptId: nagłówek X-Answer-Attempt-Id pierwszego potwierdzonego odebrania;
+                    brak pola, gdy rozmowa nie jest odebrana lub odebrano ją bez identyfikatora.
+
                     Zawsze 200 z tablicą JSON (pusta gdy brak kontaktów), maksymalnie 20 elementów, kolejność:
                     assigned_at rosnąco (NULL na końcu), created_at, contact_id. Agent jest identyfikowany
                     z JWT - endpoint nie przyjmuje agentId.
@@ -173,24 +176,30 @@ public class AgentSelfController {
 
         List<ActiveContactResponse> contacts = contactService.findActiveContactsForAgent(agentId, tenantId).stream()
                 .map(c -> "PHONE".equals(c.channel())
-                        ? c.withAnsweredByAgent(answeredByAgent(tenantId, agentId, c.contactId()))
+                        ? withAnswer(tenantId, agentId, c)
                         : c)
                 .toList();
         return ResponseEntity.ok(contacts);
     }
 
     /** FE-226: claimed under the contact id, or under the call id for a consultation leg bridged to this contact. */
-    private boolean answeredByAgent(UUID tenantId, UUID agentId, String contactId) {
+    private ActiveContactResponse withAnswer(UUID tenantId, UUID agentId, ActiveContactResponse c) {
+        String ref = answeredRef(tenantId, agentId, c.contactId());
+        return ref == null ? c : c.withAnswer(true, answerClaims.attemptIdForRead(tenantId, agentId, ref));
+    }
+
+    /** @return the ref the answer is claimed under, {@code null} when not answered */
+    private String answeredRef(UUID tenantId, UUID agentId, String contactId) {
         if (answerClaims.isAnsweredForRead(tenantId, agentId, contactId)) {
-            return true;
+            return contactId;
         }
         try {
             return contactService.findCallSidByContactId(UUID.fromString(contactId), tenantId)
                     .filter(sid -> answerClaims.isAnsweredForRead(tenantId, agentId, sid))
-                    .isPresent();
+                    .orElse(null);
         } catch (RuntimeException e) {
             log.warn("[AgentSelf] answeredByAgent unknown: contactId={}, error={}", contactId, e.getMessage());
-            return false;
+            return null;
         }
     }
 

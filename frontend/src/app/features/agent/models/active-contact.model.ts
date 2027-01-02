@@ -25,6 +25,8 @@ export interface ActiveContactResponse {
   subject?: string | null;
   /** Voice only: this agent's answer is confirmed, whatever `status` says (FE-226). */
   answeredByAgent?: boolean;
+  /** Voice only: attempt id of that answer (BE-471); absent from an older backend. */
+  answeredByAttemptId?: string | null;
 }
 
 /** Why a contact did not get a card on recovery. */

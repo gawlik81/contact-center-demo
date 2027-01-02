@@ -60,11 +60,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web; nowe FE-218, FE-219 ⬜ 2026-12-28; FE-218 ✅, FE-219 ✅ 2026-12-29; nowy FE-225 ⬜ 2026-12-30; FE-225 ✅ 2027-01-01) | 3 | 0 | 4 | 0 | 7 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30; nowy FE-226 2026-12-31, ✅ 2026-12-31; nowy FE-227 ⬜ 2027-01-01; FE-223 ✅ 2027-01-01) | 4 | 0 | 8 | 0 | 12 | 🔧 W toku |
+| Bez epiku | Błędy z przeglądów: telefonia i social (softphone, karta social; nowe FE-210, FE-211, FE-214 ⬜ 2026-12-27, FE-216, FE-217, FE-220 ⬜ 2026-12-28; FE-210 ✅ 2026-12-28, nowy FE-221 ⬜; FE-221 ✅, nowe FE-223, FE-224 ⬜ 2026-12-30; nowy FE-226 2026-12-31, ✅ 2026-12-31; nowy FE-227 ⬜ 2027-01-01; FE-223 ✅ 2027-01-01; FE-227 ✅, nowy FE-228 ⬜ 2027-01-01) | 5 | 0 | 8 | 0 | 13 | 🔧 W toku |
 | Bez epiku | Logowanie web i reset hasła (FE-209 ✅ 2026-12-25; nowe FE-212, FE-213 ⬜ 2026-12-27; nowy FE-222 ⬜ 2026-12-29; FE-222 ✅ 2026-12-30) | 2 | 0 | 2 | 0 | 4 | 🔧 W toku |
 | Bez epiku | RODO w panelu supervisora (nowy FE-215 ⬜ 2026-12-28) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **192** | **1** | **37** | **1** | **231** |
+| **Razem** | | **193** | **1** | **37** | **1** | **232** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -185,7 +185,8 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-223 – Odbieranie połączenia: błąd sieci lub 5xx traktowany jak odebranie (Should Have, S) — ✅ (Zrobione 2027-01-01)
 - FE-224 – Żądania transferu bez limitu czasu (Could Have, S) — ⬜ (założony 2026-12-30)
 - FE-226 – Druga karta przeglądarki: „Odrzuć” na nieaktualnej dzwoniącej kopii może rozłączyć klienta (Must Have, S) — ✅ 2026-12-31
-- FE-227 – Przyjęcie niepotwierdzonego odebrania tylko przy zgodnym identyfikatorze próby (Should Have, S; po BE-471) — ⬜ (założony 2027-01-01)
+- FE-227 – Przyjęcie niepotwierdzonego odebrania tylko przy zgodnym identyfikatorze próby (Should Have, S; po BE-471) — ✅ (Zrobione 2027-01-01)
+- FE-228 – „Rozłącz” wysyła identyfikator próby i obsługuje odmowę 409 (Should Have, S; po BE-473) — ⬜ (założony 2027-01-01)
 
 **Bez epiku – Logowanie web i reset hasła**
 
@@ -9898,7 +9899,7 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Złożoność:** S
 **Zależy od:** brak
 **Status:** ✅ Zrobione (2027-01-01, gałąź `fix/fe223-fe225-call-errors`; założony 2026-12-30 z review FE-221/BE-360, zatwierdzony przez właściciela 2026-12-30)
-**Blokuje:** brak; powiązane: FE-221 ✅, BE-447, BE-471, FE-227
+**Blokuje:** brak; powiązane: FE-221 ✅, BE-447, BE-471 ✅, FE-227 ✅
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`/`clarify`)
 
@@ -9915,7 +9916,7 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 - **Wynik sprawdzenia:** przy otwartej nodze Twilio rozmowa zostaje aktywna; gdy Twilio anulował nogę, karta jest porzucana bez `/hangup`; w pozostałych przypadkach karta znów dzwoni i „Odbierz” ponawia (bezpieczne, ten sam agent).
 - **404/403 przy sprawdzeniu:** karta jest porzucana.
 - **Znane ograniczenia:**
-  - jeśli noga nigdy nie dotarła, a odebrała inna karta, ta karta dzwoni dalej, „Odbierz” daje `ACTIVE` bez dźwięku, a rozłączenie rozłączyłoby klienta drugiej karty. Obejmują to BE-471 + FE-227 (⬜);
+  - jeśli noga nigdy nie dotarła, a odebrała inna karta, ta karta dzwoni dalej, „Odbierz” daje `ACTIVE` bez dźwięku, a rozłączenie rozłączyłoby klienta drugiej karty. Zaadresowane w BE-471 ✅ + FE-227 ✅ (2027-01-01), z ograniczeniami opisanymi w FE-227; „Rozłącz” przy nierozstrzygniętym odebraniu obejmują BE-473 + FE-228 (⬜);
   - po przeładowaniu strony odebrana rozmowa bez nogi nadal pokazuje kartę „nieprzywrócona” (bez ticketu).
 - **Weryfikacja:** frontend 2553 testy, lint, `format:check` i build OK. **Niesprawdzone w przeglądarce ani na prawdziwym Twilio**; teksty DE i UK niesprawdzone przez native speakera.
 - **Code review (wspólne z FE-225):** 3,5/5 → 3/5 → 4/5; uwagi z ostatniej rundy poprawione bez kolejnej rundy.
@@ -10030,25 +10031,63 @@ Tak samo działają `initiateBlindTransferToQueue` i `initiateBlindTransfer` (nu
 **Typ:** Bug
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-471
-**Status:** ⬜ Do zrobienia (założony 2027-01-01 z review FE-223, zatwierdzony przez właściciela 2027-01-01)
-**Blokuje:** brak; powiązane: FE-223, FE-226 ✅
+**Zależy od:** BE-471 ✅ (2027-01-01)
+**Status:** ✅ Zrobione (2027-01-01, gałąź `feature/be471-answer-attempt-id`; założony 2027-01-01 z review FE-223, zatwierdzony przez właściciela 2027-01-01)
+**Blokuje:** brak; powiązane: FE-223 ✅, FE-226 ✅, FE-228
 **Epic:** Bez epiku
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
 
 **Opis:** Bez identyfikatora próby karta nie wie, która karta odebrała rozmowę. Jeśli noga Twilio nigdy nie dotarła, a odebrała inna karta, „Odbierz” daje stan `ACTIVE` bez dźwięku, a rozłączenie w tej karcie rozłączyłoby klienta rozmawiającego w drugiej. Karta ma generować identyfikator próby, wysyłać go z `POST /answer` i przyjmować niepotwierdzone odebranie tylko wtedy, gdy `answeredByAttemptId` jest z nim zgodny.
 
 **Kryteria akceptacji:**
-- [ ] Każde `POST /answer` niesie identyfikator próby tej karty
-- [ ] Po błędzie sieci, timeoucie lub 5xx karta przyjmuje rozmowę jako odebraną tylko przy zgodnym `answeredByAttemptId` (odpowiedź sesji, zdarzenie WS, aktywne kontakty)
-- [ ] Przy innym identyfikatorze karta porzuca kopię bez `/hangup`, z czytelnym komunikatem w `pl`, `en`, `de`, `uk`
-- [ ] Brak identyfikatora w odpowiedzi nie jest traktowany jak zgodność i nie prowadzi do `/hangup` cudzej rozmowy
+- [x] Każde `POST /answer` niesie identyfikator próby tej karty
+- [x] Po błędzie sieci, timeoucie lub 5xx karta przyjmuje rozmowę jako odebraną tylko przy zgodnym `answeredByAttemptId` (odpowiedź sesji, zdarzenie WS, aktywne kontakty)
+- [x] Przy innym identyfikatorze karta porzuca kopię bez `/hangup`, z czytelnym komunikatem w `pl`, `en`, `de`, `uk` (świadome zawężenie: poza kartą, która przyjęła już nogę audio)
+- [ ] Brak identyfikatora w odpowiedzi nie jest traktowany jak zgodność i nie prowadzi do `/hangup` cudzej rozmowy (odstępstwo: 200 bez identyfikatora jest traktowane jak sukces, patrz „Wynik”)
 
 **Testy:** Vitest: zgodny, inny i brakujący identyfikator, dwie karty bez nogi Twilio; `npm run lint`, `npm run format:check`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` BE-471; `Blokuje` brak.
+**Wynik (2027-01-01, gałąź `feature/be471-answer-attempt-id`):**
+- **Identyfikator:** karta generuje jeden identyfikator na rozmowę i wysyła go w `X-Answer-Attempt-Id` przy każdej próbie `/answer`.
+- **Rozstrzyganie:** zgodny `answeredByAttemptId` potwierdza odebranie; inny porzuca kartę bez `/hangup` (także gdy przyszedł w 200, w sesji, w zdarzeniu WS lub w aktywnych kontaktach).
+- **Zawężenie kryterium 3:** karta, która przyjęła już nogę audio, nie jest porzucana, bo mogłoby to odciąć klienta.
+- **Odstępstwo od kryterium 4:** 200 bez identyfikatora jest traktowane jak sukces, bo nie da się go odróżnić od starego backendu. Po pierwszym odebraniu bez identyfikatora (stara karta, aplikacja mobilna) druga karta może więc pokazać `ACTIVE` bez dźwięku.
+- **Pozostaje:** „Rozłącz” przy nierozstrzygniętym odebraniu może zakończyć rozmowę z innej karty; obejmują to BE-473 i FE-228 (⬜).
+- **Wdrożenie:** najpierw backend, potem frontend.
+- **Weryfikacja:** frontend 2576 testów, lint, `format:check` i build OK. **Niesprawdzone w przeglądarce ani na prawdziwym Twilio.**
+- **Code review (wspólne z BE-471):** 4/5 → 4,5/5.
+
+**Zależności po realizacji:** `Zależy od` BE-471 ✅; `Blokuje` brak (powiązane FE-228).
+
+---
+
+### FE-228 – „Rozłącz” wysyła identyfikator próby i obsługuje odmowę 409
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-473
+**Status:** ⬜ Do zrobienia (założony 2027-01-01 z review BE-471/FE-227, zatwierdzony przez właściciela 2027-01-01)
+**Blokuje:** brak; powiązane: FE-227 ✅, FE-226 ✅
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` — `harden`)
+
+**Opis:** Karta z nierozstrzygniętym odebraniem wysyła z `POST /hangup` swój `X-Answer-Attempt-Id`. Odpowiedź 409 z BE-473 oznacza, że rozmowę prowadzi inna karta: ta karta porzuca kopię. Karta, która przyjęła nogę audio, musi nadal móc zakończyć rozmowę, także gdy zapisany identyfikator należy do innej próby.
+
+**Kryteria akceptacji:**
+- [ ] `/hangup` z karty, która próbowała odebrać i nie przyjęła nogi audio, niesie jej identyfikator próby
+- [ ] Po 409 z BE-473 karta porzuca kopię bez ponownego `/hangup` i bez zmiany rozmowy w drugiej karcie; jeden czytelny komunikat w `pl`, `en`, `de`, `uk`, bez globalnego toastu
+- [ ] Status agenta po porzuceniu kopii jest zgodny z serwerem
+- [ ] Karta, która przyjęła nogę audio, rozłącza rozmowę bez odmowy 409
+- [ ] Pozostałe błędy `/hangup` obsługiwane jak dotąd
+
+**Testy:** Vitest: dwie karty przy nierozstrzygniętym odebraniu, karta z nogą audio i cudzym zapisanym identyfikatorem, inne błędy; `npm run lint`, `npm run format:check`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-473; `Blokuje` brak.
 
 ---
 

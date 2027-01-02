@@ -193,12 +193,14 @@ export class CallLifecycleService {
     this.softphoneService.callRejected$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((contactId) => this.closeRingingCard(contactId));
-    // This tab's ringing copy was stale: drop its card. No status change, no /hangup.
+    // This tab's copy was stale: drop its card. No /hangup, and no status change unless this tab
+    // had already moved the agent to BUSY for it.
     this.softphoneService.answeredElsewhere$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((contactId) => {
         this.closeRingingCard(contactId);
         this.notifications.info(this.transloco.translate('agent.incomingCall.answeredElsewhere'));
+        if (this.statusBeforeBusy?.contactId === contactId) this.adoptServerStatus();
       });
     this.softphoneService.transferFailed$
       .pipe(takeUntilDestroyed(this.destroyRef))

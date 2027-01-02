@@ -218,6 +218,8 @@ export interface ContactMessageReceivedPayload {
 export interface CallAnsweredByAgentPayload {
   callId: string;
   contactId: string | null;
+  /** Attempt id of the confirmed answer (BE-471); absent from an older backend. */
+  answeredByAttemptId?: string | null;
 }
 
 /**

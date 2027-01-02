@@ -705,8 +705,9 @@ public class RingFirstServiceImpl implements RingFirstService {
 
     /** Recorded even without a claim (a web reject was running): the phone is connected either way. */
     private void confirmAnswer(AgentLeg leg) {
-        answerClaims.recordAnswered(leg.tenantId(), leg.agentId(), leg.contactId().toString());
-        answerClaims.notifyAnswered(leg.tenantId(), leg.agentId(), leg.contactId().toString(), leg.contactId());
+        String attemptId = answerClaims.recordAnswered(leg.tenantId(), leg.agentId(), leg.contactId().toString());
+        answerClaims.notifyAnswered(leg.tenantId(), leg.agentId(), leg.contactId().toString(), leg.contactId(),
+                attemptId);
     }
 
     private void markBusy(UUID agentId, UUID tenantId) {

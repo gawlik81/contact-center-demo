@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28; nowe BE-466, BE-467, BE-468 ⬜ 2026-12-30; nowy BE-469 ⬜ 2026-12-30; BE-466 ✅, nowy BE-470 ⬜ 2026-12-31; BE-469 ✅, nowe BE-471, BE-472 ⬜ 2027-01-01) | 20 | 0 | 61 | 0 | 81 | — |
-| **RAZEM** | | **331** | **2** | **140** | **3** | **476** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23; nowy BE-415 ⬜ 2026-12-25; nowe BE-417, BE-418, BE-419, BE-420, BE-421, BE-422, BE-423, BE-424, BE-425, BE-426, BE-427, BE-428, BE-429, BE-430, BE-431, BE-432 ⬜ 2026-12-27; nowe BE-434…BE-464 ⬜ 2026-12-28; nowe BE-466, BE-467, BE-468 ⬜ 2026-12-30; nowy BE-469 ⬜ 2026-12-30; BE-466 ✅, nowy BE-470 ⬜ 2026-12-31; BE-469 ✅, nowe BE-471, BE-472 ⬜ 2027-01-01; BE-471 ✅, nowy BE-473 ⬜ 2027-01-01) | 21 | 0 | 61 | 0 | 82 | — |
+| **RAZEM** | | **332** | **2** | **140** | **3** | **477** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -366,8 +366,9 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-468 | Rozłączenie klienta w trakcie konsultacji nie kończy nogi konsultacyjnej (Should Have) | ⬜ Do zrobienia |
 | BE-469 | Numery telefonów w logach: komunikat Twilio w `TelephonyException` i webhook przychodzący (Should Have) | ✅ Zrobione (2027-01-01) |
 | BE-470 | Nieudany zapis kontaktu następcy po przekazaniu z konsultacją nie jest uzupełniany (Should Have) | ⬜ Do zrobienia |
-| BE-471 | Identyfikator próby odebrania: która karta odebrała połączenie (Should Have) | ⬜ Do zrobienia |
+| BE-471 | Identyfikator próby odebrania: która karta odebrała połączenie (Should Have) | ✅ Zrobione (2027-01-01) |
 | BE-472 | Błędy PostgreSQL logowane przy zapisie kontaktu mogą cytować numery telefonów (Should Have) | ⬜ Do zrobienia |
+| BE-473 | `/hangup` odrzuca rozłączenie z karty, której próba odebrania nie odebrała rozmowy (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -19961,24 +19962,34 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2027-01-01 z review FE-223, zatwierdzony przez właściciela 2027-01-01)
-**Blokuje:** FE-227; powiązane: FE-223, FE-226 ✅, MOB-030
+**Status:** ✅ Zrobione (2027-01-01; założony 2027-01-01 z review FE-223, zatwierdzony przez właściciela 2027-01-01; gałąź `feature/be471-answer-attempt-id`; CR 4/5 → 4,5/5; pełny `mvn verify`: 7468 testów, 0 failures, 2 skipped)
+**Blokuje:** FE-227; powiązane: FE-223, FE-226 ✅, MOB-030, BE-473
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 
 **Opis:** Po niepotwierdzonym `POST /answer` (błąd sieci, timeout, 5xx) klient widzi tylko, że rozmowa została odebrana (`answeredByAgent`), ale nie wie, przez którą kartę. Klient wysyła identyfikator próby (np. nagłówek `X-Answer-Attempt-Id`), serwer zapisuje identyfikator pierwszego potwierdzonego odebrania i zwraca go jako `answeredByAttemptId` w sesji rozmowy, w zdarzeniu WS `CALL_ANSWERED_BY_AGENT` i w aktywnych kontaktach.
 
 **Kryteria akceptacji:**
-- [ ] `POST /answer` przyjmuje opcjonalny identyfikator próby; wartość jest walidowana (format i długość), a błędna odrzucana bez zmiany stanu rozmowy
-- [ ] Serwer zapisuje identyfikator pierwszego potwierdzonego odebrania; kolejne wywołania i nieudane próby go nie nadpisują
-- [ ] `answeredByAttemptId` jest zwracany w sesji rozmowy, w `CALL_ANSWERED_BY_AGENT` i w aktywnych kontaktach, z tą samą wartością na wszystkich instancjach
-- [ ] Klient bez identyfikatora (stary web, aplikacja mobilna) działa jak dotąd; pole jest wtedy puste
+- [x] `POST /answer` przyjmuje opcjonalny identyfikator próby; wartość jest walidowana (format i długość), a błędna odrzucana bez zmiany stanu rozmowy
+- [x] Serwer zapisuje identyfikator pierwszego potwierdzonego odebrania; kolejne wywołania i nieudane próby go nie nadpisują
+- [x] `answeredByAttemptId` jest zwracany w sesji rozmowy, w `CALL_ANSWERED_BY_AGENT` i w aktywnych kontaktach, z tą samą wartością na wszystkich instancjach
+- [x] Klient bez identyfikatora (stary web, aplikacja mobilna) działa jak dotąd; pole jest wtedy puste
 
 **Testy:** jednostkowe i kontrolera: pierwsze i powtórne odebranie, nieudana próba, brak i błędny identyfikator, treść zdarzenia WS i odpowiedzi.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
-**Zależności:** `Zależy od` brak; `Blokuje` FE-227.
+**Wynik (2027-01-01, gałąź `feature/be471-answer-attempt-id`):**
+- **Nagłówek:** `POST /answer` przyjmuje opcjonalny `X-Answer-Attempt-Id` (UUID); błędna wartość daje 400 bez skutków ubocznych. Nagłówek dodany do CORS.
+- **Zapis:** serwer zachowuje identyfikator pierwszego potwierdzonego odebrania (Redis); pierwsze potwierdzenie bez identyfikatora oznacza brak identyfikatora. Nieudana próba zapisuje go tylko wtedy, gdy kończy się 5xx.
+- **Zwrot:** `answeredByAttemptId` w treści 200 z `/answer`, w sesji rozmowy, w `CALL_ANSWERED_BY_AGENT` i w aktywnych kontaktach; pole jest pomijane, gdy puste.
+- **Ograniczenie:** w oknie wdrożenia kroczącego stara instancja nie zamyka zapisu identyfikatora.
+- **Wdrożenie:** najpierw backend, potem frontend (FE-227).
+- **Weryfikacja:** pełny `mvn verify`: 7468 testów, 0 failures, 2 skipped. **Niesprawdzone na prawdziwym Twilio.**
+- **Code review (wspólne z FE-227):** 4/5 → 4,5/5.
+- **Przekazane dalej:** BE-473 (`/hangup` z identyfikatorem próby).
+
+**Zależności po realizacji:** `Zależy od` brak; `Blokuje` FE-227 ✅; powiązane BE-473.
 
 ---
 
@@ -20006,3 +20017,33 @@ Wymagana jest rola `ADMIN` lub `SUPERVISOR` dowolnego tenanta i znajomość loso
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
 
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-473 – `/hangup` odrzuca rozłączenie z karty, której próba odebrania nie odebrała rozmowy
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-471 ✅ (2027-01-01)
+**Status:** ⬜ Do zrobienia (założony 2027-01-01 z review BE-471/FE-227, zatwierdzony przez właściciela 2027-01-01)
+**Blokuje:** FE-228; powiązane: BE-471 ✅, FE-227 ✅, FE-226 ✅
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** Dopóki odebranie w karcie jest nierozstrzygnięte, jej przycisk „Rozłącz” może zakończyć rozmowę prowadzoną w drugiej karcie. `POST /api/telephony/calls/{callId}/hangup` ma przyjmować opcjonalny `X-Answer-Attempt-Id` (ten sam co `/answer`) i odpowiadać 409, gdy zapisany identyfikator pierwszego potwierdzonego odebrania jest inny. Odczyt pod tym samym kluczem rozmowy co zapis w `/answer` (także noga konsultacyjna).
+
+**Kryteria akceptacji:**
+- [ ] Nagłówek o innej wartości niż zapisana daje 409 z własnym, stabilnym kodem błędu; rozmowa, status agenta i kontakt pozostają bez zmian
+- [ ] Nagłówek zgodny z zapisanym rozłącza jak dotąd
+- [ ] Brak nagłówka albo brak zapisanego identyfikatora rozłącza jak dotąd (stary web, aplikacja mobilna, supervisor)
+- [ ] Błędna wartość nagłówka daje 400 bez skutków ubocznych, jak w `/answer`
+- [ ] Nieudany odczyt zapisanego identyfikatora (np. błąd Redis) nie blokuje rozłączenia
+- [ ] Nowy kod 409 i nagłówek są opisane w OpenAPI
+
+**Testy:** kontrolera: zgodny, inny, brakujący i błędny identyfikator, brak zapisu, błąd odczytu, noga konsultacyjna; przy 409 brak wywołania adaptera telefonii.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review (`senior-code-reviewer`), `/verify`.
+
+**Zależności:** `Zależy od` BE-471 ✅; `Blokuje` FE-228.
+

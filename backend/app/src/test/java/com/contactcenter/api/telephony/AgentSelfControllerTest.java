@@ -335,7 +335,7 @@ class AgentSelfControllerTest {
                 com.contactcenter.api.contact.dto.ContactPhase.valueOf(phase),
                 Instant.parse("2026-10-30T09:00:00Z"), Instant.parse("2026-10-30T09:01:00Z"),
                 ended, "WRAP_UP".equals(phase) ? ended : null, UUID.randomUUID().toString(), "+48501234567",
-                "Jan Kowalski", UUID.randomUUID().toString(), "Sales PL", null, false);
+                "Jan Kowalski", UUID.randomUUID().toString(), "Sales PL", null, false, null);
     }
 
     @Nested
@@ -357,8 +357,13 @@ class AgentSelfControllerTest {
             when(answerClaims.isAnsweredForRead(TENANT_ID, AGENT_ID, direct)).thenReturn(true);
             when(answerClaims.isAnsweredForRead(TENANT_ID, AGENT_ID, "CA-leg")).thenReturn(true);
 
+            when(answerClaims.attemptIdForRead(TENANT_ID, AGENT_ID, "CA-leg")).thenReturn("attempt-of-leg");
+
             mockMvc.perform(get(ACTIVE).header("Authorization", bearerFor("AGENT", TENANT_ID, AGENT_ID)))
                     .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].answeredByAttemptId").doesNotExist())
+                    .andExpect(jsonPath("$[1].answeredByAttemptId").value("attempt-of-leg"))
+                    .andExpect(jsonPath("$[2].answeredByAttemptId").doesNotExist())
                     .andExpect(jsonPath("$[0].answeredByAgent").value(true))
                     .andExpect(jsonPath("$[1].answeredByAgent").value(true))
                     .andExpect(jsonPath("$[2].answeredByAgent").value(false));

@@ -53,6 +53,8 @@ export const TOKEN_REFRESH_RETRY_MS = 30_000;
 export const ANSWER_CHECK_TIMEOUT_MS = 10_000;
 /** An answer request this slow no longer holds the Twilio leg back: the agent gets the audio. */
 export const ANSWER_LEG_HOLD_MS = 10_000;
+/** Names the browser tab's answer, so a lost response can be told from another tab's answer. */
+export const ANSWER_ATTEMPT_HEADER = 'X-Answer-Attempt-Id';
 /** Asking again cannot change these answers. */
 const TOKEN_REFRESH_FINAL_STATUSES = [401, 403, 404];
 
@@ -88,8 +90,17 @@ interface VoiceTokenResponse {
   identity: string;
 }
 
-/** What the session says about an answer whose response was lost. */
-type AnswerCheck = 'answered' | 'unanswered' | 'gone' | 'forbidden';
+/**
+ * Whose answer the server registered, by its attempt id. `unknown` (no id: older backend) is never
+ * a match and never proof of another tab.
+ */
+type AnswerOwner = 'mine' | 'elsewhere' | 'unknown';
+
+/**
+ * What the session says about an answer whose response was lost. `answered`: by this agent, the tab
+ * is unknown.
+ */
+type AnswerCheck = 'mine' | 'elsewhere' | 'answered' | 'unanswered' | 'gone' | 'forbidden';
 
 /** Incomplete MFA ends the session with its own notice, so it counts as plain unanswered. */
 const toAnswerCheck = (error: HttpErrorResponse): AnswerCheck => {
@@ -484,6 +495,7 @@ export class SoftphoneService implements OnDestroy {
       return;
     }
     this.acceptedLeg = this.activeCall;
+    this.audioContact = this.session()?.contactId ?? null;
     this.activeCall.accept();
   }
 
@@ -579,6 +591,8 @@ export class SoftphoneService implements OnDestroy {
     this.answerSeenByServer = null;
     this.legCancelledFor = null;
     this.toldToAnswerAgain = null;
+    this.audioContact = null;
+    this.claimedElsewhere = null;
     this.session.set({
       contactId: payload.contactId,
       customerName: payload.customerName,
@@ -633,6 +647,19 @@ export class SoftphoneService implements OnDestroy {
   private answerRequestOpen: string | null = null;
   /** Contact for which CALL_ANSWERED_BY_AGENT arrived while that request was open. */
   private answerSeenByServer: string | null = null;
+  /** Contact whose open answer the server has already attributed to this tab. */
+  private answerProven: string | null = null;
+  /** Contact given up to another tab's answer: a late response of this tab's request is void. */
+  private answerGivenAway: string | null = null;
+  /**
+   * Contact whose leg this tab has accepted (connecting, open or over). It outranks another attempt
+   * id for good; only Twilio cancelling the leg takes that back.
+   */
+  private audioContact: string | null = null;
+  /** Contact kept for its audio although the server names another attempt: a cancel settles it. */
+  private claimedElsewhere: string | null = null;
+  /** One answer attempt id per call for this tab (in memory only), reused by every retry. */
+  private readonly answerAttemptIds = new Map<string, string>();
 
   answerCall(): void {
     const s = this.session();
@@ -647,9 +674,14 @@ export class SoftphoneService implements OnDestroy {
     this.answerUnconfirmed.set(s.contactId);
     this.answerNotConfirmed = null;
     this.answerSeenByServer = null;
+    this.answerProven = null;
+    this.answerGivenAway = null;
     this.legCancelledFor = null;
     this.toldToAnswerAgain = null;
     this.answerRequestOpen = s.contactId;
+    if (!this.answerAttemptIds.has(s.contactId)) {
+      this.answerAttemptIds.set(s.contactId, crypto.randomUUID());
+    }
     this.clearAnswerHold();
     this.answerHoldTimeout = setTimeout(() => {
       // Already reported as answered, maybe by another tab: only a response may take the leg.
@@ -660,12 +692,22 @@ export class SoftphoneService implements OnDestroy {
     this.answerCallHttp(s.contactId)
       .pipe(timeout(CALL_ACTION_TIMEOUT_MS))
       .subscribe({
-        next: () => {
+        next: (body) => {
+          if (this.answerGivenAway === s.contactId) return;
           this.closeAnswerRequest(s.contactId);
+          // A 200 may only repeat another tab's answer. Audio accepted here outranks it (dropping
+          // the card could cut the customer off), so that answer is still settled.
+          if (
+            this.answerOwner(s.contactId, body?.answeredByAttemptId) === 'elsewhere' &&
+            this.session()?.state !== 'ENDED'
+          ) {
+            this.giveUpToOtherTab(s.contactId);
+            if (this.audioContact !== s.contactId) return;
+          }
           this.settleAnswer(s.contactId);
         },
         error: (err: unknown) => {
-          if (generation !== this.initGeneration) return;
+          if (generation !== this.initGeneration || this.answerGivenAway === s.contactId) return;
           // From here only a response or a new click may take the leg. A late failure must not
           // stop the hold of a newer call.
           if (this.answerUnconfirmed() === s.contactId) this.clearAnswerHold();
@@ -698,18 +740,23 @@ export class SoftphoneService implements OnDestroy {
   private verifyAnswer(contactId: string, error: HttpErrorResponse): void {
     const generation = this.initGeneration;
     const check$: Observable<AnswerCheck> =
-      this.answerSeenByServer === contactId
+      this.answerProven === contactId || this.answerSeenByServer === contactId
         ? of('answered')
         : this.http
             .get<{
               answeredByAgent?: boolean;
+              answeredByAttemptId?: string | null;
             } | null>(
               `${environment.apiUrl}/telephony/calls/${encodeURIComponent(contactId)}/session`,
               { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
             )
             .pipe(
               timeout(ANSWER_CHECK_TIMEOUT_MS),
-              map((body): AnswerCheck => (body?.answeredByAgent ? 'answered' : 'unanswered')),
+              map((body): AnswerCheck => {
+                const owner = this.answerOwner(contactId, body?.answeredByAttemptId);
+                if (owner !== 'unknown') return owner;
+                return body?.answeredByAgent ? 'answered' : 'unanswered';
+              }),
               catchError((err: unknown) => of(toAnswerCheck(asHttpError(err)))),
             );
     check$.subscribe((check) => {
@@ -717,14 +764,18 @@ export class SoftphoneService implements OnDestroy {
       const seen = this.answerSeenByServer === contactId;
       this.closeAnswerRequest(contactId);
       if (generation !== this.initGeneration || !this.isLiveCall(contactId)) return;
-      this.resolveUnconfirmedAnswer(contactId, seen ? 'answered' : check, error);
+      let result = check;
+      if (this.answerProven === contactId) result = 'mine';
+      else if (seen && check !== 'mine' && check !== 'elsewhere') result = 'answered';
+      this.resolveUnconfirmedAnswer(contactId, result, error);
     });
   }
 
   /**
-   * Only audio connected in this tab shows that an unconfirmed answer was its own, and only a
-   * cancelled leg that it was not. In between, the card rings again: nothing can be hung up from a
-   * ringing card, and answering again is safe for the same agent.
+   * An unconfirmed answer is this tab's own if the server names its attempt id or the audio is
+   * connected here. Another id, or a cancelled leg, shows that it was not. In between (no id), the
+   * card rings again: nothing can be hung up from a ringing card, and answering again is safe for
+   * the same agent.
    */
   private resolveUnconfirmedAnswer(
     contactId: string,
@@ -733,9 +784,19 @@ export class SoftphoneService implements OnDestroy {
   ): void {
     const s = this.session();
     if (!s) return;
+    if (check === 'elsewhere') {
+      this.giveUpToOtherTab(contactId);
+      if (this.audioContact === contactId) this.settleAnswer(contactId);
+      return;
+    }
     if (this.isAudioConnected()) {
-      if (check === 'answered') this.settleAnswer(contactId);
-      else this.keepUnconfirmed('answerUnchecked', error);
+      if (check === 'mine' || check === 'answered') {
+        this.settleAnswer(contactId);
+      } else this.keepUnconfirmed('answerUnchecked', error);
+      return;
+    }
+    if (check === 'mine') {
+      this.settleAnswer(contactId);
       return;
     }
     // A hang-up already on its way decides the card.
@@ -758,11 +819,62 @@ export class SoftphoneService implements OnDestroy {
       this.stopDurationTimer();
       this.answerUnconfirmed.set(null);
       this.answerNotConfirmed = contactId;
+      // A leg that ended without a cancel no longer protects a ringing card from another id.
+      this.audioContact = null;
+      this.claimedElsewhere = null;
       this.session.set({ ...s, state: 'RINGING', startedAt: null, duration: 0, isMuted: false });
       this.answerFailedSubject.next(contactId);
       if (check === 'answered') this.toldToAnswerAgain = contactId;
       this.reportFailure(check === 'answered' ? 'answerAgain' : 'answer', error);
     }
+  }
+
+  private answerOwner(contactId: string, attemptId: string | null | undefined): AnswerOwner {
+    if (!attemptId) return 'unknown';
+    return attemptId === this.answerAttemptIds.get(contactId) ? 'mine' : 'elsewhere';
+  }
+
+  /**
+   * The server names another attempt: drop this copy without /hangup and without taking its audio.
+   * Only a ringing card or one this tab tried to answer. A leg accepted here, even one still
+   * connecting, is left to Twilio: it cancels the leg if the call really is elsewhere.
+   */
+  private giveUpToOtherTab(contactId: string): void {
+    const s = this.session();
+    if (!s || s.contactId !== contactId || s.state === 'ENDED') return;
+    if (this.audioContact === contactId) {
+      this.claimedElsewhere = contactId;
+      return;
+    }
+    if (s.state !== 'RINGING' && !this.answerAttemptIds.has(contactId)) return;
+    if (!this.dropOffer(contactId)) return;
+    this.answerGivenAway = contactId;
+    this.closeAnswerRequest(contactId);
+    this.answeredElsewhereSubject.next(contactId);
+  }
+
+  /** The server names this tab's attempt, outside of the response to it. */
+  private onOwnAnswerProven(contactId: string): void {
+    if (this.answerRequestOpen === contactId) {
+      this.answerProven = contactId;
+      if (!this.isLegCancelled(contactId)) this.acceptAnsweredLeg(contactId);
+      return;
+    }
+    const s = this.session();
+    if (!s || this.answerNotConfirmed !== contactId) return;
+    if (s.state === 'RINGING') {
+      // A reject on its way decides the card.
+      if (this.isPending('reject')) return;
+      if (this.isLegCancelled(contactId)) {
+        this.giveUpAnswer(contactId);
+        return;
+      }
+      this.session.set({ ...s, state: 'ACTIVE', startedAt: new Date() });
+      this.startDurationTimer();
+      this.answerUnconfirmed.set(contactId);
+    }
+    this.answerNotConfirmed = null;
+    this.settleAnswer(contactId);
   }
 
   private isLegCancelled(contactId: string): boolean {
@@ -778,6 +890,12 @@ export class SoftphoneService implements OnDestroy {
     const s = this.session();
     if (!s || s.state === 'ENDED') return;
     this.legCancelledFor = s.contactId;
+    if (this.audioContact === s.contactId) this.audioContact = null;
+    if (this.claimedElsewhere === s.contactId) {
+      this.claimedElsewhere = null;
+      this.giveUpToOtherTab(s.contactId);
+      return;
+    }
     if (this.answerNotConfirmed === s.contactId) this.giveUpAnswer(s.contactId);
   }
 
@@ -1057,14 +1175,18 @@ export class SoftphoneService implements OnDestroy {
   }
 
   /**
-   * CALL_ANSWERED_BY_AGENT reaches every tab of the agent. The tab that answered is no longer
-   * RINGING; a tab still ringing for exactly this call gives its copy up.
+   * CALL_ANSWERED_BY_AGENT reaches every tab of the agent. The attempt id says whose answer it was.
+   * Without one: the tab that answered is no longer RINGING, and a tab still ringing for exactly
+   * this call gives its copy up.
    */
   answeredByAgent(event: CallAnsweredByAgentPayload): void {
     const s = this.session();
     if (!s) return;
     if (s.contactId !== event.callId && s.contactId !== event.contactId) return;
-    if (this.answerRequestOpen === s.contactId) this.answerSeenByServer = s.contactId;
+    const owner = this.answerOwner(s.contactId, event.answeredByAttemptId);
+    if (owner === 'mine') this.onOwnAnswerProven(s.contactId);
+    else if (owner === 'elsewhere') this.giveUpToOtherTab(s.contactId);
+    else if (this.answerRequestOpen === s.contactId) this.answerSeenByServer = s.contactId;
     else this.onAnsweredByServer(s.contactId, false);
   }
 
@@ -1557,11 +1679,13 @@ export class SoftphoneService implements OnDestroy {
   // ── Telephony HTTP API ─────────────────────────────────────────────────────
 
   /** Answer an incoming call. callId is the contact ID. */
-  answerCallHttp(callId: string): Observable<void> {
-    return this.http.post<void>(
+  answerCallHttp(callId: string): Observable<{ answeredByAttemptId?: string | null } | null> {
+    const attemptId = this.answerAttemptIds.get(callId);
+    return this.http.post<{ answeredByAttemptId?: string | null } | null>(
       `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/answer`,
       null,
       {
+        headers: attemptId ? { [ANSWER_ATTEMPT_HEADER]: attemptId } : undefined,
         context: new HttpContext()
           .set(SILENT_ERROR_CODES, OFFER_LOST_CODES)
           .set(SKIP_UNCONFIRMED_TOAST, true),
@@ -1692,6 +1816,11 @@ export class SoftphoneService implements OnDestroy {
    * initializeTwilioDevice() call starts from a completely clean slate.
    */
   resetForLogout(): void {
+    this.answerAttemptIds.clear();
+    this.answerProven = null;
+    this.answerGivenAway = null;
+    this.audioContact = null;
+    this.claimedElsewhere = null;
     this.initGeneration++;
     this.initInFlight = null;
     this.twilioDeviceInitializing.set(false);
